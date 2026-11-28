@@ -20,7 +20,7 @@ async function scanFile(file: { bytes: Uint8Array; sha256: string; detectedMime:
   const response = await fetch(scanner, {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(75_000),
     headers: {
       authorization: 'Bearer ' + scannerToken,
       'content-type': file.detectedMime,

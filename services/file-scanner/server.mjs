@@ -3,14 +3,21 @@ import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 
 const maximumBytes = 50 * 1024 * 1024;
-const supportedTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const supportedTypes = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'application/zip',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
 
 async function queryClamd(address, command, bytes) {
   return await new Promise((resolve, reject) => {
     const socket = createConnection(address);
     const chunks = [];
     let length = 0;
-    const timeout = setTimeout(() => socket.destroy(new Error('Scanner timed out')), 12_000);
+    const timeout = setTimeout(() => socket.destroy(new Error('Scanner timed out')), command === 'INSTREAM' ? 60_000 : 5_000);
     socket.once('close', () => {
       clearTimeout(timeout);
       reject(new Error('Scanner closed without a verdict'));
@@ -19,10 +26,13 @@ async function queryClamd(address, command, bytes) {
     socket.once('connect', () => {
       socket.write('z' + command + '\0');
       if (bytes) {
-        const size = Buffer.alloc(4);
-        size.writeUInt32BE(bytes.length);
-        socket.write(size);
-        socket.write(bytes);
+        for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
+          const chunk = bytes.subarray(offset, offset + 64 * 1024);
+          const size = Buffer.alloc(4);
+          size.writeUInt32BE(chunk.length);
+          socket.write(size);
+          socket.write(chunk);
+        }
         socket.write(Buffer.alloc(4));
       }
     });
@@ -55,7 +65,7 @@ const authorization = Buffer.from('Bearer ' + token);
 const clamd = socketPath ? { path: socketPath } : { host: '127.0.0.1', port: clamdPort };
 let requests = 0;
 
-const server = createServer({ requestTimeout: 18_000, headersTimeout: 5_000 }, async (request, response) => {
+const server = createServer({ requestTimeout: 45_000, headersTimeout: 5_000 }, async (request, response) => {
   function send(status, value) {
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(JSON.stringify(value));
@@ -86,10 +96,8 @@ const server = createServer({ requestTimeout: 18_000, headersTimeout: 5_000 }, a
     }
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     if (offset !== size || sha256 !== expectedHash) return send(400, { error: 'Document integrity check failed' });
-    const [result, version] = await Promise.all([
-      queryClamd(clamd, 'INSTREAM', bytes),
-      queryClamd(clamd, 'VERSION'),
-    ]);
+    const result = await queryClamd(clamd, 'INSTREAM', bytes);
+    const version = await queryClamd(clamd, 'VERSION');
     if (!/^ClamAV [ -~]{1,73}$/.test(version)) return send(503, { error: 'Scanner unavailable' });
     if (result === 'stream: OK') return send(200, { sha256, verdict: 'clean', version });
     if (/^stream: [ -~]+ FOUND$/.test(result)) return send(200, { sha256, verdict: 'rejected', version });
