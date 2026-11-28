@@ -17,7 +17,17 @@ const invitationRedirect = (() => {
   return callback.get('type') === 'invite'
     && callback.has('access_token') && callback.has('refresh_token');
 })();
-const client: SupabaseClient<Database> | null = url && key ? createClient<Database>(url, key) : null;
+// Only tender writes on the live Netlify pilot use the same-origin endpoint.
+const livePilot = window.location.origin === 'https://avi-salesconnect.netlify.app'
+  && url?.replace(/\/$/, '') === 'https://abhmnuwxhoumuqodqmzg.supabase.co';
+const tenderCommandPath = 'https://abhmnuwxhoumuqodqmzg.supabase.co/rest/v1/rpc/execute_tender_command';
+const client: SupabaseClient<Database> | null = url && key ? createClient<Database>(url, key, {
+  global: {
+    fetch: (input, options) => livePilot && typeof input === 'string' && input === tenderCommandPath && options?.method === 'POST'
+      ? fetch('/api/tender-command', { ...options, credentials: 'omit', cache: 'no-store' })
+      : fetch(input, options),
+  },
+}) : null;
 
 function App() {
   const [page, setPage] = useState<Page>('loading');

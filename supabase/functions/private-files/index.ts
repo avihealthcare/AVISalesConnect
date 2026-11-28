@@ -7,7 +7,7 @@ const client = createClient(
   { auth: { autoRefreshToken: false, persistSession: false } },
 );
 
-const allowedOrigin = Deno.env.get('AVI_FILE_ALLOWED_ORIGIN');
+const allowedOrigin = Deno.env.get('AVI_FILE_ALLOWED_ORIGIN')?.trim() || 'https://avi-salesconnect.netlify.app';
 const configuredScanner = Deno.env.get('AVI_FILE_SCANNER_URL');
 const scannerToken = Deno.env.get('AVI_FILE_SCANNER_TOKEN');
 const scanner = configuredScanner ? new URL(configuredScanner) : null;
