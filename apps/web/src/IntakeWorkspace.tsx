@@ -45,8 +45,8 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
 const navigationGroups: { title?:string; ids:Screen[] }[] = [
   {title:'CRM & Pipeline',ids:['home','leads','accounts','opportunities']},
   {title:'Field Operations',ids:['attendance_session','visit','visit_plan','task']},
-  {title:'Catalog & Sales',ids:['product','equipment','demo','quotation','financial_reference']},
-  {ids:['tenders','expenses','target','reports']},
+  {title:'Catalog & Sales',ids:['product','equipment','demo','quotation','financial_reference','tenders']},
+  {ids:['expenses','target','reports']},
   {title:'Administration',ids:['administration','settings']},
 ];
 const moduleForScreen:Partial<Record<Screen,string>>={
@@ -62,11 +62,11 @@ function readRoute():{screen:Screen;customerTab:'accounts'|'site'|'contact';name
   const saved=navigation.find(item=>(routes[item.id]??item.id)===slug||item.id===slug)?.id ?? 'home';
   const customerTab=slug==='contacts'||detail==='contacts'?'contact':slug==='customer-sites'||detail==='sites'?'site':'accounts';
   return {screen:['hospitals','accounts','contacts','customer-sites','distributors'].includes(slug)?'accounts':saved,
-    customerTab,name:(saved==='leads'||saved==='visit')&&detail&&/^[0-9a-f-]{36}$/i.test(detail)?detail:''};
+    customerTab,name:(saved==='leads'||saved==='visit'||saved==='tenders')&&detail&&/^[0-9a-f-]{36}$/i.test(detail)?detail:''};
 }
 function routePath(screen:Screen,name:string,destination:Screen) {
   if(screen==='accounts'&&(destination==='contact'||destination==='site'))return '/customers/'+(destination==='contact'?'contacts':'sites');
-  return '/'+(routes[screen]??screen)+((screen==='leads'||screen==='visit')&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
+  return '/'+(routes[screen]??screen)+((screen==='leads'||screen==='visit'||screen==='tenders')&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
 }
 
 export function IntakeWorkspace({ db, memberships, signOut, busy }: {
@@ -204,7 +204,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           return items.length>0&&<div className="sales-nav-section" key={group.title??'remaining'}>
             {group.title&&<p className="sales-nav-heading">{group.title}</p>}
             {items.map(item=><button key={item.id} aria-current={!searchTerm&&item.id===screen?'page':undefined}
-              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{labelFor(item)}</button>)}
+              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{labelFor(item)}</button>)}
           </div>;
         })}
       </nav>
@@ -254,7 +254,8 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           ? <UserManagement key={organization} db={db} organization={organization} onChanged={()=>refreshAccess(value=>value+1)}/>
           : <StaffAdministration key={organization} db={db} organization={organization}/>)}
         {screen === 'settings' && canViewSettings && <PolicySettings key={organization} db={db} organization={organization} />}
-        {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id} />}
+        {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id}
+          selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
         {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} />}
         {screen==='reports'&&permissions&&(permissions.has('lead.read')||permissions.has('opportunity.read') ?
           <Reports key={organization} db={db} organization={organization} canReadLeads={permissions.has('lead.read')}

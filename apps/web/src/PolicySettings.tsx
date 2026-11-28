@@ -70,6 +70,7 @@ export function PolicySettings({ db, organization }: { db: SupabaseClient<Databa
         latest={snapshot[section]} today={snapshot.today} currency={snapshot.currency} staff={staff}
         db={db} organization={organization} refresh={() => setReload(value => value + 1)} />
       : <p role="status">Loading policy settings…</p>}
+    {section==='tender'&&<TenderReminderSettings db={db} organization={organization}/>}
   </section>;
 }
 
@@ -186,4 +187,39 @@ function PolicyEditor({ section, latest, today, currency, staff, db, organizatio
       </div>
     </form>
   </>;
+}
+
+function TenderReminderSettings({db,organization}:{db:SupabaseClient<Database>;organization:string}) {
+  const [offsets,setOffsets]=useState<string>();
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    let current=true;
+    void db.rpc('tender_alert_policy',{p_org:organization}).then(result=>{
+      if(!current)return;
+      if(result.error)setError('Tender reminders could not be loaded.');
+      else setOffsets(result.data.join(', '));
+    });
+    return ()=>{current=false;};
+  },[db,organization]);
+  return <form className="policy-form" onSubmit={async event=>{
+    event.preventDefault();
+    if(busy||offsets===undefined)return;
+    const days=offsets.trim()?offsets.split(',').map(piece=>Number(piece.trim())):[];
+    if(days.length>6||days.some(day=>!Number.isInteger(day)||day<1||day>60)){setError('Enter up to six numbers from 1 to 60.');return;}
+    setBusy(true);setError('');setMessage('');
+    try{
+      const result=await db.rpc('tender_alert_policy',{p_org:organization,p_days:days});
+      if(result.error){setError(result.error.message);return;}
+      setOffsets(result.data.join(', '));setMessage('Tender reminders updated.');
+    }finally{setBusy(false);}
+  }}>
+    <fieldset disabled={busy||offsets===undefined}><legend>Tender task reminders</legend>
+      <label>Days before each milestone<input value={offsets??''} onChange={event=>setOffsets(event.target.value)} placeholder="3, 1"/></label>
+      <p className="muted">Use comma-separated days. Leave blank to turn off tender deadline tasks.</p>
+      <button type="submit">Save reminder times</button>
+    </fieldset>
+    {message&&<p role="status">{message}</p>}{error&&<p className="error" role="alert">{error}</p>}
+  </form>;
 }

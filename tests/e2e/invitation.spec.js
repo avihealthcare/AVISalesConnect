@@ -135,10 +135,11 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await expect(page.getByText('Pending Review',{exact:true})).toBeVisible();
 
   await navigation.getByRole('button', { name: 'Tenders', exact: true }).click();
-  await page.getByRole('button', { name: 'Register tender', exact: true }).click();
+  await page.getByRole('button', { name: 'Add New Tender', exact: true }).click();
   await page.getByLabel('Procuring authority').fill('Synthetic authority');
-  await page.getByLabel('Portal', { exact: true }).fill('GeM');
+  await page.getByRole('combobox', { name: 'Portal', exact: true }).selectOption('GeM');
   await page.getByLabel('Bid reference').fill('SYN-BID-001');
+  await page.getByLabel('Tender title').fill('SYN-BID-001');
   await page.getByLabel('Submission deadline').fill('2036-12-01T12:00');
   await page.getByRole('button', { name: 'Save tender', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'SYN-BID-001', exact: true })).toBeVisible();

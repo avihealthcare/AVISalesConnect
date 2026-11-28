@@ -74,3 +74,14 @@ test('reserved upload cancels oversized bodies and rejects truncated or mismatch
   await assert.rejects(readReservedUpload({ ...metadata, stream: streamOf(new Uint8Array(bytes.length)) }), /allowed signature/);
   await assert.rejects(readReservedUpload({ ...metadata, declaredSize: 10485761, stream: streamOf(bytes) }), /size is not allowed/);
 });
+
+test('tender XLSX checks archive identity and keeps non-tender upload constraints',async()=>{
+  const {utils,write}=await import('xlsx');
+  const workbook=utils.book_new();
+  utils.book_append_sheet(workbook,utils.aoa_to_sheet([['Synthetic tender checklist']]),'Evidence');
+  const bytes=new Uint8Array(write(workbook,{type:'array',bookType:'xlsx',compression:true}));
+  const declaredMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  assert.equal(inspectUpload({bytes,declaredMime,purpose:'tender_document'}).detectedMime,declaredMime);
+  assert.throws(()=>inspectUpload({bytes,declaredMime,purpose:'business_document'}),/signature/i);
+  assert.throws(()=>inspectUpload({bytes:bytes.slice(0,40),declaredMime,purpose:'tender_document'}),/signature/i);
+});

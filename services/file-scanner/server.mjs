@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 
-const maximumBytes = 25 * 1024 * 1024;
+const maximumBytes = 50 * 1024 * 1024;
 const supportedTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 
 async function queryClamd(address, command, bytes) {

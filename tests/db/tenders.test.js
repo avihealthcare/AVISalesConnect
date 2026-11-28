@@ -45,7 +45,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     }
     const role = randomUUID();
     await db.query("insert into public.roles (id,organization_id,code,name) values ($1,$2,'tender_test','Synthetic tender owner')", [role, org]);
-    await db.query("insert into public.role_permissions values ($1,$2,'tender.edit'),($1,$2,'tender.read'),($1,$2,'task.read')", [org, role]);
+    await db.query("insert into public.role_permissions values ($1,$2,'tender.edit'),($1,$2,'tender.read'),($1,$2,'task.read'),($1,$2,'tender.financial'),($1,$2,'financial_reference.create'),($1,$2,'financial_reference.read'),($1,$2,'account.read')", [org, role]);
     await db.query("insert into public.member_roles (organization_id,membership_id,role_id,effective_from) values ($1,$2,$3,now())", [org, owner.member, role]);
 
     async function as(actor) {
@@ -70,12 +70,47 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     let version = registration.version;
     assert.deepEqual(await command('register', register, null, null, key), registration);
     const tasks=await db.query("select public.field_workspace($1,'task','{}') as workspace",[org]);
-    assert.equal(tasks.rows[0].workspace.rows.filter(task=>task.parent_id===id&&task.details.task_type==='Tender Submission').length,1);
+    assert.equal(tasks.rows[0].workspace.rows.filter(task=>task.parent_id===id&&task.details.task_type==='Tender Submission').length,2);
     await assert.rejects(command('register', { ...register, reference: 'DIFFERENT' }, null, null, key), /already used/i);
     await assert.rejects(command('register', { ...register, portal: 'synthetic portal', reference: 't-001' }), /duplicate key/i);
     await assert.rejects(command('register', { ...register, deadline: '2030-01-01T20:00+05:30', reference: 'T-002' }), /offset does not match/i);
     await assert.rejects(command('register', { ...register, portal_url: 'javascript:alert(1)', reference: 'T-003' }), /check constraint/i);
     const advance = async (action, payload) => { version = (await command(action, payload, id, version)).version; };
+    const master=await command('register_details',{...register,reference:'T-EXT',title:'Synthetic institutional tender',
+      priority:'Critical',geography:'Maharashtra',prebid_at:deadline(18),clarification_at:deadline(20)});
+    assert.match((await workspace(master.id)).record.internal_id,/^AVI-TND-\d{4}-\d+$/);
+    assert.equal((await workspace(master.id)).checklist.length,18);
+    const commercial=await command('financial_bid',{base_price:'123456.78',gst:'99.90',freight:'10.00'},master.id,master.version);
+    assert.equal((await workspace(master.id)).bid.final_value,123566.68);
+    await assert.rejects(command('financial_bid',{base_price:'1000'},master.id,master.version),/Tender changed/i);
+    const competitor=await command('competitor',{company:'Synthetic OEM',qualification:'Qualified',price:'8765.43',rank:'L2'},master.id,commercial.version);
+    const financialDocument={title:'Synthetic pricing',category:'BoQ / Price Schedule',tag:'Draft 1'};
+    const reserveTender=(payload,key=randomUUID(),size=1_000)=>db.query(`select public.reserve_tender_document(
+      $1,$2,$3,'synthetic.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',$4,$5) id`,
+      [org,master.id,key,size,payload]).then(result=>result.rows[0].id);
+    const keyDoc=randomUUID();
+    const commercialFile=await reserveTender(financialDocument,keyDoc,52_428_800);
+    assert.equal(await reserveTender(financialDocument,keyDoc,52_428_800),commercialFile);
+    await assert.rejects(reserveTender(financialDocument,randomUUID(),52_428_801),/Invalid tender/i);
+    assert.equal((await workspace(master.id)).record.version,competitor.version+1);
+    await db.exec('reset role');
+    await db.query("insert into public.role_permissions values ($1,$2,'tender.read_all')",[org,
+      (await db.query("insert into public.roles(organization_id,code,name) values($1,'tender_observer','Synthetic reviewer') returning id",[org])).rows[0].id]);
+    await db.query(`insert into public.member_roles(organization_id,membership_id,role_id,effective_from)
+      select $1,$2,id,now() from public.roles where organization_id=$1 and code='tender_observer'`,[org,reviewer.member]);
+    await as(reviewer);
+    const masked=await workspace(master.id);
+    assert.equal(masked.can_view_tender_financials,false);
+    assert.equal(masked.bid,null);
+    assert.equal(masked.competitors[0].company,'Synthetic OEM');
+    assert.equal(masked.competitors[0].price,undefined);
+    assert.equal(masked.competitors[0].rank,undefined);
+    assert.equal(masked.files.length,0);
+    await assert.rejects(command('financial_bid',{base_price:'777'},master.id,masked.record.version),/commercial access/i);
+    await assert.rejects(db.query('select public.set_tender_financial_access($1,$2,true)',[org,reviewer.member]),/Administrator access required/i);
+    await db.exec('reset role');
+    await db.query("update public.member_roles set effective_to=clock_timestamp() where organization_id=$1 and membership_id=$2",[org,reviewer.member]);
+    await as(owner);
     await advance('add_lot', { number: 'Lot 1', description: 'Synthetic first lot' });
     await assert.rejects(command('add_lot', { number: 'Lot 2', description: 'Synthetic second lot' }, id, 1), /Tender changed/i);
     await advance('add_lot', { number: 'Lot 2', description: 'Synthetic second lot' });
@@ -116,6 +151,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     const items = (await workspace(id)).checklist;
     await assert.rejects(command('attach_checklist', { item: items[0].id, file: fileId }, id, version), /scanned attachment/i);
 
+    version=(await command('document_metadata',{file:fileId,title:'Synthetic technical compliance',category:'Technical Specifications'},id,version)).version;
     const hash = '0'.repeat(64);
     const lease = randomUUID();
     await db.exec('reset role; set role service_role');
@@ -137,8 +173,18 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await db.exec('reset role');
 
     await as(owner);
+    await advance('milestone',{kind:'Pre-bid',instant:deadline(6),reason:'Synthetic notice'});
+    assert.ok((await workspace(id)).record.prebid_at);
     await advance('corrigendum', { deadline: deadline(35), timezone: 'UTC', reason: 'Authority extended deadline', file: fileId });
     assert.equal((await workspace(id)).record.bid_decision, 'Pending');
+    await advance('deadline_change',{corrigendum_ref:'COR-SYNTH-01',issue_on:deadline(0).slice(0,10),
+      summary:'Synthetic extension of the clarification and submission deadlines',file:fileId,deadline:deadline(38),clarification_at:deadline(32)});
+    const corrected=await workspace(id);
+    assert.ok(corrected.deadline_history.some(row=>row.field_name==='deadline'&&row.previous_date));
+    assert.ok(corrected.deadline_history.some(row=>row.field_name==='clarification_at'&&row.corrigendum_ref==='COR-SYNTH-01'));
+    const updatedTasks=(await db.query("select public.field_workspace($1,'task','{}') ws",[org])).rows[0].ws.rows;
+    assert.equal(updatedTasks.filter(row=>row.parent_id===id&&row.details.task_type==='Tender Submission'&&row.status==='Pending').length,2);
+    assert.ok(updatedTasks.some(row=>row.parent_id===id&&row.status==='Cancelled'));
     await as(reviewer);
     await advance('bid_decision', decision);
     await as(owner);
@@ -149,6 +195,14 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await assert.rejects(command('record_submission', submit, id, version), /current reviewed evidence/i);
     for (const item of items) await advance('review_checklist', { item: item.id });
     assert.deepEqual((await workspace(id)).readiness, []);
+    await as(owner);
+    await advance('approval_request',{kind:'Participation Approval',comments:'Synthetic approval request'});
+    const requested=(await workspace(id)).approvals[0];
+    await assert.rejects(command('approval_review',{id:requested.id,status:'Approved',comments:'Self approval'},id,version),/editing access/i);
+    await as(reviewer);
+    await assert.rejects(command('record_submission',submit,id,version),/management approvals/i);
+    await advance('approval_review',{id:requested.id,status:'Approved',comments:'Independent review complete'});
+    assert.equal((await workspace(id)).approvals[0].request_comments,'Synthetic approval request');
     await advance('record_submission', submit);
     const submission = (await workspace(id)).events.find(event => event.kind === 'record_submission').payload;
     assert.equal(submission.lots.length, 2);
@@ -167,8 +221,28 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
       contract: 'SYNTH-CONTRACT', awarded_at: new Date().toISOString(), file: fileId };
     await assert.rejects(command('award_lot', { ...award, quantity: '11' }, id, version), /offered quantity/i);
     await advance('award_lot', award);
+    const awardedAccount=randomUUID();
+    await db.exec('reset role');
+    await db.query("insert into public.resources(id,organization_id,resource_type,owner_membership_id) values($1,$2,'account',$3)",[awardedAccount,org,owner.member]);
+    await db.query("insert into public.accounts(id,organization_id,name,account_type) values($1,$2,'Synthetic awarded institution','Institution')",[awardedAccount,org]);
+    await db.query('update private.tenders set customer_id=$1 where (organization_id,id)=($2,$3)',[awardedAccount,org,id]);
+    await as(owner);
+    const conversion={number:'SYNTH-PO',order_date:deadline(0).slice(0,10)};
+    const conversionKey=randomUUID();
+    const originalVersion=version;
+    const converted=await command('convert_order',conversion,id,version,conversionKey);
+    version=converted.version;
+    assert.deepEqual(await command('convert_order',conversion,id,originalVersion,conversionKey),converted);
+    await assert.rejects(command('convert_order',conversion,id,version),/one sales order/i);
+    const orders=(await db.query("select public.read_sales_field($1,'financial_reference') data",[org])).rows[0].data.rows;
+    assert.equal(orders.filter(row=>row.details.number==='SYNTH-PO').length,1);
+    await advance('payment_milestone',{title:'80% on delivery',due_on:deadline(15).slice(0,10)});
+    assert.equal((await workspace(id)).billing_milestones[0].invoice_id,null);
+
     await advance('evaluate_lot', { lot: lots[1].id, state: 'Lost', reason: 'Synthetic award to another bidder' });
     await advance('close', { reason: 'Lot decisions resolved' });
+    await advance('stage',{status:'Order Execution',reason:'Synthetic order linked'});
+    assert.equal((await workspace(id)).record.stage,'Order Execution');
     const today = new Date().toISOString().slice(0, 10);
     const tomorrow = deadline(1).slice(0, 10);
     await advance('security_add', { kind: 'PBG', lot: lots[0].id, instrument: 'Guarantee', issuer: 'Synthetic issuer',

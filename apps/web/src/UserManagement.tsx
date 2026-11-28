@@ -9,13 +9,13 @@ import {StaffAdministration} from './StaffAdministration';
 export const moduleGroups=[
   {name:'CRM & Pipeline',modules:[['dashboard','Dashboard'],['leads','Leads'],['customers','Customers'],['opportunities','Opportunities']]},
   {name:'Field Operations',modules:[['attendance','Attendance'],['field_visits','Field Visits'],['visit_planner','Visit Planner'],['follow_ups','Follow-ups and Tasks']]},
-  {name:'Catalog & Sales',modules:[['products','Products'],['equipment','Installed Equipment'],['demonstrations','Demonstrations'],['quotations','Quotations'],['orders','Sales Orders']]},
-  {name:'Operations & Reports',modules:[['tenders','Tenders'],['expenses','Expenses'],['targets','Sales Targets'],['reports','Reports']]},
+  {name:'Catalog & Sales',modules:[['products','Products'],['equipment','Installed Equipment'],['demonstrations','Demonstrations'],['quotations','Quotations'],['orders','Sales Orders'],['tenders','Tenders']]},
+  {name:'Operations & Reports',modules:[['expenses','Expenses'],['targets','Sales Targets'],['reports','Reports']]},
 ] as const;
 const allModules=moduleGroups.flatMap(group=>group.modules.map(([id])=>id));
 const labels:ReadonlyMap<string,string>=new Map(moduleGroups.flatMap(group=>group.modules.map(([id,name])=>[id,name] as const)));
 type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;modules:string[];
-  active:boolean;password_pending:boolean;self:boolean;last_login:string|null};
+  tender_financials?:boolean;active:boolean;password_pending:boolean;self:boolean;last_login:string|null};
 type Mode={action:'create'}|{action:'update'|'reset'|'activate'|'deactivate';member:Member};
 
 function strongPassword() {
@@ -29,6 +29,8 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
   const [revision,refresh]=useState(0);
   const [mode,setMode]=useState<Mode>();
   const [error,setError]=useState('');
+  const [financial,setFinancial]=useState<Member>();
+  const [financialError,setFinancialError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const pending=useRef(false);
@@ -77,11 +79,15 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         <td><strong>{member.name}{member.self?' (you)':''}</strong><small>{member.email}</small></td>
         <td>{member.designation??'—'}<small>{member.region}</small></td>
         <td><span className="lead-badge" data-tone={member.admin?'active':'hold'}>{member.admin?'Admin':'Standard User'}</span></td>
-        <td title={member.modules.map(item=>labels.get(item)??item).join(', ')}>{member.modules.length} of {allModules.length} modules</td>
+        <td title={member.modules.map(item=>labels.get(item)??item).join(', ')}>{member.modules.length} of {allModules.length} modules
+          {member.tender_financials&&!member.admin&&<small>Tender financials</small>}</td>
         <td><span className="lead-badge" data-tone={member.active?'won':'hold'}>{member.password_pending?'Password setup':member.active?'Active':'Inactive'}</span></td>
         <td>{member.last_login?dateTime(member.last_login):'—'}</td>
         <td><div className="lead-actions">
           <button className="secondary" type="button" onClick={()=>start({action:'update',member})}>Edit Permissions</button>
+          {!member.admin&&member.modules.includes('tenders')&&<button className="secondary" type="button" onClick={()=>{
+            setFinancialError('');setFinancial(member);
+          }}>Tender Financial Access</button>}
           {!member.self&&(member.active||member.password_pending)&&<button className="secondary" type="button" onClick={()=>start({action:'reset',member})}>Reset Password</button>}
           {!member.self&&!member.password_pending&&<button className="secondary" type="button" onClick={()=>start({action:member.active?'deactivate':'activate',member})}>
             {member.active?'Deactivate':'Activate'}</button>}
@@ -89,6 +95,19 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
       </tr>)}</tbody></table>{!rows.length&&<p className="lead-feedback">No matching users.</p>}</div>}
     </section>
     <details className="panel"><summary>Staff handover</summary><StaffAdministration db={db} organization={organization}/></details>
+    {financial&&<LeadDialog title="Tender Financial Access" onClose={()=>{if(!busy)setFinancial(undefined);}}>
+      <p>{financial.name} · {financial.tender_financials?'Access granted':'Access restricted'}</p>
+      <p>This permission applies to financial bids and quoted prices on tenders the user can access.</p>
+      {financialError&&<p className="error" role="alert">{financialError}</p>}
+      <button type="button" disabled={busy} onClick={async()=>{
+        setBusy(true);setFinancialError('');
+        try{
+          const result=await db.rpc('set_tender_financial_access',{p_org:organization,p_member:financial.id,p_enabled:!financial.tender_financials});
+          if(result.error){setFinancialError(result.error.message);return;}
+          setFinancial(undefined);setNotice('Tender financial access updated.');refresh(value=>value+1);
+        }finally{setBusy(false);}
+      }}>{financial.tender_financials?'Revoke Financial Access':'Grant Financial Access'}</button>
+    </LeadDialog>}
     {mode&&<UserEditor mode={mode} close={()=>{if(!busy){setMode(undefined);setError('');}}} save={save} busy={busy} error={error}/>}
   </div>;
 }

@@ -208,3 +208,13 @@ The user approved 90-day employee GPS retention and the hosted Field Operations 
 Hosted Supabase confirmed the GPS cleanup runs every minute, its latest run succeeded, and zero expired coordinate rows remained. The three Field Operations browser tests passed locally on desktop, tablet, and phone.
 
 Netlify served release `a92f1e85`. A signed-in browser loaded Attendance, Visit Planner, Field Visits, Follow-ups and Tasks, and the Field Operations settings with the 500 m radius. Direct links to all four pages resolve to the current build. Hosted Supabase recorded 43 successful GPS cleanup runs and zero expired coordinate rows at the 28 November 2026, 4:45 p.m. IST check. Physical GPS capture and hosted attachment scanning remain outside this verification.
+
+### 2026-11-28 — Institutional tenders
+
+Extended Milestone 4 locally with a searchable tender KPI directory and 14-tab detail workspace. Existing Go/No Go, readiness, immutable bid, lot award, and security records remain authoritative. Added catalogue product lines, technical compliance templates and exports, classified and versioned document reservations, 22 stage labels, structured corrigenda and deadline history, independent management approvals bound to current terms, one Sales Orders link per tender, and billing milestones. User Management controls commercial access separately. Tender reminders default to 3 and 1 days and reconcile on deadline and status changes.
+
+`npm run check` passed 17 automated tests and the production build. Regression coverage includes cross-organization tender isolation, confidential pricing and document denial, stale tender versions, independent approval, reviewed tender evidence, preserving earlier deadlines, cancelling superseded tasks, one-order conversion, and tender-only XLSX validation. The full local Playwright run passed 13 tests with 8 device- or optional-Edge-specific cases skipped. Tender registration, compliance Excel/PDF downloads, financial bids and scoped task reminders were exercised at desktop, tablet and phone widths. The disposable database reset and security advisor passed, and the runtime dependency audit reported zero findings.
+
+This increment is local. Hosted release requires the matching database migration and private-file worker and a check against AVI's approved scanner with the new file formats and size limit. Portal submissions remain externally performed and recorded as evidence.
+
+The user approved the hosted tender release. Hosted Supabase applied `20261128125137_institutional_tender_workspace` and deployed JWT-verified private file worker version 2. The private quarantine bucket now accepts six tender formats with a 50 MiB limit. The repository migration version matches hosted history.

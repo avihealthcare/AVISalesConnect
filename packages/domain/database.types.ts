@@ -584,6 +584,13 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      tender_workspace: {Args:{p_organization_id:string;p_tender_id?:string};Returns:Json};
+      execute_tender_command: {Args:{p_organization_id:string;p_action:string;p_payload:Json;p_request_key:string;
+        p_tender_id?:string;p_expected_version?:number};Returns:Json};
+      reserve_tender_document: {Args:{p_org:string;p_tender:string;p_key:string;p_name:string;p_mime:string;p_size:number;p_metadata:Json};Returns:string};
+      set_tender_financial_access: {Args:{p_org:string;p_member:string;p_enabled:boolean};Returns:undefined};
+      tender_alert_policy: {Args:{p_org:string;p_days?:number[]};Returns:number[]};
+
       read_lead_console: { Args: { p_org: string }; Returns: Json; };
       schedule_lead_demo: {
         Args: { p_org: string; p_id: string; p_key: string; p_version: number; p_due: string; p_note?: string };

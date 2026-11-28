@@ -543,3 +543,37 @@ body { margin:0; }
   .field-month-day .lead-badge { padding: 2px; line-height: 1.25; font-size: .62rem; }
   .field-punch { gap: 12px; }
 }
+
+.tender-console .tender-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.tender-filters label { display: grid; gap: 4px; margin: 0; font-size: .78rem; color: var(--muted); }
+.tender-filters label:first-child { flex: 1 1 220px; }
+.tender-filters :is(select,input) { min-height: 36px; }
+.tender-console .lead-table td > small { display: block; margin-top: 4px; color: var(--muted); }
+.tender-console .avi-kpi small { display: block; color: var(--muted); margin-top: 4px; }
+.tender-detail > h2, .tender-detail > .card-heading { margin-top: 16px; }
+.tender-detail .table-scroll { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; }
+.tender-detail td { vertical-align: top; max-width: 340px; overflow-wrap: anywhere; }
+.tender-detail .policy-form fieldset, .tender-dialog .policy-form fieldset { padding: 16px; }
+.tender-detail .policy-fields { grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)); }
+.tender-form-actions { margin: 16px 0; }
+.tender-detail .tender-compliance { margin: 16px 0; }
+.tender-compliance > summary { cursor: pointer; color: var(--action); font-weight: 600; margin-bottom: 8px; }
+.tender-drop { border: 1px dashed var(--action); border-radius: 8px; padding: 12px; background: var(--page); margin-top: 12px; }
+.tender-upload-error { white-space: pre-wrap; }
+.tender-preview-dialog { width: min(94vw, 900px); }
+.tender-preview { overflow: auto; max-height: 64vh; padding: 8px; background: var(--page); }
+.tender-preview img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; object-fit: contain; }
+.tender-preview canvas { display: block; margin: 0 auto; }
+.tender-preview-tools { align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+@media (max-width: 620px) {
+  .tender-console .page-heading { flex-wrap: wrap; }
+  .tender-filters label { flex: 1 1 130px; }
+  .tender-preview-tools button { margin: 0; }
+}
+.tender-filters label { min-width: 0; max-width: 100%; }
+.tender-console .table-scroll { max-width: 100%; }
+.tender-console .avi-kpi :is(strong,small) { overflow-wrap: anywhere; }
+@media (max-width: 1080px) {
+  .tender-console .avi-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .tender-console .avi-lead-hero { flex-wrap: wrap; }
+}

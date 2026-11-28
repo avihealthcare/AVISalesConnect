@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "test": "node --experimental-strip-types --test tests/unit/*.test.js tests/db/*.test.js",
@@ -33,7 +33,10 @@
     "@fontsource-variable/inter": "5.3.0",
     "@supabase/supabase-js": "2.119.2",
     "@tesseract.js-data/eng": "1.0.0",
+    "docx": "9.16.1",
     "heic-to": "1.6.7",
+    "jspdf": "4.2.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tesseract.js": "7.0.0",
