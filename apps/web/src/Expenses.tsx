@@ -357,10 +357,11 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
   function changeLine<K extends keyof Line>(index: number, key: K, value: Line[K]) {
     setDraft(previous => ({ ...previous, lines: previous.lines.map((line, i) => i === index ? { ...line, [key]: value } : line) }));
   }
-  const estimate = (Number(draft.budget?.travel??0)+Number(draft.budget?.hotel??0)+Number(draft.budget?.allowance??0)).toFixed(2);
+  const budget = draft.budget ?? { travel: String(draft.estimated||'0'), hotel: '0', allowance: '0' };
+  const estimate = (Number(budget.travel)+Number(budget.hotel)+Number(budget.allowance)).toFixed(2);
   return <form className="policy-form" onSubmit={(event) => {
     event.preventDefault();
-    const payload = kind==='travel'&&draft.budget ? {...draft,estimated:estimate} : draft;
+    const payload = kind==='travel' ? {...draft,budget,estimated:estimate} : draft;
     void save(amendment ? { ...payload, reason } : payload);
   }}>
     {amendment && <label>Reason for changing approved travel<textarea value={reason} required maxLength={500}
@@ -380,9 +381,9 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
       <label>Travel type code<input value={draft.travel_type} onChange={event => set('travel_type', event.target.value)} required pattern={code} /></label>
       {([['travel','Estimated travel expense (₹)'],['hotel','Estimated hotel expense (₹)'],['allowance','Estimated daily allowance (₹)']] as const).map(([key,label])=>
         <label key={key}>{label}<input inputMode="decimal" pattern={decimal} required
-          value={draft.budget?.[key]??(key==='travel'?draft.estimated||'0':'0')}
-          onChange={event=>set('budget',{...(draft.budget??{travel:draft.estimated||'0',hotel:'0',allowance:'0'}),[key]:event.target.value})}/></label>)}
-      <label>Total estimated budget (₹)<input readOnly value={draft.budget?estimate:draft.estimated||'0.00'}/></label>
+          value={budget[key]}
+          onChange={event=>set('budget',{...budget,[key]:event.target.value})}/></label>)}
+      <label>Total estimated budget (₹)<input readOnly value={estimate}/></label>
       <label>Requested advance<input inputMode="decimal" pattern={decimal} value={draft.requested_advance}
         onChange={event => set('requested_advance', event.target.value)} /></label></div>
       <ExpenseContext context={context} selected={draft.related??[]} update={ids=>set('related',ids)}/>
