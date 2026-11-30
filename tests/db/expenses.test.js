@@ -96,6 +96,17 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     let claim = await cmd('create_claim', claimDraft, key);
     assert.equal((await cmd('create_claim', claimDraft, key)).id, claim.id);
     await assert.rejects(cmd('create_claim', { ...claimDraft, title: 'Changed request' }, key), /already in use/i);
+    const reserveReceipt = async (purpose, size, request = randomUUID()) => (await db.query(
+      'select public.reserve_file_stage($1,$2,$3,$4,$5,$6,$7) as id',
+      [org, claim.id, request, 'Synthetic.webp', purpose, 'image/webp', size])).rows[0].id;
+    const receiptKey = randomUUID();
+    const receiptStage = await reserveReceipt('receipt', 42, receiptKey);
+    assert.equal(await reserveReceipt('receipt', 42, receiptKey), receiptStage);
+    assert.notEqual(await reserveReceipt('business_document', 42), receiptStage);
+    await assert.rejects(reserveReceipt('receipt', 10485761), /invalid file reservation/i);
+    await as(outsider);
+    await assert.rejects(reserveReceipt('receipt', 42), /access denied/i);
+    await as(owner);
     claim = await perform('submit', claim);
     assert.equal(claim.status, 'Pending Routing', 'published route limit is applied to full claimed amount');
     await db.exec('reset role');

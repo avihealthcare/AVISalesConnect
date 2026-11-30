@@ -1,3 +1,4 @@
+import { attachmentAccept, attachmentMime } from '../../../supabase/functions/_shared/attachment-formats.js';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
@@ -5,7 +6,6 @@ import type { Database } from '../../../packages/domain/database.types';
 type FileRow = Database['public']['Functions']['crm_record_files']['Returns'][number];
 type FileProps = { db: SupabaseClient<Database>; organization: string; record: string; canUpload: boolean };
 
-const fileTypes = ['application/pdf', 'image/jpeg', 'image/png'];
 const maxUpload = 25 * 1024 * 1024;
 
 export function RecordFiles(props: FileProps) {
@@ -54,7 +54,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
       headers: {
         authorization: 'Bearer ' + data.session.access_token,
         apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        ...(file ? { 'content-type': file.type } : {}),
+        ...(file ? { 'content-type': attachmentMime(file.name)! } : {}),
       },
       body: file,
     });
@@ -69,8 +69,9 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
     const form = event.currentTarget;
     const file = (form.elements.namedItem('attachment') as HTMLInputElement).files?.[0];
     setNotice('');
-    if (!file || !fileTypes.includes(file.type) || !file.size || file.size > maxUpload) {
-      setError('Choose a PDF, JPEG or PNG file up to 25 MB.');
+    const mime = file && attachmentMime(file.name);
+    if (!file || !mime || !file.size || file.size > maxUpload) {
+      setError('Choose a PDF, supported image, Word (.docx) or Excel (.xlsx) file up to 25 MB.');
       return;
     }
 
@@ -82,7 +83,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
         if (reservation.current?.file !== file) reservation.current = { file, key: crypto.randomUUID() };
         const result = await db.rpc('reserve_file_stage', {
           p_org: organization, p_parent: record, p_key: reservation.current.key,
-          p_name: file.name, p_purpose: 'business_document', p_mime: file.type, p_size: file.size,
+          p_name: file.name, p_purpose: 'business_document', p_mime: mime, p_size: file.size,
         });
         if (result.error || !result.data) throw new Error('Could not reserve the attachment.');
         stage = result.data;
@@ -91,7 +92,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
       const result = await fileRequest(stage, 'POST', file);
       const { status } = await result.json();
       setNotice(status === 'available' ? 'Attachment available.'
-        : status === 'rejected' ? 'The scanner rejected this file.' : 'Attachment saved and awaiting a scan.');
+        : status === 'rejected' ? 'This file was previously rejected.' : 'The upload could not be confirmed.');
       setResume(undefined);
       reservation.current = null;
       form.reset();
@@ -131,7 +132,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
         {file.file_name} <span>· {file.status}</span>
         {file.status === 'Available' && <button disabled={busy} className="secondary"
           onClick={() => void download(file)}>Download</button>}
-        {canUpload && ['Awaiting scan', 'Pending upload'].includes(file.status) &&
+        {canUpload && ['Upload incomplete', 'Pending upload'].includes(file.status) &&
           <button disabled={busy} className="secondary" onClick={() => setResume(file)}>Retry</button>}
       </li>)}
     </ul>
@@ -139,7 +140,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
     {files.length > 25 && <button className="secondary" disabled={loading || busy} onClick={() => movePage(value => value + 1)}>Next attachments</button>}
     {canUpload && <form onSubmit={upload}>
       <label htmlFor={inputId}>{resume ? 'Select the original file for ' + resume.file_name : 'Add attachment'}</label>
-      <input id={inputId} name="attachment" type="file" accept={fileTypes.join(',')} required disabled={busy} />
+      <input id={inputId} name="attachment" type="file" accept={attachmentAccept} required disabled={busy} />
       <button disabled={busy}>{busy ? 'Processing…' : 'Upload'}</button>
       {resume && <button className="secondary" type="button" disabled={busy} onClick={() => setResume(undefined)}>Cancel retry</button>}
     </form>}

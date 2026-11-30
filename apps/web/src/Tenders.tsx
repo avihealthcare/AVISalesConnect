@@ -1,3 +1,4 @@
+import { attachmentAccept, attachmentMime } from '../../../supabase/functions/_shared/attachment-formats.js';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AviIcon } from './AviIcon';
@@ -105,7 +106,7 @@ const labels: Record<string, string> = {
   security_add: 'Security entered', security_step: 'Security status recorded', security_extend: 'PBG expiry extended',
   execution_entry: 'Award execution recorded', invoice_add: 'Invoice entered', invoice_follow_up: 'Collection follow-up recorded',
   prebid_add: 'Pre-bid query created', prebid_submit: 'Query submission recorded', prebid_reply: 'Authority reply recorded',
-  'file.stored':'Document uploaded','file.scan.clean':'Document scan cleared','file.scan.rejected':'Document scan rejected',
+  'file.stored':'Document uploaded','file.format.validated':'File format verified','file.scan.clean':'Document scan cleared','file.scan.rejected':'Document scan rejected',
   observe_competitor: 'Competitor observation recorded',register_details:'Tender registered',master:'Tender terms updated',
   product_line:'Product line saved',compliance:'Technical compliance saved',stage:'Tender stage updated',deadline_change:'Corrigendum recorded',
   financial_bid:'Financial bid saved',competitor:'Competitor saved',document_metadata:'Document registered',approval_request:'Approval requested',
@@ -425,9 +426,9 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
   const lotChoices: Option[] = lots.map(lot => [lot.id, `${lot.lot_number} · ${lot.description}`]);
   const checklistChoices: Option[] = checklist.map(item => [item.id, item.title]);
   const cleanChoices: Option[] = files.filter(file => file.status === 'Available').map(file => [file.id, file.name]);
-  const evidence = (required = true, label = 'Scanned attachment') => field('file', label, {
+  const evidence = (required = true, label = 'Attachment') => field('file', label, {
     choices: required ? cleanChoices : [['', 'No attachment'], ...cleanChoices], required,
-    help: required && !cleanChoices.length ? 'Upload a file and wait for scanning under Documents.' : undefined,
+    help: required && !cleanChoices.length ? 'Upload an attachment under Documents.' : undefined,
   });
   const lot = (choices = lotChoices) => field('lot', 'Lot', { choices });
   const checklistField = (choices = checklistChoices) => field('item', 'Checklist item', { choices });
@@ -515,7 +516,7 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
           field('lot', 'Awarded lot for PBG', { required: false, choices: [['', 'Tender level'], ...awarded] }),
           field('instrument','Instrument or exemption category',{choices:options(['EMD - Online/NEFT','EMD - DD','EMD - Bank Guarantee',
             'EMD Exemption - MSME/NSIC',...(awarded.length?['Performance Bank Guarantee (PBG)']:[])])}),
-          field('amount', `Amount (${record.currency})`, { max: 18, help: 'For an exemption, enter 0 and attach scanned evidence.' }),
+          field('amount', `Amount (${record.currency})`, { max: 18, help: 'For an exemption, enter 0 and attach evidence.' }),
           field('issuer', 'Issuer or exemption authority'), field('reference', 'Instrument reference'),
           day('issued_on', 'Issue date', false), day('expires_on', 'Expiry date', false), followUp(),
           evidence(false, 'Exemption evidence'),
@@ -714,11 +715,6 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
 }
 
 const PdfPreview=lazy(()=>import('./TenderPdfPreview').then(module=>({default:module.TenderPdfPreview})));
-const tenderMime:Record<string,string>={
-  pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',zip:'application/zip',
-  docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-};
 async function requestTenderFile(db:SupabaseClient<Database>,stage:string,file?:File,mime?:string) {
     const {data}=await db.auth.getSession();
     if(!data.session)throw new Error('Sign in again to access attachments.');
@@ -768,7 +764,7 @@ function TenderAttachments({db,organization,detail,refresh}:{
   const isFinance=detail.can_view_tender_financials;
   const allowedCategories=isFinance?documentCategories:documentCategories.filter(name=>!['BoQ / Price Schedule','Submitted Bid Packet'].includes(name));
   const latestByPrior=new Map(detail.files.filter(file=>file.replaces&&file.status==='Available').map(file=>[file.replaces,file]));
-  const availableForPreview=(file:TenderFile)=>['application/pdf','image/png','image/jpeg'].includes(file.mime??tenderMime[file.name.split('.').at(-1)?.toLowerCase()??'']);
+  const availableForPreview=(file:TenderFile)=>['application/pdf','image/png','image/jpeg'].includes(file.mime??attachmentMime(file.name)!);
   useEffect(()=>()=>{if(preview?.url)URL.revokeObjectURL(preview.url);},[preview]);
 
   async function upload(event:FormEvent<HTMLFormElement>) {
@@ -777,8 +773,8 @@ function TenderAttachments({db,organization,detail,refresh}:{
     const form=event.currentTarget;
     const values=new FormData(form);
     if(uploads.length>10||replacement&&uploads.length!==1){setError('Choose up to 10 files, or one replacement.');return;}
-    if(uploads.some(file=>!file.size||file.size>52_428_800||!tenderMime[file.name.split('.').at(-1)?.toLowerCase()??''])){
-      setError('Choose PDF, DOCX, XLSX, JPG, PNG or ZIP files up to 50 MB each.');return;
+    if(uploads.some(file=>!file.size||file.size>52_428_800||!attachmentMime(file.name))){
+      setError('Choose PDF, supported images, Word (.docx) or Excel (.xlsx) files up to 50 MB each.');return;
     }
     setBusy(true);setMessage('');setError('');
     const failures:string[]=[];
@@ -786,7 +782,7 @@ function TenderAttachments({db,organization,detail,refresh}:{
     let available=0, awaiting=0, rejected=0;
     for(const file of uploads){
       try {
-        const mime=tenderMime[file.name.split('.').at(-1)?.toLowerCase()??''];
+        const mime=attachmentMime(file.name)!;
         const metadata={title:String(values.get('title')||'').trim()||file.name.slice(0,200),
           category,tag:String(values.get('tag')||'').trim(),review_notes:String(values.get('notes')||'').trim(),replaces:replacement?.id??null};
         const serial=JSON.stringify(metadata);
@@ -807,7 +803,7 @@ function TenderAttachments({db,organization,detail,refresh}:{
     setUploads(unconfirmed);setBusy(false);
     if(!unconfirmed.length){form.reset();setReplacement(undefined);}
     if(failures.length)setError(failures.join('\n'));
-    if(available+awaiting+rejected)setMessage(available+' available · '+awaiting+' awaiting scan · '+rejected+' rejected');
+    if(available+awaiting+rejected)setMessage(available+' available · '+awaiting+' incomplete · '+rejected+' rejected');
     refresh();
   }
 
@@ -829,7 +825,7 @@ function TenderAttachments({db,organization,detail,refresh}:{
 
   return <>
     <h2>Document repository</h2>
-    <TenderTable headers={['Document','Category','Version','Uploaded by','Uploaded','Review notes','Scan status','Actions']}
+    <TenderTable headers={['Document','Category','Version','Uploaded by','Uploaded','Review notes','Upload status','Actions']}
       empty="No tender documents recorded." rows={detail.files.map(file=>[file.title??file.name,file.category??'Unclassified',
         [file.tag,file.replaces?'Replacement':null,latestByPrior.has(file.id)?'Superseded':null].filter(Boolean).join(' · '),
         file.uploaded_by,file.uploaded_at&&formatTime(file.uploaded_at),file.review_notes,<Stage value={file.status}/>,
@@ -855,14 +851,14 @@ function TenderAttachments({db,organization,detail,refresh}:{
         <div className="tender-drop" onDragOver={event=>event.preventDefault()} onDrop={event=>{
           event.preventDefault();if(!busy)setUploads(Array.from(event.dataTransfer.files));
         }}>
-          <label>Choose or drop files<input type="file" multiple={!replacement} accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.zip"
+          <label>Choose or drop files<input type="file" multiple={!replacement} accept={attachmentAccept}
             onChange={event=>setUploads(Array.from(event.target.files??[]))}/></label>
-          <p className="muted">{uploads.length?uploads.map(file=>file.name).join(', '):'PDF, DOCX, XLSX, JPG, PNG or ZIP · up to 50 MB each'}</p>
+          <p className="muted">{uploads.length?uploads.map(file=>file.name).join(', '):'PDF, images, Word (.docx) or Excel (.xlsx) · up to 50 MB each'}</p>
         </div>
-        <button type="submit" disabled={!uploads.length}>{busy?'Uploading…':'Upload for scanning'}</button>
+        <button type="submit" disabled={!uploads.length}>{busy?'Uploading…':'Upload documents'}</button>
       </fieldset>
     </form>}
-    {detail.files.some(file=>file.status==='Awaiting scan')&&<button type="button" className="secondary" onClick={refresh}>Check scan status</button>}
+    {detail.files.some(file=>file.status==='Upload incomplete')&&<button type="button" className="secondary" onClick={refresh}>Refresh upload status</button>}
     {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="error tender-upload-error">{error}</p>}
     {preview&&<LeadDialog className="tender-preview-dialog" title={preview.file.title??preview.file.name} onClose={()=>setPreview(undefined)}>
       {preview.url?<div className="tender-preview"><img src={preview.url} alt={preview.file.title??preview.file.name}/></div>:
@@ -880,7 +876,7 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
   const {record,can_edit:edit,can_view_tender_financials:finance,choices}=detail;
   const forms:{key:string;action:TenderCommand;label:string;fields:Field[]}[]=[];
   const add=(action:TenderCommand,label:string,fields:Field[],key:string=action)=>forms.push({action,label,fields,key});
-  const evidence=(required=false)=>picker('file','Scanned document',detail.files.filter(f=>f.status==='Available')
+  const evidence=(required=false)=>picker('file','Attachment',detail.files.filter(f=>f.status==='Available')
     .map(f=>({id:f.id,name:f.title??f.name})),'No attachment',required);
   const lineChoices=detail.product_lines.map(line=>({id:line.id,name:line.model+' × '+line.quantity}));
   const editable=edit&&['Identified','Preparing'].includes(record.lifecycle);

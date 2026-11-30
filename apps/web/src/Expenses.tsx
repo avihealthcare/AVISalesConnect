@@ -1,3 +1,4 @@
+import { attachmentAccept, attachmentMime } from '../../../supabase/functions/_shared/attachment-formats.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -256,7 +257,7 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false 
           <label>Day fraction for allowance<select value={line.days ?? ''} onChange={event => changeLine(index, 'days', event.target.value)}>
             <option value="">Select if applicable</option><option value="0.5">Half day</option><option value="1">Full day</option>
           </select></label>
-          <label>Scanned receipt<select value={line.receipt_id ?? ''} onChange={event => changeLine(index, 'receipt_id', event.target.value)}>
+          <label>Receipt attachment<select value={line.receipt_id ?? ''} onChange={event => changeLine(index, 'receipt_id', event.target.value)}>
             <option value="">Select after uploading</option>
             {files.filter(file => file.purpose === 'receipt' && file.status === 'Available').map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
           </select></label>
@@ -424,7 +425,7 @@ function PaymentForm({ record, today, busy, pay }: {
   }
   return <form onSubmit={submit}>
     <h3>{travel ? 'Manage travel advance' : 'Record a manual payment'}</h3>
-    {!proofs.length && <p>Upload and scan payment evidence before posting a movement.</p>}
+    {!proofs.length && <p>Upload payment evidence before posting a movement.</p>}
     <label>Action<select value={action} onChange={event => setAction(event.target.value)}>
       {travel && record.status === 'Approved' && <option value="issue_advance">Record issued advance</option>}
       {travel && record.unused_advance > 0 && <option value="return_advance">Record returned advance balance</option>}
@@ -441,7 +442,7 @@ function PaymentForm({ record, today, busy, pay }: {
     </> : <label>Amount<input name="amount" required pattern={decimal} inputMode="decimal" /></label>}
     <label>Payment date<input type="date" name="payment_date" defaultValue={today} max={today} required /></label>
     <label>Payment reference<input name="reference" required maxLength={120} /></label>
-    <label>Scanned payment evidence<select name="evidence" required>
+    <label>Payment attachment<select name="evidence" required>
       <option value="">Select an attachment</option>
       {proofs.map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
     </select></label>
@@ -466,8 +467,8 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<ExpenseFile>();
+  const [selectedFile, setSelectedFile] = useState<File>();
   const reservation = useRef<{ file: File; key: string } | null>(null);
-  const supported = ['application/pdf', 'image/png', 'image/jpeg'];
   const limit = purpose === 'receipt' ? 10 : 25;
 
   async function requestFile(stage: string, method: 'GET' | 'POST', file?: File) {
@@ -477,7 +478,7 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
     endpoint.searchParams.set('stage', stage);
     const response = await fetch(endpoint, { method, credentials: 'omit', headers: {
       authorization: 'Bearer ' + data.session.access_token, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      ...(file ? { 'content-type': file.type } : {}),
+      ...(file ? { 'content-type': attachmentMime(file.name)! } : {}),
     }, body: file });
     if (!response.ok) throw new Error(response.status === 409 ? 'Select the original file for this attachment.' :
       'The file service is unavailable or this attachment is outside your access.');
@@ -488,11 +489,12 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget;
-    const file = (form.elements.namedItem('attachment') as HTMLInputElement).files?.[0];
+    const file = selectedFile;
     setMessage('');
     setError('');
-    if (!file || !supported.includes(file.type) || !file.size || file.size > limit * 1024 * 1024) {
-      setError(`Choose a PDF, JPEG or PNG up to ${limit} MB.`);
+    const mime = file && attachmentMime(file.name);
+    if (!file || !mime || !file.size || file.size > limit * 1024 * 1024) {
+      setError(`Choose a PDF, supported image, Word (.docx) or Excel (.xlsx) file up to ${limit} MB.`);
       return;
     }
     setBusy(true);
@@ -502,16 +504,17 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
         if (reservation.current?.file !== file) reservation.current = { file, key: crypto.randomUUID() };
         const reservationResult = await db.rpc('reserve_file_stage', {
           p_org: organization, p_parent: record.id, p_key: reservation.current.key,
-          p_name: file.name, p_purpose: purpose, p_mime: file.type, p_size: file.size,
+          p_name: file.name, p_purpose: purpose, p_mime: mime, p_size: file.size,
         });
         if (reservationResult.error || !reservationResult.data) throw new Error('Unable to reserve the attachment.');
         stage = reservationResult.data;
       }
       const response = await requestFile(stage, 'POST', file);
       const { status } = await response.json();
-      setMessage(status === 'available' ? 'Attachment available.' : status === 'rejected' ? 'The scanner rejected this attachment.' :
-        'Attachment saved and awaiting scan.');
+      setMessage(status === 'available' ? 'Attachment available.' : status === 'rejected' ? 'This attachment was previously rejected.' :
+        'The upload could not be confirmed.');
       setRetry(undefined);
+      setSelectedFile(undefined);
       reservation.current = null;
       form.reset();
     } catch (failure) {
@@ -541,13 +544,21 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
     {!!record.files.length && <ul className="records">{record.files.map(file => <li key={file.id}>
       {file.name} · {file.status}
       {file.status === 'Available' && <button disabled={busy} className="secondary" onClick={() => void open(file)}>Download</button>}
-      {upload && ['Pending upload','Awaiting scan'].includes(file.status) &&
-        <button disabled={busy} className="secondary" onClick={() => setRetry(file)}>Retry upload</button>}
+      {upload && ['Pending upload','Upload incomplete'].includes(file.status) &&
+        <button disabled={busy} className="secondary" onClick={() => { setSelectedFile(undefined); setRetry(file); }}>Retry upload</button>}
     </li>)}</ul>}
-    {upload && <form onSubmit={event => { void add(event); }}>
-      <label>{retry ? 'Select original ' + retry.name : purpose === 'receipt' ? 'Add scanned receipt' : 'Add supporting evidence'}
-        <input type="file" name="attachment" accept={supported.join(',')} required disabled={busy} /></label>
-      <button disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</button>
+    {upload && <form onSubmit={event => { void add(event); }} onDragOver={event => event.preventDefault()} onDrop={event => {
+      event.preventDefault();
+      if (!busy && event.dataTransfer.files.length === 1) setSelectedFile(event.dataTransfer.files[0]);
+    }}>
+      <label>{retry ? 'Select original ' + retry.name : purpose === 'receipt' ? 'Add receipt' : 'Add supporting evidence'}
+        <input type="file" name="attachment" accept={attachmentAccept} disabled={busy}
+          onChange={event => setSelectedFile(event.target.files?.[0])} /></label>
+      {purpose === 'receipt' && <label>Take Photo of Receipt
+        <input type="file" accept="image/*" capture="environment" disabled={busy}
+          onChange={event => setSelectedFile(event.target.files?.[0])} /></label>}
+      <p aria-live="polite">{selectedFile ? `Selected ${selectedFile.name}` : 'Drop one file here or choose a file.'}</p>
+      <button disabled={busy || !selectedFile}>{busy ? 'Uploading…' : 'Upload'}</button>
       {retry && <button type="button" className="secondary" disabled={busy} onClick={() => setRetry(undefined)}>Cancel retry</button>}
     </form>}
     {message && <p role="status">{message}</p>}

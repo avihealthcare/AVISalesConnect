@@ -149,7 +149,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
       await advance('add_checklist', { lot: lot.id, title: 'Synthetic compliance', kind: 'compliance', mandatory: true, nonwaivable: true });
     }
     const items = (await workspace(id)).checklist;
-    await assert.rejects(command('attach_checklist', { item: items[0].id, file: fileId }, id, version), /scanned attachment/i);
+    await assert.rejects(command('attach_checklist', { item: items[0].id, file: fileId }, id, version), /authorized attachment/i);
 
     version=(await command('document_metadata',{file:fileId,title:'Synthetic technical compliance',category:'Technical Specifications'},id,version)).version;
     const hash = '0'.repeat(64);
@@ -166,8 +166,8 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await db.query("insert into storage.objects values ('avi-file-quarantine',$1)", [metadata.path]);
     await db.exec('set role service_role');
     assert.equal(await worker('stored'), 'stored');
-    assert.equal(await worker('scan'), 'scan_acquired');
-    assert.equal(await worker('verdict', 'clean'), 'clean');
+    assert.equal(await worker('validate'), 'format_validated');
+    assert.equal(await worker('validate'), 'format_validated');
     assert.equal((await lookup(reviewer, true)).sha256, hash);
     await assert.rejects(lookup(outsider, true), /File unavailable/i);
     await db.exec('reset role');
@@ -254,7 +254,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await advance('security_step', { ...securityAction, state: 'Active' });
     await advance('security_extend', { security, expires_on: deadline(2).slice(0, 10), reason: 'Synthetic extension', file: fileId });
     await advance('security_step', { ...securityAction, state: 'Release Requested', follow_up: today });
-    await assert.rejects(command('security_step', { ...securityAction, state: 'Released', reference: 'RELEASE-REF' }, id, version), /scanned attachment/i);
+    await assert.rejects(command('security_step', { ...securityAction, state: 'Released', reference: 'RELEASE-REF' }, id, version), /authorized attachment/i);
     const execution = { lot: lots[0].id, happened_at: new Date().toISOString(), reference: 'EXTERNAL-EXEC', file: fileId };
     await advance('execution_entry', { ...execution, kind: 'Dispatched', quantity: '3' });
     await assert.rejects(command('execution_entry', { ...execution, kind: 'Installed', quantity: '4' }, id, version), /exceeds/i);

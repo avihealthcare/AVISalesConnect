@@ -1,4 +1,5 @@
 import { readReservedUpload } from './file-validation.js';
+import { attachmentMime } from './attachment-formats.js';
 
 const quarantine = 'avi-file-quarantine';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -17,19 +18,20 @@ function checkedDatabaseResult({ data, error }) {
   throw new FileRequestError(503, 'File service temporarily unavailable');
 }
 
-async function inspect(stream, metadata) {
+async function inspect(stream, metadata, legacy = false) {
   return readReservedUpload({
     stream,
     declaredMime: metadata.mime,
     declaredSize: metadata.size,
     purpose: metadata.purpose,
+    legacy,
   });
 }
 
 async function readStored(storage, metadata, expectedHash) {
   const { data, error } = await storage.download(metadata.path);
   if (error || !data) throw new FileRequestError(503, 'File service temporarily unavailable');
-  const result = await inspect(data.stream(), metadata).catch(() => null);
+  const result = await inspect(data.stream(), metadata, true).catch(() => null);
   if (!result || result.sha256 !== expectedHash) {
     throw new FileRequestError(503, 'File service temporarily unavailable');
   }
@@ -37,7 +39,7 @@ async function readStored(storage, metadata, expectedHash) {
 }
 
 /** The client must use a server credential. Never bundle this handler into the web app. */
-export function createPrivateFileHandler({ client, allowedOrigin, enabled, scan }) {
+export function createPrivateFileHandler({ client, allowedOrigin, enabled }) {
   const storage = client.storage.from(quarantine);
   return async request => {
     const origin = request.headers.get('origin');
@@ -88,19 +90,20 @@ export function createPrivateFileHandler({ client, allowedOrigin, enabled, scan 
           character => '%' + character.charCodeAt(0).toString(16));
         headers.set('content-disposition', "attachment; filename=download; filename*=UTF-8''" + name);
         headers.set('content-type', metadata.mime);
+        headers.set('content-security-policy', "sandbox; default-src 'none'");
         headers.set('content-length', String(bytes.byteLength));
         return new Response(bytes, { headers });
       }
 
-      if (!request.body || request.headers.get('content-type') !== metadata.mime) {
+      if (!request.body || request.headers.get('content-type') !== metadata.mime || attachmentMime(metadata.name) !== metadata.mime) {
         throw new FileRequestError(415, 'Upload the reserved file type');
       }
       const uploaded = await inspect(request.body, metadata).catch(() => null);
       if (!uploaded) throw new FileRequestError(422, 'File bytes do not match the reservation');
-      const transition = async (action, { lease = null, verdict = null, scanner = null } = {}) =>
+      const transition = async action =>
         checkedDatabaseResult(await client.rpc('file_worker_transition', {
-          ...actor, p_hash: uploaded.sha256, p_action: action, p_lease: lease,
-          p_verdict: verdict, p_scanner: scanner,
+          ...actor, p_hash: uploaded.sha256, p_action: action, p_lease: null,
+          p_verdict: null, p_scanner: null,
         }));
 
       let status = await transition('claim');
@@ -111,22 +114,10 @@ export function createPrivateFileHandler({ client, allowedOrigin, enabled, scan 
         if (put.error) await readStored(storage, metadata, uploaded.sha256);
         status = await transition('stored');
       }
-      if (status === 'stored' && scan) {
-        const lease = crypto.randomUUID();
-        status = await transition('scan', { lease });
-        if (status === 'scan_acquired') {
-          const result = await scan(uploaded).catch(() => null);
-          if (!result || result.sha256 !== uploaded.sha256
-              || !['clean', 'rejected'].includes(result.verdict)
-              || typeof result.version !== 'string' || !/^[ -~]{1,80}$/.test(result.version)) {
-            return json({ status: 'awaiting_scan' }, 202);
-          }
-          status = await transition('verdict', { lease, verdict: result.verdict, scanner: result.version });
-        }
-      }
-      if (status === 'clean') return json({ status: 'available' }, 200);
+      if (status === 'stored') status = await transition('validate');
+      if (status === 'format_validated' || status === 'clean') return json({ status: 'available' }, 200);
       if (status === 'rejected') return json({ status: 'rejected' }, 200);
-      return json({ status: status === 'scanning' ? 'scanning' : 'awaiting_scan' }, 202);
+      return json({ error: 'File validation could not be confirmed' }, 503);
     } catch (error) {
       if (error instanceof FileRequestError) return json({ error: error.message }, error.status);
       return json({ error: 'File service temporarily unavailable' }, 503);

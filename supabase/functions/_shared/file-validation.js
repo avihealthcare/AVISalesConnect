@@ -1,15 +1,53 @@
-// Preliminary byte/type/size check for a future trusted upload worker.
-// A matching signature is not malware scanning or proof of a safe file.
+// Verify file format and size in the trusted upload worker.
 const MIB = 1024 * 1024;
 const signatures = [
   { mime: 'application/pdf', bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] },
   { mime: 'image/png', bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
   { mime: 'image/jpeg', bytes: [0xff, 0xd8, 0xff] },
+  { mime: 'image/apng', bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  { mime: 'image/gif', bytes: [71, 73, 70, 56, 55, 97] },
+  { mime: 'image/gif', bytes: [71, 73, 70, 56, 57, 97] },
+  { mime: 'image/bmp', bytes: [0x42, 0x4d] },
+  { mime: 'image/tiff', bytes: [0x49, 0x49, 0x2a, 0] },
+  { mime: 'image/tiff', bytes: [0x4d, 0x4d, 0, 0x2a] },
+  { mime: 'image/vnd.microsoft.icon', bytes: [0, 0, 1, 0] },
 ];
 
 const zipMime = 'application/zip';
 const wordMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function validWebp(bytes) {
+  if (bytes.length < 20) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const riff = 0x52494646;
+  const webp = 0x57454250;
+  if (view.getUint32(0) !== riff || view.getUint32(8) !== webp || view.getUint32(4, true) !== bytes.length - 8) return false;
+  const type = String.fromCharCode(...bytes.subarray(12, 16));
+  const chunkSize = view.getUint32(16, true);
+  if (20 + chunkSize + (chunkSize % 2) > bytes.length) return false;
+  switch (type) {
+    case 'VP8 ': return chunkSize >= 10 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a;
+    case 'VP8L': return chunkSize >= 5 && bytes[20] === 0x2f;
+    case 'VP8X': return chunkSize === 10 && bytes.length > 30;
+    default: return false;
+  }
+}
+
+function validModernImage(bytes, mime) {
+  if (bytes.length < 24 || String.fromCharCode(...bytes.subarray(4, 8)) !== 'ftyp') return false;
+  const end = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+  if (end < 16 || end > Math.min(bytes.length, 4096) || end % 4) return false;
+  const brands = new Set([String.fromCharCode(...bytes.subarray(8, 12))]);
+  for (let offset = 16; offset < end; offset += 4) {
+    brands.add(String.fromCharCode(...bytes.subarray(offset, offset + 4)));
+  }
+  if (brands.has('avif') || brands.has('avis')) return mime === 'image/avif';
+  if (['heic', 'heix', 'hevc', 'hevx', 'heis', 'heim'].some(brand => brands.has(brand))) {
+    return mime === 'image/heic' || mime === 'image/heif';
+  }
+  return mime === 'image/heif' && (brands.has('mif1') || brands.has('msf1'));
+}
 
 /** Validate container boundaries and OOXML identity without expanding the archive. */
 function validTenderArchive(bytes, mime) {
@@ -58,15 +96,17 @@ function validTenderArchive(bytes, mime) {
 }
 
 /** Only call in a trusted server after enforcing a streaming input size limit. */
-export function inspectUpload({ bytes, declaredMime, purpose }) {
+export function inspectUpload({ bytes, declaredMime, purpose, legacy = false }) {
   if (!(bytes instanceof Uint8Array)) throw new TypeError('File bytes are required');
   const maxBytes = limitForPurpose(purpose);
   if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) throw new Error('File size is not allowed');
-  const detected = signatures.find(({ bytes: signature }) => signature.every((byte, i) => bytes[i] === byte));
-  const archive = purpose === 'tender_document' && [zipMime,wordMime,excelMime].includes(declaredMime)
+  const detected = signatures.some(({ mime, bytes: signature }) => mime === declaredMime && signature.every((byte, i) => bytes[i] === byte));
+  const archive = ([wordMime,excelMime].includes(declaredMime) || legacy && purpose === 'tender_document' && declaredMime === zipMime)
     && validTenderArchive(bytes, declaredMime);
-  if ((!detected || detected.mime !== declaredMime) && !archive) throw new Error('File type does not match an allowed signature');
-  return { detectedMime: declaredMime, sizeBytes: bytes.byteLength, scanStatus: 'pending' };
+  const webp = declaredMime === 'image/webp' && validWebp(bytes);
+  const modern = ['image/avif','image/heic','image/heif'].includes(declaredMime) && validModernImage(bytes, declaredMime);
+  if (!detected && !archive && !webp && !modern) throw new Error('File type does not match an allowed signature');
+  return { detectedMime: declaredMime, sizeBytes: bytes.byteLength };
 }
 
 function limitForPurpose(purpose) {
@@ -75,7 +115,7 @@ function limitForPurpose(purpose) {
 }
 
 /** Read only the reserved number of bytes before handing a bounded buffer to quarantine. */
-export async function readReservedUpload({ stream, declaredMime, declaredSize, purpose }) {
+export async function readReservedUpload({ stream, declaredMime, declaredSize, purpose, legacy = false }) {
   const reader = stream.getReader();
   try {
     if (!Number.isSafeInteger(declaredSize) || declaredSize < 1 || declaredSize > limitForPurpose(purpose)) {
@@ -95,7 +135,7 @@ export async function readReservedUpload({ stream, declaredMime, declaredSize, p
     }
     if (offset !== declaredSize) throw new Error('File size does not match the reservation');
 
-    const inspection = inspectUpload({ bytes, declaredMime, purpose });
+    const inspection = inspectUpload({ bytes, declaredMime, purpose, legacy });
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     return { ...inspection, bytes, sha256 };

@@ -35,7 +35,7 @@ export function TenderPdfPreview({file}:{file:Blob}) {
     return ()=>{current=false;destroy?.();};
   },[file,page,zoom]);
   return <>
-    {error?<p role="alert">This PDF could not be previewed. Download the scanned document to read it.</p>:<>
+    {error?<p role="alert">This PDF could not be previewed. Download the attachment to read it.</p>:<>
       <div className="lead-actions tender-preview-tools">
         <button className="secondary" disabled={page<=1||!count} onClick={()=>setPage(value=>value-1)}>Previous page</button>
         <span aria-live="polite">{count?page+' of '+count:'Loading PDF…'}</span>

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
+import { attachmentFormats } from '../../supabase/functions/_shared/attachment-formats.js';
 import { createPrivateFileHandler } from '../../supabase/functions/_shared/private-files.js';
 
 const url = process.env.LOCAL_SUPABASE_URL;
@@ -83,10 +84,22 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
     and response_snapshot=jsonb_build_object('id','${stageId}');`).toString().trim(), '1');
   const objectTokenForStage = sql(`select object_token from private.file_upload_stages where id='${stageId}';`).toString().trim();
   assert.notEqual(stageId, objectTokenForStage, 'the API returns no Storage object token');
+  const claim = randomUUID();
+  sql(`insert into public.resources(id,organization_id,resource_type,owner_membership_id)
+       values ('${claim}','${org}','expense_claim','${member}');
+       insert into private.expense_records(id,organization_id,owner_id,kind,draft)
+       values ('${claim}','${org}','${member}','claim','{}');`);
+  const photo = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+  const photoReservation = await reserve(users[0].api, {
+    p_parent: claim, p_key: randomUUID(), p_name: 'Synthetic.webp',
+    p_purpose: 'receipt', p_mime: 'image/webp', p_size: photo.length,
+  });
+  assert.ifError(photoReservation.error);
+  const photoStage = photoReservation.data;
   const attempts = await Promise.all(Array.from({ length: 21 }, () =>
     reserve(users[0].api, { p_key: randomUUID() })));
-  assert.equal(attempts.filter(result => !result.error).length, 19);
-  assert.equal(attempts.filter(result => result.error?.code === 'PT429').length, 2);
+  assert.equal(attempts.filter(result => !result.error).length, 18);
+  assert.equal(attempts.filter(result => result.error?.code === 'PT429').length, 3);
   assert.equal((await reserve()).data, stageId, 'existing retry succeeds at quota');
   sql(`update public.resources set archived_at=now() where id='${reservation.p_parent}';`);
   assert.equal((await reserve()).error?.code, '42501', 'archival also denies an existing reservation retry');
@@ -102,8 +115,8 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   const bucket = await admin.storage.getBucket(quarantine);
   assert.ifError(bucket.error);
   assert.equal(bucket.data.public, false);
-  assert.equal(Number(bucket.data.file_size_limit), 26214400);
-  assert.deepEqual([...bucket.data.allowed_mime_types].sort(), ['application/pdf', 'image/jpeg', 'image/png']);
+  assert.equal(Number(bucket.data.file_size_limit), 52428800);
+  assert.deepEqual([...bucket.data.allowed_mime_types].sort(), [...new Set(Object.values(attachmentFormats))].sort());
   const path = `${org}/${objectToken}`;
   const storage = admin.storage.from(quarantine);
   const ownerStorage = users[0].api.storage.from(quarantine);
@@ -129,9 +142,8 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.ifError(retained.error);
   assert.deepEqual(Buffer.from(await retained.data.arrayBuffer()), bytes, 'denied operations leave quarantined bytes intact');
   // Test the Edge handler against real local Auth, PostgREST and Storage.
-  // The scanner callbacks are controlled fixtures. They do not claim to detect malware.
   const allowedOrigin = 'http://127.0.0.1:5173';
-  const handler = scan => createPrivateFileHandler({ client: admin, allowedOrigin, enabled: true, scan });
+  const handler = createPrivateFileHandler({ client: admin, allowedOrigin, enabled: true });
   const enabledFilePath = org + '/' + objectTokenForStage;
   const [{ data: ownerSession }, { data: peerSession }] = await Promise.all([
     users[0].api.auth.getSession(), users[1].api.auth.getSession(),
@@ -147,51 +159,43 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.match(expiredId, /^[0-9a-f-]{36}$/);
   sql(`update auth.sessions set not_after=now() - interval '1 day' where id='${expiredId}';`);
   const callFile = (handle, {
-    method = 'GET', stage = stageId, session = ownerSession.session, body = bytes, origin = allowedOrigin,
+    method = 'GET', stage = stageId, session = ownerSession.session, body = bytes, origin = allowedOrigin, mime = 'application/pdf',
   } = {}) => handle(new Request(url + '/functions/v1/private-files?stage=' + stage, {
     method,
     headers: {
       ...(session ? { authorization: 'Bearer ' + session.access_token } : {}),
       ...(origin ? { origin } : {}),
-      ...(method === 'POST' ? { 'content-type': 'application/pdf' } : {}),
+      ...(method === 'POST' ? { 'content-type': mime } : {}),
     },
     ...(method === 'POST' ? { body } : {}),
   }));
-  const cleanScanner = handler(async inspection => ({
-    sha256: inspection.sha256, verdict: 'clean', version: 'synthetic-test',
-  }));
-  const quarantineOnly = handler();
-  const badScanner = handler(async () => ({
-    sha256: '0'.repeat(64), verdict: 'clean', version: 'synthetic-test',
-  }));
-  assert.equal((await callFile(quarantineOnly, { session: null })).status, 401);
-  assert.equal((await callFile(quarantineOnly, { session: expiredLogin.session, method: 'POST' })).status, 404, 'expired sessions cannot upload');
-  assert.equal((await callFile(quarantineOnly, { session: peerSession.session, method: 'POST' })).status, 404);
-  assert.equal((await callFile(quarantineOnly, { origin: 'https://unrelated.example.invalid' })).status, 403);
-  assert.equal((await callFile(quarantineOnly, { method: 'POST', body: bytes.subarray(0, -1) })).status, 422);
+  assert.equal((await callFile(handler, { session: null })).status, 401);
+  assert.equal((await callFile(handler, { session: expiredLogin.session, method: 'POST' })).status, 404, 'expired sessions cannot upload');
+  assert.equal((await callFile(handler, { session: peerSession.session, method: 'POST' })).status, 404);
+  assert.equal((await callFile(handler, { origin: 'https://unrelated.example.invalid' })).status, 403);
+  assert.equal((await callFile(handler, { method: 'POST', body: bytes.subarray(0, -1) })).status, 422);
   const publicWorkerRead = await users[0].api.rpc('file_worker_lookup', {
     p_user: users[0].id, p_session: randomUUID(), p_stage: stageId, p_download: false,
   });
   assert.ok(publicWorkerRead.error, 'browser roles cannot call the trusted database broker');
   sql(`insert into public.role_permissions(organization_id,role_id,permission_code)
     select organization_id,id,'file.download' from public.roles where organization_id='${org}' and code='intake_staff';`);
-  assert.equal((await callFile(quarantineOnly, { method: 'POST' })).status, 202);
-  assert.equal((await callFile(quarantineOnly)).status, 404, 'no scanner means no release');
-  assert.equal((await callFile(badScanner, { method: 'POST' })).status, 202);
-  assert.equal((await callFile(cleanScanner)).status, 404, 'a mismatched digest cannot release bytes');
-  sql(`update private.file_upload_objects set scan_lease_until=now()-interval '1 second' where stage_id='${stageId}';`);
+  assert.equal((await callFile(handler)).status, 404, 'a reservation is not a published file');
+  const posted = await callFile(handler, { method: 'POST' });
+  assert.equal(posted.status, 200);
+  assert.deepEqual(await posted.json(), { status: 'available' });
   const updatedBytes = Buffer.from(bytes);
   updatedBytes[updatedBytes.length - 1] = 32;
-  assert.equal((await callFile(cleanScanner, { method: 'POST', body: updatedBytes })).status, 409);
-  assert.equal((await callFile(cleanScanner, { method: 'POST' })).status, 200);
-  assert.equal((await callFile(cleanScanner, { method: 'POST' })).status, 200);
-  const released = await callFile(cleanScanner);
+  assert.equal((await callFile(handler, { method: 'POST', body: updatedBytes })).status, 409);
+  assert.equal((await callFile(handler, { method: 'POST' })).status, 200);
+  assert.equal((await callFile(handler, { method: 'POST' })).status, 200);
+  const released = await callFile(handler);
   assert.equal(released.status, 200);
   assert.equal(released.headers.get('cache-control'), 'private, no-store');
   assert.match(released.headers.get('content-disposition'), /attachment.*Synthetic.pdf/);
   assert.deepEqual(Buffer.from(await released.arrayBuffer()), bytes);
-  assert.equal((await callFile(cleanScanner, { session: peerSession.session })).status, 404);
-  assert.ok((await ownerStorage.download(enabledFilePath)).error, 'clean bytes remain private in Storage');
+  assert.equal((await callFile(handler, { session: peerSession.session })).status, 404);
+  assert.ok((await ownerStorage.download(enabledFilePath)).error, 'validated bytes remain private in Storage');
   const listArgs = { p_org: org, p_resource: results[0].data, p_offset: 0 };
   const attachmentList = await users[0].api.rpc('crm_record_files', listArgs);
   assert.ifError(attachmentList.error);
@@ -201,24 +205,31 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.deepEqual(Object.keys(attached).sort(), ['created_at', 'file_name', 'id', 'status']);
   assert.equal((await users[1].api.rpc('crm_record_files', listArgs)).error?.code, '42501');
   assert.equal(sql(`select count(*) from private.audit_events where request_id='${stageId}'
-    and action in ('file.stored','file.scan.clean');`).toString().trim(), '2');
+    and action in ('file.stored','file.format.validated');`).toString().trim(), '2');
 
-  const rejectedStage = attempts.find(result => !result.error).data;
-  const rejectedScanner = handler(async inspection => ({
-    sha256: inspection.sha256, verdict: 'rejected', version: 'synthetic-test',
-  }));
-  const rejected = await callFile(rejectedScanner, { stage: rejectedStage, method: 'POST' });
-  assert.deepEqual(await rejected.json(), { status: 'rejected' });
-  assert.equal((await callFile(cleanScanner, { stage: rejectedStage })).status, 404);
-  const rejectedToken = sql(`select object_token from private.file_upload_stages where id='${rejectedStage}';`).toString().trim();
-  const workerPaths = [enabledFilePath, org + '/' + rejectedToken];
+  const invalidStage = attempts.find(result => !result.error).data;
+  const forged = await callFile(handler, { stage: invalidStage, method: 'POST', body: Buffer.alloc(bytes.length) });
+  assert.equal(forged.status, 422);
+  assert.equal((await callFile(handler, { stage: invalidStage })).status, 404);
+  const workerPaths = [enabledFilePath];
+
+  const photoUpload = { stage: photoStage, method: 'POST', body: photo, mime: 'image/webp' };
+  assert.equal((await callFile(handler, { ...photoUpload, session: peerSession.session })).status, 404);
+  assert.equal((await callFile(handler, { stage: photoStage })).status, 404);
+  assert.equal((await callFile(handler, photoUpload)).status, 200);
+  const photoDownload = await callFile(handler, { stage: photoStage });
+  assert.equal(photoDownload.status, 200);
+  assert.equal(photoDownload.headers.get('content-type'), 'image/webp');
+  assert.deepEqual(Buffer.from(await photoDownload.arrayBuffer()), photo);
+  const photoToken = sql(`select object_token from private.file_upload_stages where id='${photoStage}';`).toString().trim();
+  workerPaths.push(`${org}/${photoToken}`);
   if (process.env.TEST_LOCAL_FILE_EDGE === 'yes') {
     const runtimeStage = attempts.filter(result => !result.error)[1].data;
     const runtimeHandler = request => fetch(request);
     const pending = await callFile(runtimeHandler, { stage: runtimeStage, method: 'POST' });
-    assert.equal(pending.status, 202);
-    assert.deepEqual(await pending.json(), { status: 'awaiting_scan' });
-    assert.equal((await callFile(runtimeHandler, { stage: runtimeStage })).status, 404);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(await pending.json(), { status: 'available' });
+    assert.equal((await callFile(runtimeHandler, { stage: runtimeStage })).status, 200);
     assert.equal((await callFile(runtimeHandler, { stage: runtimeStage, origin: 'https://unrelated.example.invalid' })).status, 403);
     const runtimeToken = sql(`select object_token from private.file_upload_stages where id='${runtimeStage}';`).toString().trim();
     workerPaths.push(org + '/' + runtimeToken);
@@ -272,7 +283,7 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.deepEqual((await readShared(users[1].api)).data, [], 'deactivating the owner invalidates the share');
   assert.equal((await reserve()).error?.code, '42501', 'inactive membership cannot replay a reservation');
   assert.ok((await ownerStorage.download(path)).error, 'inactive membership cannot download quarantined bytes using an existing token');
-  assert.equal((await callFile(cleanScanner)).status, 404, 'deactivation denies downloads with an existing token');
+  assert.equal((await callFile(handler)).status, 404, 'deactivation denies downloads with an existing token');
   assert.equal((await users[0].api.rpc('crm_record_files', listArgs)).error?.code, '42501');
   assert.ifError((await storage.remove([path, ...workerPaths])).error);
 

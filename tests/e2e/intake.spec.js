@@ -39,9 +39,8 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
       buffer: Buffer.from('%PDF-1.4\n% synthetic browser test\n'),
     });
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
-    await expect(page.getByText('Attachment saved and awaiting a scan.')).toBeVisible();
-    await expect(page.getByText('Awaiting scan', { exact: false }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Attachment available.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
   } else {
     await expect(page.getByRole('button', { name: 'Attachments', exact: true })).toHaveCount(0);
   }

@@ -43,6 +43,16 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByLabel('Actual amount', { exact: true }).fill('125.50');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic expense claim' })).toBeVisible();
+  await page.getByText('Private attachments (0)', { exact: true }).click();
+  const receiptCamera = page.getByLabel('Take Photo of Receipt');
+  await expect(receiptCamera).toHaveAttribute('capture', 'environment');
+  await receiptCamera.setInputFiles({ name: 'synthetic-camera.png', mimeType: 'image/png', buffer: Buffer.from('synthetic selection') });
+  await expect(page.getByText('Selected synthetic-camera.png', { exact: true })).toBeVisible();
+  await page.getByLabel('Add receipt').setInputFiles({
+    name: 'synthetic-import.webp', mimeType: 'image/webp',
+    buffer: Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64'),
+  });
+  await expect(page.getByText('Selected synthetic-import.webp', { exact: true })).toBeVisible();
 
   await page.reload();
   await openExpenses();
