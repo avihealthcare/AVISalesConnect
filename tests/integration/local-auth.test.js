@@ -1,7 +1,7 @@
 // Opt-in against an explicitly disposable local Supabase stack only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { attachmentFormats } from '../../supabase/functions/_shared/attachment-formats.js';
@@ -212,6 +212,30 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.equal(forged.status, 422);
   assert.equal((await callFile(handler, { stage: invalidStage })).status, 404);
   const workerPaths = [enabledFilePath];
+
+  const interruptedStage = attempts.filter(result => !result.error)[2].data;
+  const ownerClaims = await users[0].api.auth.getClaims();
+  assert.ifError(ownerClaims.error);
+  const interrupted = { p_user: users[0].id, p_session: ownerClaims.data.claims.session_id, p_stage: interruptedStage };
+  const recoveryMetadata = await admin.rpc('file_worker_lookup', { ...interrupted, p_download: false });
+  assert.ifError(recoveryMetadata.error);
+  const recoveryPath = recoveryMetadata.data.path;
+  const claimed = await admin.rpc('file_worker_transition', { ...interrupted, p_hash: createHash('sha256').update(bytes).digest('hex'),
+    p_action: 'claim', p_lease: null, p_verdict: null, p_scanner: null });
+  assert.ifError(claimed.error);
+  assert.equal(claimed.data, 'claimed');
+  assert.ifError((await storage.upload(recoveryPath, bytes, { contentType })).error);
+  assert.equal((await callFile(handler, { stage: interruptedStage })).status, 404, 'interrupted upload stays private');
+  assert.equal((await callFile(handler, { stage: interruptedStage, method: 'POST', body: updatedBytes })).status, 409);
+  assert.equal((await callFile(handler, { stage: interruptedStage, method: 'POST' })).status, 200);
+  assert.ifError((await storage.remove([recoveryPath])).error);
+  assert.equal((await callFile(handler, { stage: interruptedStage })).status, 503, 'missing storage bytes cannot be served');
+  assert.ifError((await storage.upload(recoveryPath, bytes, { contentType })).error);
+  const restored = await callFile(handler, { stage: interruptedStage });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(Buffer.from(await restored.arrayBuffer()), bytes);
+  assert.equal((await callFile(handler, { stage: interruptedStage, session: peerSession.session })).status, 404);
+  workerPaths.push(recoveryPath);
 
   const photoUpload = { stage: photoStage, method: 'POST', body: photo, mime: 'image/webp' };
   assert.equal((await callFile(handler, { ...photoUpload, session: peerSession.session })).status, 404);

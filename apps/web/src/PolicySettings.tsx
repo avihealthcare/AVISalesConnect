@@ -10,16 +10,19 @@ type ExpenseRule = {
   calculation: 'actual' | 'mileage' | 'daily'; partial_day: 'none' | 'half';
   rate: string | null; cap: string | null; receipt_threshold: string | null;
   tax_included: boolean; exception_allowed: boolean; travel_approval_required: boolean; prepayment_allowed: boolean;
+  effective_to?: string | null;
 };
 type Route = { process: string; subject: string | null; primary: string; alternate: string | null; limit: string | null };
-type Values = { rules: ExpenseRule[]; routes: Route[] };
-type Revision = { id: string; revision: number; effective_on: string; settings: Values };
+export type ExpenseCategory = { code: string; label: string; active: boolean; route: boolean;
+  calculation: 'actual' | 'mileage' | 'daily'; cap?: string | null; cap_scope?: 'Day' | 'Claim'; receipt_threshold?: string | null };
+type Values = { rules: ExpenseRule[]; routes: Route[]; categories?: ExpenseCategory[]; approval_threshold?: string | null };
+export type Revision = { id: string; revision: number; effective_on: string; settings: Values };
 type Snapshot = { today: string; currency: string; expense: Revision | null; tender: Revision | null };
 type Staff = { membership_id: string; display_name: string; status: string };
 
 const sections = { expense: 'Expense policy', tender: 'Tender approval' };
 const processes = {
-  expense: [['travel', 'Travel authorization'], ['manager', 'Manager approval'], ['finance', 'Finance review']],
+  expense: [['travel', 'Travel authorization'], ['manager', 'Manager approval'], ['senior', 'Senior manager / MD approval'], ['finance', 'Finance review']],
   tender: [['bid', 'Bid decision'], ['submission', 'Submission approval'], ['waiver', 'Checklist waiver']],
 };
 const newRule: ExpenseRule = {
@@ -74,9 +77,9 @@ export function PolicySettings({ db, organization }: { db: SupabaseClient<Databa
   </section>;
 }
 
-function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh }: {
+export function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh, categories }: {
   section: Section; latest: Revision | null; today: string; currency: string; staff: Staff[];
-  db: SupabaseClient<Database>; organization: string; refresh: () => void;
+  db: SupabaseClient<Database>; organization: string; refresh: () => void; categories?: ExpenseCategory[];
 }) {
   const [values, setValues] = useState<Values>(latest?.settings ?? { rules: [], routes: [] });
   const [effective, setEffective] = useState(latest && latest.effective_on > today ? latest.effective_on : today);
@@ -90,18 +93,23 @@ function PolicyEditor({ section, latest, today, currency, staff, db, organizatio
   const changeRoute = (index: number, edit: Partial<Route>) => setValues(old => ({
     ...old, routes: old.routes.map((route, i) => i === index ? { ...route, ...edit } : route),
   }));
+  const categoryRows = values.categories ?? categories ?? [];
+  function changeCategory(index: number, edit: Partial<ExpenseCategory>) {
+    setValues(old => ({ ...old, categories: categoryRows.map((category, i) => i === index ? { ...category, ...edit } : category) }));
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || conflict) return;
     setBusy(true);
     setError('');
-    const body = JSON.stringify({ effective, values });
+    const published = section==='expense'&&categories ? { ...values, categories: categoryRows } : values;
+    const body = JSON.stringify({ effective, values: published });
     if (operation.current?.body !== body) operation.current = { body, key: crypto.randomUUID() };
     try {
       const result = await db.rpc('publish_operating_policy_settings', {
         p_org: organization, p_section: section, p_expected: latest?.id ?? null,
-        p_effective_on: effective, p_settings: values as Json, p_key: operation.current.key,
+        p_effective_on: effective, p_settings: published as Json, p_key: operation.current.key,
       });
       if (result.error?.code === 'PT409') {
         setConflict(true);
@@ -125,8 +133,28 @@ function PolicyEditor({ section, latest, today, currency, staff, db, organizatio
     <form onSubmit={save} className="policy-form">
       <label>Effective date<input required type="date" min={today} value={effective} onChange={event => setEffective(event.target.value)} /></label>
       {section === 'expense' && <>
-        <h2>Expense rules</h2>
-        <p className="muted">Use * for any grade, geography or travel type.</p>
+        {categories && <details><summary>Expense categories and receipt policies</summary>
+          <div className="table-scroll"><table className="lead-table"><thead><tr>
+            <th>Code</th><th>Category</th><th>Calculation</th><th>Active</th><th>Travel route</th><th>Receipt threshold ({currency})</th><th>Limit ({currency})</th><th>Limit scope</th>
+          </tr></thead><tbody>{categoryRows.map((category, index) => <tr key={index}>
+            <td><input aria-label="Category code" required value={category.code} maxLength={31} onChange={event => changeCategory(index, { code: event.target.value.toUpperCase() })}/></td>
+            <td><input aria-label="Category name" required value={category.label} maxLength={100} onChange={event => changeCategory(index, { label: event.target.value })}/></td>
+            <td><select aria-label="Category calculation" value={category.calculation} onChange={event => changeCategory(index, { calculation: event.target.value as ExpenseCategory['calculation'] })}>
+              <option value="actual">Actual cost</option><option value="mileage">Mileage</option><option value="daily">Daily allowance</option>
+            </select></td>
+            <td><input type="checkbox" aria-label="Category active" checked={category.active} onChange={event => changeCategory(index, { active: event.target.checked })}/></td>
+            <td><input type="checkbox" aria-label="Travel route required" checked={category.route} onChange={event => changeCategory(index, { route: event.target.checked })}/></td>
+            <td><input aria-label="Category receipt threshold" inputMode="decimal" value={category.receipt_threshold ?? ''} onChange={event => changeCategory(index, { receipt_threshold: event.target.value || null })}/></td>
+            <td><input aria-label="Category cost limit" inputMode="decimal" value={category.cap ?? ''} onChange={event => changeCategory(index, { cap: event.target.value || null })}/></td>
+            <td><select aria-label="Category limit scope" value={category.cap_scope??'Claim'} onChange={event=>changeCategory(index,{cap_scope:event.target.value as 'Day'|'Claim'})}>
+              <option value="Claim">Per claim</option><option value="Day">Per day</option>
+            </select></td>
+          </tr>)}</tbody></table></div>
+          <button type="button" className="secondary" onClick={() => setValues(old => ({ ...old,
+            categories: [...categoryRows, { code: '', label: '', active: true, route: false, calculation: 'actual' }] }))}>Add category</button>
+        </details>}
+        <h2>Mileage rates and expense rules</h2>
+        <p className="muted">Use * for an unrestricted scope. For mileage, enter TWO_WHEELER or FOUR_WHEELER as the travel type.</p>
         {values.rules.map((rule, i) => <fieldset key={i}>
           <legend>Expense rule {i + 1}</legend>
           <div className="policy-fields">
@@ -142,6 +170,8 @@ function PolicyEditor({ section, latest, today, currency, staff, db, organizatio
             {rule.calculation !== 'actual' && <label>Rate per {rule.calculation === 'mileage' ? 'kilometre' : 'day'} ({currency})
               <input required inputMode="decimal" value={rule.rate ?? ''} onChange={event => changeRule(i, { rate: event.target.value })} />
             </label>}
+            {rule.calculation === 'mileage' && <label>Rate effective to<input type="date" min={effective}
+              value={rule.effective_to ?? ''} onChange={event => changeRule(i, { effective_to: event.target.value || null })}/></label>}
             {rule.calculation === 'daily' && <label>Partial day<select value={rule.partial_day}
               onChange={event => changeRule(i, { partial_day: event.target.value as ExpenseRule['partial_day'] })}>
               <option value="none">No partial-day allowance</option><option value="half">Half rate</option>
@@ -155,6 +185,8 @@ function PolicyEditor({ section, latest, today, currency, staff, db, organizatio
           <button className="secondary" type="button" onClick={() => setValues(old => ({ ...old, rules: old.rules.filter((_, index) => index !== i) }))}>Remove rule</button>
         </fieldset>)}
         <div><button type="button" className="secondary" onClick={() => setValues(old => ({ ...old, rules: [...old.rules, { ...newRule }] }))}>Add expense rule</button></div>
+        <label>Senior approval threshold ({currency})<input inputMode="decimal" value={values.approval_threshold ?? ''}
+          onChange={event => setValues(old => ({ ...old, approval_threshold: event.target.value || null }))}/></label>
       </>}
       <h2>Approval routes</h2>
       {values.routes.map((route, i) => <fieldset key={i}>

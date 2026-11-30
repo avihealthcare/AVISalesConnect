@@ -16,18 +16,19 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
 
   async function openExpenses() {
     if ((page.viewportSize()?.width ?? 0) <= 700) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name: 'Expenses', exact: true }).click();
+    await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Travel & expenses', exact: true })).toBeVisible();
   }
   await openExpenses();
-  await page.getByRole('button', { name: 'My travel', exact: true }).click();
+  await page.getByRole('button', { name: 'Travel Requests', exact: true }).click();
   await page.getByRole('button', { name: 'New travel request', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic regional trip');
-  await page.getByLabel('Start date', { exact: true }).fill('2027-01-10');
-  await page.getByLabel('End date', { exact: true }).fill('2027-01-12');
+  await page.getByLabel('Destination city / region', { exact: true }).fill('Synthetic Pune');
+  await page.getByLabel('Expected departure', { exact: true }).fill('2027-01-10T09:00');
+  await page.getByLabel('Expected return', { exact: true }).fill('2027-01-12T18:00');
   await page.getByLabel('Geography code', { exact: true }).fill('WEST');
   await page.getByLabel('Travel type code', { exact: true }).fill('FIELD');
-  await page.getByLabel('Estimated amount', { exact: true }).fill('500.00');
+  await page.getByLabel('Estimated travel expense (₹)', { exact: true }).fill('500.00');
   await page.getByLabel('Business purpose', { exact: true }).fill('Synthetic demonstration');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic regional trip' })).toBeVisible();
@@ -36,8 +37,9 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'New claim', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic expense claim');
   await page.getByRole('button', { name: 'Add expense line' }).click();
-  await page.getByLabel('Category code', { exact: true }).fill('MEALS');
-  await page.getByLabel('Service date', { exact: true }).fill('2026-01-10');
+  await page.getByRole('combobox', { name:'Expense category', exact:true }).selectOption('FOOD');
+  await page.getByLabel('Expense date', { exact: true }).fill('2026-01-10');
+  await page.getByLabel('Business purpose', { exact: true }).fill('Synthetic clinic lunch');
   await page.getByLabel('Geography code', { exact: true }).fill('WEST');
   await page.getByLabel('Travel type code', { exact: true }).fill('FIELD');
   await page.getByLabel('Actual amount', { exact: true }).fill('125.50');
@@ -59,5 +61,22 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'Synthetic expense claim', exact: true }).click();
   await page.getByRole('button', { name: 'Edit draft', exact: true }).click();
   await expect(page.getByLabel('Actual amount', { exact: true })).toHaveValue('125.50');
+  await page.getByRole('button',{name:'Expense Entries',exact:true}).click();
+  await page.getByRole('button',{name:'Log expense',exact:true}).click();
+  await page.getByLabel('Title',{exact:true}).fill('Synthetic standalone meal');
+  await page.getByRole('combobox',{name:'Expense category',exact:true}).selectOption('FOOD');
+  await page.getByLabel('Business purpose',{exact:true}).fill('Synthetic field visit');
+  await page.getByLabel('Geography code',{exact:true}).fill('WEST');
+  await page.getByLabel('Travel type code',{exact:true}).fill('FIELD');
+  await page.getByLabel('Actual amount',{exact:true}).fill('75.00');
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Synthetic standalone meal',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Group into a claim',exact:true}).click();
+  await page.getByRole('combobox',{name:'Claim frequency',exact:true}).selectOption('Monthly');
+  await page.getByRole('checkbox',{name:/Synthetic standalone meal/}).check();
+  await page.getByRole('button',{name:'Create grouped claim'}).click();
+  await expect(page.getByRole('heading',{name:/EXP-[0-9]{4}-[A-Z]{3}-[A-F0-9]{8}/})).toBeVisible();
+  await page.getByRole('button',{name:'Dashboard & Reports',exact:true}).click();
+  await expect(page.getByText('Total Expenses Submitted',{exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

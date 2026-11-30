@@ -577,3 +577,17 @@ body { margin:0; }
   .tender-console .avi-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .tender-console .avi-lead-hero { flex-wrap: wrap; }
 }
+
+.expense-content { padding: 1rem; display: grid; gap: 1rem; min-width: 0; }
+.expense-content h2, .expense-content h3 { margin: 0; }
+.expense-content table input:not([type="checkbox"]), .expense-content table select { min-width: 7.5rem; }
+.expense-kpis, .expense-charts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: .75rem; }
+.expense-kpis > div { padding: .8rem 1rem; display: grid; gap: .35rem; }
+.expense-kpis strong { font-size: 1.25rem; }
+.expense-chart { border: 1px solid var(--line); border-radius: 12px; padding: 1rem; min-width: 0; }
+.expense-chart ul { padding: 0; list-style: none; display: grid; gap: .65rem; }
+.expense-chart li { display: grid; grid-template-columns: minmax(70px,1fr) minmax(40px,1fr) auto; gap: .5rem; align-items: center; }
+.expense-chart li span { overflow-wrap: anywhere; }
+.expense-chart meter { accent-color: #0A6FB6; width: 100%; }
+.expense-chart dd { margin: 0 0 .7rem; }
+.expense-workspace .settings-tabs { flex-wrap: wrap; margin-block: 0; }

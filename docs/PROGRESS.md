@@ -250,3 +250,15 @@ AVI requested file format restrictions in place of malware scanning. The private
 Local validation passed 20 unit and database checks, the production build, the local Auth/API/Storage and concurrent expense payment integration checks, the local database security advisor, and six intake and expense browser checks across desktop, tablet and phone using the local Edge runtime. Hosted Supabase applied `20261130045950_private_webp_receipts` and `20261130050009_attachment_format_policy`. The Netlify tender picker displayed the new allowlist in Safari from GitHub release `118b1c0`.
 
 An exact 50 MiB tender DOCX exposed a duplicate-buffer memory limit in the local Edge runtime. The worker now calculates the digest incrementally and streams the validated bytes to and from Storage. The local Edge integration passed, and Chrome uploaded the 52,428,800-byte DOCX, displayed Available, and downloaded an exact byte-for-byte copy. Hosted Supabase activated JWT-verified worker version 6. The live Safari check confirmed the picker, with the authenticated full-size upload still unverified there. Private-file recovery rehearsal remains open.
+
+### 2026-11-30 — Private-file recovery rehearsal
+
+Against the full disposable Supabase Auth/API/Storage stack, the local Auth suite passed recovery from interruption between Storage write and database finalization, wrong-byte retry denial, a missing-object failure, byte-for-byte restore and continued denial for a peer. AVI’s later allowlist decision removed the scanner prerequisite. This completes the local attachment recovery checks needed to resume Milestone 5. It does not establish a hosted backup restore or live full-size upload.
+
+### 2026-11-30 — Travel and Expenses workspace
+
+Extended the existing claims and approval commands with Travel Requests, a draft expense inbox, effective-dated vehicle mileage, FX inputs, weekly or monthly grouping, CRM links and the post-checkout shortcut. Expense Settings supports category activation, receipt thresholds, daily or per-claim caps and independent senior escalation. User Management controls the finance permission. The reporting workspace has scoped charts and Excel/CSV reports. Finance can export a payable batch CSV and recorded, unreversed reimbursements as Tally XML using ledger names supplied by Accounts.
+
+Local checks include the production build, unit/database workflows, clean migration replay and database security advisor, real Auth/API/Storage recovery and concurrent reimbursements, and six responsive browser scenarios for Expenses and Field Operations. AVI’s actual expense policy, staff routes and Tally company/ledger mappings are unconfigured. Publish approved settings and verify Tally import with Accounts using a non-production company. Production backup recovery remains separate from the disposable drill.
+
+Hosted Supabase applied travel and expense migration `20261130054433`. The pilot had no published expense policy or reporting lines before deployment. No rates, caps, approval assignments or payment records were configured as part of the release.

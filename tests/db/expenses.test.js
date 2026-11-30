@@ -9,8 +9,8 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
   const db = new PGlite({ extensions: { btree_gist } });
   const org = randomUUID();
   const otherOrg = randomUUID();
-  const users = Array.from({ length: 5 }, () => ({ user: randomUUID(), member: randomUUID(), session: randomUUID() }));
-  const [owner, manager, finance, outsider, inactive] = users;
+  const users = Array.from({ length: 6 }, () => ({ user: randomUUID(), member: randomUUID(), session: randomUUID() }));
+  const [owner, manager, finance, outsider, inactive, senior] = users;
   try {
     await db.exec(`
       create role anon nologin; create role authenticated nologin; create role service_role nologin;
@@ -154,13 +154,13 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
         values ($1,repeat('a',64),now(),'clean','synthetic',now())`, [file]);
     }
     await as(finance);
-    const payment = (amount, reference) => ({ amount, reference, payment_date: today, evidence });
+    const payment = (amount, reference) => ({ amount, reference, payment_date: today, evidence, payment_mode:'NEFT' });
     await assert.rejects(perform('advance', claim, payment('10', 'SYN-ADV')), /unused trip advance/i);
     const tripPayment = (amount, reference) => ({ ...payment(amount, reference), evidence: travelEvidence });
     await assert.rejects(perform('issue_advance', travel, tripPayment('76', 'SYN-ISSUE')), /remaining balance/i);
     travel = await perform('issue_advance', travel, tripPayment('60', 'SYN-ISSUE'));
     await assert.rejects(perform('advance', claim, payment('61', 'SYN-ADV')), /unused trip advance/i);
-    await assert.rejects(perform('reimburse', claim, { ...payment('5', 'SYN-MISSING'), evidence: randomUUID() }), /clean scanned proof/i);
+    await assert.rejects(perform('reimburse', claim, { ...payment('5', 'SYN-MISSING'), evidence: randomUUID() }), /available proof/i);
     claim = await perform('advance', claim, payment('50', 'SYN-ADV'));
     assert.equal(claim.status, 'Partly Reimbursed');
     const beforePayment = claim;
@@ -171,8 +171,17 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await assert.rejects(perform('reimburse', beforePayment, payment('1', 'SYN-OVER')), /changed/i);
     await assert.rejects(perform('reimburse', claim, payment('1', 'SYN-OVER')), /outstanding balance/i);
     const movement = (await workspace()).records.find(row => row.id === claim.id).movements.find(item => item.kind === 'reimbursement');
+    assert.equal(movement.payment_mode, 'NEFT');
+    const paymentExport = async (tenant=org) => (await db.query('select public.expense_reimbursement_export($1,$2,$3) as result',
+      [tenant,businessDate,today])).rows[0].result;
+    await assert.rejects(paymentExport(),/finance access required/i);
+    await db.exec('reset role');
+    await db.query('insert into private.expense_finance_grants values ($1,$2)',[org,finance.member]);
+    await as(finance);
+    assert.equal((await paymentExport())[0].reference,'SYN-PAY');
     const reversal = { reference: 'SYN-REVERSE', payment_date: today, evidence: secondEvidence, movement: movement.id, reason: 'Synthetic correction' };
     claim = await perform('reverse', claim, reversal);
+    assert.deepEqual(await paymentExport(),[]);
     const settled = (await workspace()).records.find(row => row.id === claim.id);
     assert.equal(settled.status, 'Partly Reimbursed');
     assert.equal(settled.paid, 50);
@@ -191,6 +200,66 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await assert.rejects(cmd('export_csv', {}), /finance export access denied/i);
     await as(finance);
     await assert.rejects(perform('reverse', claim, { ...reversal, reference: 'SYN-REVERSE-2' }), /unreversed payment/i);
+    await db.exec('reset role');
+    await seedPolicy({ rules:[{...rule,category:'FOOD',cap:null,receipt_threshold:null,travel_approval_required:false}],
+      categories:[{code:'FOOD',label:'Food',active:true,route:false,calculation:'actual',cap:'30.00',cap_scope:'Claim'}],
+      routes:[routes[1],{process:'senior',subject:null,primary:senior.member,alternate:null,limit:null},routes[2]],
+      approval_threshold:'25.00' },4,businessDate);
+    const scopedMileage={...mileage,grade:'FIELD_EXECUTIVE',travel_type:'TWO_WHEELER',rate:'5.20',effective_to:today,travel_approval_required:false};
+    await db.query('insert into private.expense_staff_grades values($1,$2,$3)',[org,owner.member,'FIELD_EXECUTIVE']);
+    await seedPolicy({ rules:[{...rule,category:'FOOD',cap:null,receipt_threshold:null,travel_approval_required:false},scopedMileage],
+      categories:[{code:'FOOD',label:'Food',active:true,route:false,calculation:'actual',cap:'30.00',cap_scope:'Claim'}],
+      routes:[routes[1],{process:'senior',subject:null,primary:senior.member,alternate:null,limit:null},routes[2]],
+      approval_threshold:'25.00' },5,today);
+    await as(owner);
+    const quoteRate = async (vehicle, date) => (await db.query(
+      "select public.expense_entry_options($1,'rate',null,$2,'MILEAGE','WEST',$3,null) as result",[org,date,vehicle])).rows[0].result;
+    assert.equal((await quoteRate('TWO_WHEELER',today)).rate,'5.20');
+    assert.equal(await quoteRate('FOUR_WHEELER',today),null);
+    const tomorrow=(await db.query('select ($1::date+1)::text as service_day',[today])).rows[0].service_day;
+    assert.equal(await quoteRate('TWO_WHEELER',tomorrow),null);
+    await assert.rejects(db.query('select public.set_expense_finance_access($1,$2,true)',[org,owner.member]),/Administrator access required/i);
+    const entryDraft={title:'Synthetic meal',lines:[{category:'FOOD',purpose:'Hospital visit',service_on:businessDate,
+      geography:'WEST',travel_type:'FIELD',amount:'20.00'}]};
+    const firstEntry=await cmd('log_expense',entryDraft);
+    const secondEntry=await cmd('log_expense',{...entryDraft,title:'Second synthetic meal'});
+    await assert.rejects(perform('submit',firstEntry),/weekly or monthly claim/i);
+    const groupArgs={frequency:'Weekly',period:businessDate,entries:[firstEntry.id,secondEntry.id]};
+    const groupKey=randomUUID();
+    let group=await cmd('group_claim',groupArgs,groupKey);
+    assert.deepEqual(await cmd('group_claim',groupArgs,groupKey),group);
+    await assert.rejects(cmd('group_claim',groupArgs),/unused drafts/i);
+    assert.equal((await workspace()).records.some(row=>row.id===firstEntry.id),false);
+    group=await perform('submit',group);
+    const groupedLines=(await workspace()).records.find(row=>row.id===group.id).versions[0].snapshot.lines;
+    assert.deepEqual(groupedLines.map(line=>line.allowed),[20,10]);
+    assert.equal(groupedLines[1].possible_duplicate,true);
+    await assert.rejects(perform('approve',group),/independent approver/i);
+    await as(manager);
+    group=await perform('approve',group);
+    assert.equal((await workspace()).records.find(row=>row.id===group.id).routing_stage,'senior');
+    await assert.rejects(perform('approve',group),/independent approver/i);
+    await as(senior);
+    group=await perform('approve',group);
+    assert.equal(group.status,'Manager Approved');
+    await as(finance);
+    group=await perform('start_finance',group);
+    await assert.rejects(perform('finance_approve',group,{allowances:['19','10']}),/reason/i);
+    group=await perform('finance_approve',group,{allowances:['19','10'],reason:'Synthetic adjustment'});
+    const expenseReport = async (tenant, employee, exportKind = null) => (await db.query(
+      'select public.expense_report($1,$2,$3,$4,null,null,$5) as result',[tenant,businessDate,today,employee,exportKind])).rows[0].result;
+    assert.equal((await expenseReport(org,owner.member,'audit')).rows.filter(row=>row.claim===group.id)
+      .reduce((sum,row)=>sum+row.approved,0),29);
+    await as(owner);
+    const reversibleEntry=await cmd('log_expense',{...entryDraft,title:'Regroup after cancellation'});
+    const regroupArgs={frequency:'Monthly',period:businessDate,entries:[reversibleEntry.id]};
+    const temporaryGroup=await cmd('group_claim',regroupArgs);
+    await assert.rejects(perform('edit',temporaryGroup,{title:'Synthetic incomplete group',lines:[]}),/return its source expenses/i);
+    await perform('cancel',temporaryGroup,{reason:'Synthetic regroup'});
+    assert.ok((await workspace()).records.some(record=>record.id===reversibleEntry.id));
+    assert.notEqual((await cmd('group_claim',regroupArgs)).id,temporaryGroup.id);
+    await as(outsider);
+    await assert.rejects(expenseReport(org,owner.member),/access denied/i);
     await db.exec('reset role');
     await assert.rejects(db.exec('delete from private.expense_movements'), /append-only/i);
     await assert.rejects(db.exec('delete from private.expense_versions'), /append-only/i);

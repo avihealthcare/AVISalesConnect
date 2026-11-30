@@ -86,7 +86,7 @@ test('concurrent local API reimbursements cannot exceed the remaining claim bala
   assert.equal(payable.outstanding, 7000);
   const args = attempt => ({ p_org: org, p_action: 'reimburse', p_key: randomUUID(), p_payload: {
     record: claim, revision: payable.revision, amount: '5000.00', reference: `Synthetic payment ${attempt}`,
-    payment_date: workspace.data.today, evidence: reserved.data,
+    payment_date: workspace.data.today, evidence: reserved.data, payment_mode:'NEFT',
   } });
   const requests = [args('A'), args('B')];
   assert.equal((await ownerSession.rpc('run_expense_command', requests[0])).error?.code, '42501');

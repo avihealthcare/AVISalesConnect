@@ -235,12 +235,13 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   </section>;
 }
 
-export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead}:{db:FieldDb;org:string;kind:FieldKind;
-  initialPlan?:string;onPlan:(id:string)=>void;openLead:(id:string)=>void}) {
+export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense}:{db:FieldDb;org:string;kind:FieldKind;
+  initialPlan?:string;canLogExpense?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void}) {
   const [snapshot,setSnapshot]=useState<FieldSnapshot>();
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
+  const [checkedOutVisit,setCheckedOutVisit]=useState<string>();
   const [createdLead,setCreatedLead]=useState<{id:string;number:string}>();
   const [edit,setEdit]=useState<FieldEdit>();
   const [revision,refresh]=useState(0);
@@ -307,7 +308,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead}:{db:Fi
         <button className="avi-primary avi-with-icon" type="button" onClick={()=>setEdit({action:kind==='visit'?'start':'create',day})}>
           <AviIcon name="add"/>{kind==='visit'?'Check In to Visit':kind==='visit_plan'?'Plan Visit':'Create Task'}</button>}
     </div>
-    {message&&<p className="lead-feedback" role="status">{message} {createdLead&&<button className="link" onClick={()=>openLead(createdLead.id)}>View {createdLead.number} →</button>}</p>}
+    {message&&<p className="lead-feedback" role="status">{message} {createdLead&&<button className="link" onClick={()=>openLead(createdLead.id)}>View {createdLead.number} →</button>} {canLogExpense&&checkedOutVisit&&<a className="link" href={`/expenses?visit=${checkedOutVisit}`}>+ Log Expense</a>}</p>}
     <section className="avi-data-card field-toolbar" aria-label="Field views">
       <div className="avi-data-toolbar"><div className="avi-view-tabs">
         {views.map(name=><button className="secondary" type="button" key={name} aria-current={view===name?'page':undefined}
@@ -340,6 +341,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead}:{db:Fi
       {edit&&<FieldEntryEditor key={edit.action+(edit.entry?.id??edit.plan?.id??'')} db={db} org={org} kind={kind} edit={edit} workspace={snapshot}
         close={()=>setEdit(undefined)} onSaved={result=>{
           setEdit(undefined);setMessage(edit.action==='finish'&&kind==='visit'?'Visit report saved.':'Saved.');
+          setCheckedOutVisit(edit.action==='finish'&&kind==='visit'?edit.entry?.id:undefined);
           setCreatedLead(result.lead??undefined);refresh(value=>value+1);
         }}/>}
     </>}

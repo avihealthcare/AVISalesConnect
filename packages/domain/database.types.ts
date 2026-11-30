@@ -584,6 +584,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      expense_entry_options: { Args: { p_org: string; p_kind: string; p_search: string | null; p_date: string | null;
+        p_category: string | null; p_geography: string | null; p_vehicle: string | null; p_employee: string | null }; Returns: Json };
+      expense_reimbursement_export: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      expense_report: { Args: { p_org: string; p_from: string; p_to: string; p_employee: string | null;
+        p_region: string | null; p_category: string | null; p_export: string | null }; Returns: Json };
+      set_expense_finance_access: { Args: { p_org: string; p_member: string; p_enabled: boolean }; Returns: undefined };
       tender_workspace: {Args:{p_organization_id:string;p_tender_id?:string};Returns:Json};
       execute_tender_command: {Args:{p_organization_id:string;p_action:string;p_payload:Json;p_request_key:string;
         p_tender_id?:string;p_expected_version?:number};Returns:Json};

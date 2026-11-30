@@ -10,7 +10,7 @@ Routes are a design outline, not implemented screens. All require an active auth
 - /activities and /field: tasks, attendance, plans and visits
 - /products: catalogue and document library
 - /tenders and /tenders/:id: tender register and full tender workspace
-- /expenses: trips, claims, reviews and reimbursement register
+- `/expenses` opens Travel & Expenses, including travel requests, the individual expense inbox, weekly or monthly claims, assigned reviews, reporting and authorized policy settings. `/expenses?visit=<uuid>` opens a new entry with the completed visit already linked.
 - /reports, /operations and /settings: permission-scoped reporting, integration health and administration
 
 Detailed screen requirements are SC-01 through SC-19 in requirements.md. Final routes must follow the full screen register and authorization map.

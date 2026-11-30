@@ -84,6 +84,8 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByLabel('Create New Lead from Visit').check();
   await dialog.getByRole('button',{name:'Check Out & Complete Report',exact:true}).click();
   await expect(page.getByText('Visit report saved.')).toBeVisible();
+  const expenseShortcut = await page.getByRole('link', { name: '+ Log Expense' }).getAttribute('href');
+  expect(expenseShortcut).toMatch(/^\/expenses\?visit=[a-f0-9-]{36}$/);
   await page.getByRole('button',{name:'Daily Sales Reports (DSR)',exact:true}).click();
   const report=page.getByRole('region',{name:'Daily Sales Report'});
   await expect(report).toContainText('1 of 1');
@@ -110,4 +112,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await followup.getByText('Task history').click();
   await expect(followup).toContainText('Customer is available one hour later');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.goto(expenseShortcut);
+  await expect(page.getByRole('heading',{name:'Log expense',exact:true})).toBeVisible();
+  await expect(page.getByText('CRM links (1)',{exact:true})).toBeVisible();
 });

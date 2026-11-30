@@ -36,7 +36,7 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
   { id: 'financial_reference', label: 'Sales Orders', permission: 'financial_reference.read', salesField: true },
   { id: 'demo', label: 'Demonstrations', permission: 'demo.read', salesField: true },
   { id: 'tenders', label: 'Tenders' },
-  { id: 'expenses', label: 'Expenses' },
+  { id: 'expenses', label: 'Travel & Expenses' },
   { id: 'target', label: 'Sales Targets', permission: 'target.read', salesField: true },
   { id: 'reports', label: 'Reports', permission: 'lead.read' },
   { id: 'administration', label: 'User Management', permission: 'staff.directory.read' },
@@ -44,9 +44,9 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
 ];
 const navigationGroups: { title?:string; ids:Screen[] }[] = [
   {title:'CRM & Pipeline',ids:['home','leads','accounts','opportunities']},
-  {title:'Field Operations',ids:['attendance_session','visit','visit_plan','task']},
+  {title:'Field Operations',ids:['attendance_session','visit','visit_plan','task','expenses']},
   {title:'Catalog & Sales',ids:['product','equipment','demo','quotation','financial_reference','tenders']},
-  {ids:['expenses','target','reports']},
+  {ids:['target','reports']},
   {title:'Administration',ids:['administration','settings']},
 ];
 const moduleForScreen:Partial<Record<Screen,string>>={
@@ -204,7 +204,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           return items.length>0&&<div className="sales-nav-section" key={group.title??'remaining'}>
             {group.title&&<p className="sales-nav-heading">{group.title}</p>}
             {items.map(item=><button key={item.id} aria-current={!searchTerm&&item.id===screen?'page':undefined}
-              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{labelFor(item)}</button>)}
+              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{item.id==='expenses'&&<AviIcon name="receipt"/>}{labelFor(item)}</button>)}
           </div>;
         })}
       </nav>
@@ -263,7 +263,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           <section className="panel"><h1>Reports</h1><p>Your lead and opportunity permissions determine which reports are available.</p></section>)}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
-            kind={screen as FieldKind} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
+            canLogExpense={!!access?.modules.has('expenses')} kind={screen as FieldKind} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
