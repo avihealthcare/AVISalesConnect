@@ -264,3 +264,5 @@ Local checks include the production build, unit/database workflows, clean migrat
 Hosted Supabase applied travel and expense migration `20261130054433`. The pilot had no published expense policy or reporting lines before deployment. No rates, caps, approval assignments or payment records were configured as part of the release.
 
 Hosted Supabase also applied `20261130054636` to enforce draft locking while submitted claims are queued for review. The release build and database checks passed after the lock regression was added. The hosted advisor reported the existing disabled leaked-password check and an informational private-table policy finding. The module grants no direct access to those private tables.
+
+Netlify served the updated Travel & Expenses workspace from GitHub release `e5fbc52`. In signed-in Safari, saved a synthetic expense draft, confirmed it persisted after reload and cancelled it without submitting a claim. The live dashboard and expense policy controls loaded. The app awaits AVI's policy and reporting assignments for real approvals. Reimbursements, Tally import and a hosted backup restore were outside this live smoke test.
