@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // Verify file format and size in the trusted upload worker.
 const MIB = 1024 * 1024;
 const signatures = [
@@ -115,13 +117,14 @@ function limitForPurpose(purpose) {
 }
 
 /** Read only the reserved number of bytes before handing a bounded buffer to quarantine. */
-export async function readReservedUpload({ stream, declaredMime, declaredSize, purpose, legacy = false }) {
+export async function readReservedUpload({ stream, declaredMime, declaredSize, purpose, legacy = false, buffer }) {
   const reader = stream.getReader();
   try {
     if (!Number.isSafeInteger(declaredSize) || declaredSize < 1 || declaredSize > limitForPurpose(purpose)) {
       throw new Error('File size is not allowed');
     }
-    const bytes = new Uint8Array(declaredSize);
+    const bytes = buffer ?? new Uint8Array(declaredSize);
+    const hash = createHash('sha256');
     let offset = 0;
     for (;;) {
       const { done, value } = await reader.read();
@@ -131,14 +134,13 @@ export async function readReservedUpload({ stream, declaredMime, declaredSize, p
         throw new Error('File size does not match the reservation');
       }
       bytes.set(value, offset);
+      hash.update(value);
       offset += value.byteLength;
     }
     if (offset !== declaredSize) throw new Error('File size does not match the reservation');
 
     const inspection = inspectUpload({ bytes, declaredMime, purpose, legacy });
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    return { ...inspection, bytes, sha256 };
+    return { ...inspection, bytes, sha256: hash.digest('hex') };
   } catch (error) {
     // Start cancellation without waiting for a producer that may never acknowledge it.
     void reader.cancel().catch(() => {});

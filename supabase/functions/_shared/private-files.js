@@ -18,20 +18,33 @@ function checkedDatabaseResult({ data, error }) {
   throw new FileRequestError(503, 'File service temporarily unavailable');
 }
 
-async function inspect(stream, metadata, legacy = false) {
+function fileStream(bytes) {
+  let offset = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (offset === bytes.byteLength) { controller.close(); return; }
+      const end = Math.min(bytes.byteLength, offset + 128 * 1024);
+      controller.enqueue(bytes.subarray(offset, end));
+      offset = end;
+    },
+  });
+}
+
+async function inspect(stream, metadata, legacy = false, buffer) {
   return readReservedUpload({
     stream,
     declaredMime: metadata.mime,
     declaredSize: metadata.size,
     purpose: metadata.purpose,
     legacy,
+    buffer,
   });
 }
 
-async function readStored(storage, metadata, expectedHash) {
-  const { data, error } = await storage.download(metadata.path);
+async function readStored(storage, metadata, expectedHash, buffer) {
+  const { data, error } = await storage.download(metadata.path).asStream();
   if (error || !data) throw new FileRequestError(503, 'File service temporarily unavailable');
-  const result = await inspect(data.stream(), metadata, true).catch(() => null);
+  const result = await inspect(data, metadata, true, buffer).catch(() => null);
   if (!result || result.sha256 !== expectedHash) {
     throw new FileRequestError(503, 'File service temporarily unavailable');
   }
@@ -92,7 +105,7 @@ export function createPrivateFileHandler({ client, allowedOrigin, enabled }) {
         headers.set('content-type', metadata.mime);
         headers.set('content-security-policy', "sandbox; default-src 'none'");
         headers.set('content-length', String(bytes.byteLength));
-        return new Response(bytes, { headers });
+        return new Response(fileStream(bytes), { headers });
       }
 
       if (!request.body || request.headers.get('content-type') !== metadata.mime || attachmentMime(metadata.name) !== metadata.mime) {
@@ -108,10 +121,10 @@ export function createPrivateFileHandler({ client, allowedOrigin, enabled }) {
 
       let status = await transition('claim');
       if (status === 'claimed') {
-        const put = await storage.upload(metadata.path, uploaded.bytes, {
-          contentType: metadata.mime, upsert: false,
+        const put = await storage.upload(metadata.path, fileStream(uploaded.bytes), {
+          contentType: metadata.mime, upsert: false, headers: { 'content-length': String(uploaded.bytes.byteLength) },
         });
-        if (put.error) await readStored(storage, metadata, uploaded.sha256);
+        if (put.error) await readStored(storage, metadata, uploaded.sha256, uploaded.bytes);
         status = await transition('stored');
       }
       if (status === 'stored') status = await transition('validate');
