@@ -109,6 +109,7 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await as(owner);
     claim = await perform('submit', claim);
     assert.equal(claim.status, 'Pending Routing', 'published route limit is applied to full claimed amount');
+    await assert.rejects(perform('edit',claim,claimDraft),/only a draft or returned record can be edited/i);
     await db.exec('reset role');
     await seedPolicy({ rules: [{ ...rule, cap: '70.00' }, mileage, daily], routes: [
       ...routes.filter(route => route.process !== 'manager'),

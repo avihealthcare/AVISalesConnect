@@ -466,7 +466,7 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
   const isClaim = record.kind === 'claim';
   const assigned = record.approver_id === member && member !== record.owner_id;
   const finance = record.finance_id === member && member !== record.manager_id && member !== record.senior_id && !owner;
-  const editable = owner && (editableStates.includes(record.status) || record.status === 'Pending Routing' && !['senior','finance'].includes(record.routing_stage??''));
+  const editable = owner && editableStates.includes(record.status);
   const [editing, setEditing] = useState(false);
   const revisedTravel = owner && record.kind === 'travel' && record.status === 'Approved';
   const [reason, setReason] = useState('');
