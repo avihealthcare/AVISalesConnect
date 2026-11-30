@@ -266,3 +266,9 @@ Hosted Supabase applied travel and expense migration `20261130054433`. The pilot
 Hosted Supabase also applied `20261130054636` to enforce draft locking while submitted claims are queued for review. The release build and database checks passed after the lock regression was added. The hosted advisor reported the existing disabled leaked-password check and an informational private-table policy finding. The module grants no direct access to those private tables.
 
 Netlify served the updated Travel & Expenses workspace from GitHub release `e5fbc52`. In signed-in Safari, saved a synthetic expense draft, confirmed it persisted after reload and cancelled it without submitting a claim. The live dashboard and expense policy controls loaded. The app awaits AVI's policy and reporting assignments for real approvals. Reimbursements, Tally import and a hosted backup restore were outside this live smoke test.
+
+### 2026-11-30 — Zoho Books reimbursement export
+
+Replaced the Tally XML option with a Zoho Books `.xls` download for recorded, unreversed reimbursements. Finance chooses one exact Zoho expense account and paid-through account per batch. The workbook matches all 43 supplied columns, their order and the reimbursement date format. Hosted Supabase applied `20261130062949`, which adds base currency to export rows and records the Zoho export audit event. The preceding Tally audit history stays available.
+
+`npm run check` passed 21 tests and the production build. A clean disposable database replay and a desktop browser test passed, including downloading and reading a genuine `.xls` workbook from the finance screen using a synthetic reimbursement. AVI Accounts can map and preview its first live batch in Zoho Books using its approved account names. No Zoho Books import was performed during verification.

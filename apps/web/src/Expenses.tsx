@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AviIcon } from './AviIcon';
 import { PolicyEditor, type ExpenseCategory, type Revision } from './PolicySettings';
-import { ExpenseTallyExport } from './ExpenseTallyExport';
+import { ExpenseZohoExport } from './ExpenseZohoExport';
 import { ExpenseAnalytics } from './ExpenseAnalytics';
 import { ExpenseContext, MileagePreview, type ExpenseFormContext } from './ExpenseContext';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -242,7 +242,7 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
           <button className="secondary" disabled={busy} onClick={()=>void exportCsv(true)}>Export payment batch</button>
         </div>}
       </div>}
-      {workspace?.can_finance&&tab==='review'&&<ExpenseTallyExport context={editorContext} today={workspace.today}/>}
+      {workspace?.can_finance&&tab==='review'&&<ExpenseZohoExport context={editorContext} today={workspace.today}/>}
       {workspace && isDirectory && !records.length && !creating && !grouping && <p className="lead-feedback">
         {tab==='review'?'No assigned reviews.':search?'No matching records.':'No records in this view.'}
       </p>}

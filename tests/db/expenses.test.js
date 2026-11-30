@@ -179,7 +179,9 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await db.exec('reset role');
     await db.query('insert into private.expense_finance_grants values ($1,$2)',[org,finance.member]);
     await as(finance);
-    assert.equal((await paymentExport())[0].reference,'SYN-PAY');
+    const recordedPayment = (await paymentExport())[0];
+    assert.equal(recordedPayment.reference,'SYN-PAY');
+    assert.equal(recordedPayment.currency,'INR');
     const reversal = { reference: 'SYN-REVERSE', payment_date: today, evidence: secondEvidence, movement: movement.id, reason: 'Synthetic correction' };
     claim = await perform('reverse', claim, reversal);
     assert.deepEqual(await paymentExport(),[]);
@@ -266,6 +268,7 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await assert.rejects(db.exec('delete from private.expense_versions'), /append-only/i);
     await assert.rejects(db.exec('delete from private.expense_submitted_lines'), /append-only/i);
     assert.equal((await db.query("select count(*) from private.audit_events where action='expense.export_csv'")).rows[0].count, 1);
+    assert.equal((await db.query("select count(*) from private.audit_events where action='expense.zoho.export'")).rows[0].count, 2);
     await db.exec('set role anon');
     await assert.rejects(workspace(), /permission denied/i);
   } finally {
