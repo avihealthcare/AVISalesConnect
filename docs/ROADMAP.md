@@ -28,7 +28,7 @@ The initial development gate is verified on disposable local and free hosted sta
 
 - M3.1 Opportunities, stages, line requirements, quote/revision references, booking evidence and discount requests. Acceptance: scoped transitions, immutable revisions, attribution, approvals and unauthorized/concurrent transitions pass. Migration: opportunity, evidence, revision and approval relations with version and snapshot constraints.
 - M3.2 Attendance, visit plans, GPS events/exceptions, reports and limited offline drafts/sync. Acceptance: airplane-mode/reconnect, two-device conflict, deactivation and GPS-denied scenarios pass. Migration: attendance, visits, immutable events, report/task links and sync receipts with tenant constraints.
-- M3.3 Demonstration Management (2026-11-30 request). Implemented and exercised on isolated staging after the M1 development gate passed. The fleet, custody, feedback, scoped conflicts, extension, task and CRM history evidence is in [progress](PROGRESS.md). Production release requires the separate M6/M7 gates and authorization.
+- M3.3 Demonstration Management (2026-11-30 request). Implemented, exercised on isolated staging, and released to the AVI live pilot with explicit authorization. The fleet, custody, feedback, scoped conflicts, extension, task and CRM history evidence is in [progress](PROGRESS.md). Full production readiness remains tracked under M6/M7.
 
 ## M4 — Tenders (Phase 1; depends on M1 and applicable M2/M3 resources)
 
