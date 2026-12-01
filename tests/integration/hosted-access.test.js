@@ -32,3 +32,17 @@ test('anonymous callers cannot invoke the hosted pipeline command', async () => 
   assert.ok([401, 403].includes(response.status), `Expected access denial, got ${response.status}`);
   assert.equal((await response.json()).code, '42501');
 });
+
+test('anonymous callers cannot read hosted tender, expense or private-file metadata', async () => {
+  const organization = randomUUID();
+  const calls = [
+    ['tender_workspace', { p_organization_id: organization, p_tender_id: randomUUID() }],
+    ['read_expense_workspace', { p_org: organization }],
+    ['crm_record_files', { p_org: organization, p_resource: randomUUID(), p_offset: 0 }],
+  ];
+  await Promise.all(calls.map(async ([routine, body]) => {
+    const response = await request(`rpc/${routine}`, body);
+    assert.ok([401, 403].includes(response.status), `${routine}: expected access denial, got ${response.status}`);
+    assert.equal((await response.json()).code, '42501');
+  }));
+});

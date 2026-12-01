@@ -1,5 +1,6 @@
 import { ProvisionalCustomer } from './ProvisionalCustomer';
 import { FieldLinkedRecords } from './FieldLinkedRecords';
+import { DemoHistory } from './DemoHistory';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -404,7 +405,8 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
     {relation.has(tab)&&<><h2>{tab}</h2>
       {tab==='Payments'&&<p className="muted">Recorded receipt references from linked sales records. Amounts reflect the recorded reference.</p>}
       {tab==='Field Visits'?<FieldLinkedRecords db={db} org={organization} id={record.id} linkedBy="account" kind="visit"/>
-        :<RelatedRows items={related}/>}</>}
+        :tab==='Demonstrations'?<><DemoHistory db={db} organization={organization} id={record.id} relatedBy="customer"/>
+          {!!related.length&&<RelatedRows items={related}/>}</>:<RelatedRows items={related}/>}</>}
     {tab==='Documents'&&<><h2>Documents</h2><Documents db={db} organization={organization} record={record}/></>}
     {tab==='Activity Timeline'&&<><h2>Activity Timeline</h2>{events.length?<ul className="lead-timeline">{events.map((event,index)=><li key={index}>
       <div><strong>{event.title}</strong><span>{dateTime(event.created_at)}</span></div>

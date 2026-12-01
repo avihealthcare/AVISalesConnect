@@ -15,6 +15,7 @@ import { AviIcon } from './AviIcon';
 import type { LeadConsoleMetrics } from './leadModel';
 import {userManagementEnabled} from './workspaceFeatures';
 import { FieldOperations } from './FieldOperations';
+import { Demonstrations } from './Demonstrations';
 import type { FieldKind } from './fieldModel';
 import { RecordSearch } from './RecordSearch';
 
@@ -34,7 +35,7 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
   { id: 'equipment', label: 'Installed Equipment', permission: 'equipment.read', salesField: true },
   { id: 'quotation', label: 'Quotations', permission: 'quotation.read', salesField: true },
   { id: 'financial_reference', label: 'Sales Orders', permission: 'financial_reference.read', salesField: true },
-  { id: 'demo', label: 'Demonstrations', permission: 'demo.read', salesField: true },
+  { id: 'demo', label: 'Demonstrations', permission: 'demo.read' },
   { id: 'tenders', label: 'Tenders' },
   { id: 'expenses', label: 'Travel & Expenses' },
   { id: 'target', label: 'Sales Targets', permission: 'target.read', salesField: true },
@@ -55,18 +56,19 @@ const moduleForScreen:Partial<Record<Screen,string>>={
   financial_reference:'orders',demo:'demonstrations',tenders:'tenders',expenses:'expenses',target:'targets',reports:'reports',
 };
 
-const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks'};
+const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks',demo:'demonstrations'};
 const fieldScreens = new Set<Screen>(['attendance_session','visit_plan','visit','task']);
+const detailScreens = new Set<Screen>(['leads','visit','tenders','demo']);
 function readRoute():{screen:Screen;customerTab:'accounts'|'site'|'contact';name:string} {
   const [,slug,detail]=window.location.pathname.split('/');
   const saved=navigation.find(item=>(routes[item.id]??item.id)===slug||item.id===slug)?.id ?? 'home';
   const customerTab=slug==='contacts'||detail==='contacts'?'contact':slug==='customer-sites'||detail==='sites'?'site':'accounts';
   return {screen:['hospitals','accounts','contacts','customer-sites','distributors'].includes(slug)?'accounts':saved,
-    customerTab,name:(saved==='leads'||saved==='visit'||saved==='tenders')&&detail&&/^[0-9a-f-]{36}$/i.test(detail)?detail:''};
+    customerTab,name:detailScreens.has(saved)&&detail&&/^[0-9a-f-]{36}$/i.test(detail)?detail:''};
 }
 function routePath(screen:Screen,name:string,destination:Screen) {
   if(screen==='accounts'&&(destination==='contact'||destination==='site'))return '/customers/'+(destination==='contact'?'contacts':'sites');
-  return '/'+(routes[screen]??screen)+((screen==='leads'||screen==='visit'||screen==='tenders')&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
+  return '/'+(routes[screen]??screen)+(detailScreens.has(screen)&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
 }
 
 export function IntakeWorkspace({ db, memberships, signOut, busy }: {
@@ -204,7 +206,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           return items.length>0&&<div className="sales-nav-section" key={group.title??'remaining'}>
             {group.title&&<p className="sales-nav-heading">{group.title}</p>}
             {items.map(item=><button key={item.id} aria-current={!searchTerm&&item.id===screen?'page':undefined}
-              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{item.id==='expenses'&&<AviIcon name="receipt"/>}{labelFor(item)}</button>)}
+              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{item.id==='expenses'&&<AviIcon name="receipt"/>}{item.id==='demo'&&<AviIcon name="presentation"/>}{labelFor(item)}</button>)}
           </div>;
         })}
       </nav>
@@ -257,6 +259,8 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
         {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id}
           selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
         {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} />}
+        {screen === 'demo' && permissions?.has('demo.read') && <Demonstrations key={organization} db={db} organization={organization}
+          selectedId={initialName||undefined} navigate={id=>go('demo',id??'')} />}
         {screen==='reports'&&permissions&&(permissions.has('lead.read')||permissions.has('opportunity.read') ?
           <Reports key={organization} db={db} organization={organization} canReadLeads={permissions.has('lead.read')}
             canReadOpportunities={permissions.has('opportunity.read')}/>:

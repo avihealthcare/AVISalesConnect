@@ -70,6 +70,8 @@ function Entries({rows,workspace,kind,onEdit,onPlan,db,org,today}:{rows:Entry[];
       <div><strong>{entry.title}</strong>
         <p className="muted">{[entry.account_name,entry.site_name,dateTime(entry.planned_at),entry.owner_name].filter(Boolean).join(' · ')}</p>
         {(entry.details.outcome||entry.details.description||entry.details.notes)&&<p>{entry.details.outcome||entry.details.description||entry.details.notes}</p>}
+        {kind==='task'&&entry.details.automation==='demo_fleet'&&entry.parent_id&&
+          <a className="link" href={'/demonstrations/'+entry.parent_id}>Open demonstration</a>}
         {kind==='task'&&<TaskHistory entry={entry}/>}
         {kind==='visit'&&entry.details.outcome&&<details className="field-history"><summary>Meeting report</summary>
           <dl className="lead-facts">

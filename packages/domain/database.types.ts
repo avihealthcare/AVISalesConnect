@@ -133,6 +133,7 @@ export type Database = {
           designation: string | null
           email: string | null
           expected_purchase_on: string | null
+          demo_estimated_quantity: number | null
           expected_value: number | null
           external_reference: string | null
           loss_reason: string | null
@@ -179,6 +180,7 @@ export type Database = {
           designation?: string | null
           email?: string | null
           expected_purchase_on?: string | null
+          demo_estimated_quantity?: number | null
           expected_value?: number | null
           external_reference?: string | null
           loss_reason?: string | null
@@ -225,6 +227,7 @@ export type Database = {
           designation?: string | null
           email?: string | null
           expected_purchase_on?: string | null
+          demo_estimated_quantity?: number | null
           expected_value?: number | null
           external_reference?: string | null
           loss_reason?: string | null
@@ -671,6 +674,12 @@ export type Database = {
         Args: { p_input: Json; p_key: string; p_kind: string; p_org: string }
         Returns: string
       }
+      demo_workspace: { Args: { p_org: string; p_demo?: string; p_customer?: string; p_lead?: string }; Returns: Json }
+      demo_availability: { Args: { p_org: string; p_product: string; p_from: string; p_through: string; p_demo?: string }; Returns: Json }
+      demo_command: { Args: { p_org: string; p_action: string; p_key: string; p_input: Json }; Returns: Json }
+      demo_set_service_access: { Args: { p_org: string; p_member: string; p_enabled: boolean }; Returns: undefined }
+      demo_record_files: { Args: { p_org: string; p_resource: string; p_offset: number };
+        Returns: { id: string; file_name: string; created_at: string; status: string }[] }
       crm_record_files: {
         Args: { p_offset: number; p_org: string; p_resource: string }
         Returns: Array<{ created_at: string; file_name: string; id: string; status: string }>

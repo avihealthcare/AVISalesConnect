@@ -12,7 +12,7 @@ export type LeadData = {
   contact_person: string | null; designation: string | null; mobile: string | null; alternate_mobile: string | null; email: string | null;
   contact_route: string | null; missing_contact_reason: string | null; city: string | null; state: string | null; country: string | null;
   account_id: string | null; priority: string; sales_stage: string; probability: number | null; budget: string | null;
-  expected_value: string | null; expected_purchase_on: string | null; description: string | null; requirement_text: string | null;
+  expected_value: string | null; expected_purchase_on: string | null; demo_estimated_quantity?: number | null; description: string | null; requirement_text: string | null;
   loss_reason: string | null; competitor: string | null; next_action: string | null; next_action_due_at: string | null;
   lifecycle: string; received_at: string; ingested_at: string; updated_at: string;
 };

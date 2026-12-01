@@ -4,7 +4,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
 
 type FileRow = Database['public']['Functions']['crm_record_files']['Returns'][number];
-type FileProps = { db: SupabaseClient<Database>; organization: string; record: string; canUpload: boolean };
+type FileProps = { db: SupabaseClient<Database>; organization: string; record: string; canUpload: boolean;
+  listProcedure?: 'crm_record_files' | 'demo_record_files' };
 
 const maxUpload = 25 * 1024 * 1024;
 
@@ -18,7 +19,7 @@ export function RecordFiles(props: FileProps) {
   </>;
 }
 
-function AttachmentList({ db, organization, record, canUpload }: FileProps) {
+function AttachmentList({ db, organization, record, canUpload, listProcedure = 'crm_record_files' }: FileProps) {
   const [files, setFiles] = useState<FileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,7 +34,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
   useEffect(() => {
     let current = true;
     setLoading(true);
-    void db.rpc('crm_record_files', { p_org: organization, p_resource: record, p_offset: page * 25 })
+    void db.rpc(listProcedure, { p_org: organization, p_resource: record, p_offset: page * 25 })
       .then(({ data, error }) => {
         if (!current) return;
         setFiles(data ?? []);
@@ -41,7 +42,7 @@ function AttachmentList({ db, organization, record, canUpload }: FileProps) {
         setLoading(false);
       });
     return () => { current = false; };
-  }, [db, organization, record, page, revision]);
+  }, [db, organization, record, page, revision, listProcedure]);
 
   async function fileRequest(stage: string, method: 'GET' | 'POST', file?: File) {
     const { data } = await db.auth.getSession();

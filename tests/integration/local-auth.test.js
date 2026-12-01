@@ -245,7 +245,20 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.equal(photoDownload.status, 200);
   assert.equal(photoDownload.headers.get('content-type'), 'image/webp');
   assert.deepEqual(Buffer.from(await photoDownload.arrayBuffer()), photo);
+  assert.equal((await callFile(handler, { stage: photoStage, session: null })).status, 401,
+    'copying a released receipt URL does not convey authority');
+  const [peerReceipt, missingReceipt, expiredReceipt] = await Promise.all([
+    callFile(handler, { stage: photoStage, session: peerSession.session }),
+    callFile(handler, { stage: randomUUID(), session: peerSession.session }),
+    callFile(handler, { stage: photoStage, session: expiredLogin.session }),
+  ]);
+  assert.equal(peerReceipt.status, 404);
+  assert.equal(missingReceipt.status, peerReceipt.status);
+  assert.equal(await missingReceipt.text(), await peerReceipt.text(), 'a guessed receipt ID does not reveal its existence');
+  assert.equal(expiredReceipt.status, 404, 'an expired session cannot copy previously released bytes');
   const photoToken = sql(`select object_token from private.file_upload_stages where id='${photoStage}';`).toString().trim();
+  assert.ok((await ownerStorage.createSignedUrl(`${org}/${photoToken}`, 60)).error,
+    'even the claimant cannot mint a bearer link for released bytes');
   workerPaths.push(`${org}/${photoToken}`);
   if (process.env.TEST_LOCAL_FILE_EDGE === 'yes') {
     const runtimeStage = attempts.filter(result => !result.error)[1].data;

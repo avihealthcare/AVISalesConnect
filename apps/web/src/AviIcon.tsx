@@ -18,6 +18,7 @@ const paths = {
   building: 'M3 21h18M6 21V4h10v17m0-11h3v11M9 8h1m2 0h1M9 12h1m2 0h1M9 16h1m2 0h1',
   gavel: 'm8 4 7 7-3 3-7-7 3-3Zm7 7 3-3-7-7-3 3m2 8-7 7 2 2 7-7m2 7h8',
   receipt: 'M6 3l2 2 2-2 2 2 2-2 2 2 2-2v18l-2-2-2 2-2-2-2 2-2-2-2 2V3Zm3 6h6m-6 4h6m-6 4h4',
+  presentation: 'M3 4h18v13H3zM9 21l3-4 3 4M5 11h3l2-4 3 7 2-3h4',
   call: 'M7 4 4 6c0 7 7 14 14 14l2-3-4-3-2 2c-3-1-5-3-6-6l2-2-3-4Z',
 } as const;
 

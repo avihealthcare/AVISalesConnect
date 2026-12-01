@@ -9,6 +9,7 @@ Routes are a design outline, not implemented screens. All require an active auth
 - /opportunities and /opportunities/:id: sales stages, evidence and quote references
 - /activities and /field: tasks, attendance, plans and visits
 - /products: catalogue and document library
+- `/demonstrations` opens Demo Requests & Pipeline, Demo Equipment Register and the availability calendar. `/demonstrations/:id` opens the scoped workflow and audit history. Earlier `/demo` links still open the module. Customer 360, lead details and generated tasks link to permission-scoped demo history.
 - /tenders and /tenders/:id: tender register and full tender workspace
 - `/expenses` opens Travel & Expenses, including travel requests, the individual expense inbox, weekly or monthly claims, assigned reviews, reporting and authorized policy settings. `/expenses?visit=<uuid>` opens a new entry with the completed visit already linked.
 - /reports, /operations and /settings: permission-scoped reporting, integration health and administration

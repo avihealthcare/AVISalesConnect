@@ -1,4 +1,5 @@
 import { FieldLinkedRecords } from './FieldLinkedRecords';
+import { DemoHistory } from './DemoHistory';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -12,7 +13,7 @@ const tabs = ['Overview','Products and Requirements','Contacts','Activity Timeli
 const relatedTypes: Record<string,string> = {'Follow-ups':'task','Field Visits':'visit','Quotations':'quotation','Demonstrations':'demo','Orders':'financial_reference'};
 const recordLabels: Record<string,string> = { task:'Follow-up',visit:'Visit',quotation:'Quotation',demo:'Demonstration',financial_reference:'Order' };
 const relatedEvents: Record<string,string[]> = {'Follow-ups':['Follow-up','Follow-up scheduled'],'Field Visits':['Visit'],'Quotations':['Quotation'],
-  'Demonstrations':['Demonstration','Demo scheduled'],'Orders':['Order']};
+  'Demonstrations':['Demonstration','Demo scheduled','Demo evaluation'],'Orders':['Order']};
 
 function Facts({ rows }: { rows: [string,string | number | null | undefined][] }) {
   return <dl className="lead-facts">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
@@ -143,7 +144,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
   const qualified=canConvert&&data.lifecycle==='Qualified'&&Boolean(data.account_id)&&!isClosed;
   const relatedCards=[
     ['Products and Requirements',lead.products.length,'Product lines'],['Contacts',data.contact_person||data.mobile||data.email?1:0,'Primary contact'],
-    ...Object.entries(relatedTypes).map(([name,kind])=>[name,lead.related.filter(item=>item.kind===kind).length,'Linked records']),
+    ...Object.entries(relatedTypes).map(([name,kind])=>[name,name==='Demonstrations'?null:lead.related.filter(item=>item.kind===kind).length,'Linked records']),
     ['Documents',null,'Private files'],['Status History',null,'Stage and assignment history'],
   ] as const;
   const schedule=lead.can_edit&&!isClosed&&Boolean(stage?.active);
@@ -212,6 +213,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
           ['Received',dateTime(data.received_at)], ['Created by',lead.created_name], ['Last updated',dateTime(data.updated_at)],
           ['Last updated by',lead.updated_name], ['Estimated budget',money(data.budget)], ['Expected order value',money(data.expected_value)],
           ['Estimated conversion probability',data.probability === null ? null : `${data.probability}%`], ['Expected purchase date',data.expected_purchase_on],
+          ['Estimated units from demo',data.demo_estimated_quantity],
           ['Competitor',data.competitor], ['Lost reason',data.loss_reason ? label(workspace,'loss',data.loss_reason) : null],
         ]} />
         {data.source_key==='visiting_card'&&<LeadCardDetails db={db} organization={organization} lead={data.id}/>}
@@ -259,6 +261,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
       {tab === 'Status History' && <><h2>{tab}</h2><Timeline workspace={workspace}
         events={lead.timeline.filter(event => ['Inquiry created','Stage change','Reopened','Assignment','Merge','Staff handover','Lead converted'].includes(event.kind))} /></>}
       {relatedTypes[tab] && <><h2>{tab}</h2>
+        {tab==='Demonstrations'&&<DemoHistory db={db} organization={organization} id={data.id} relatedBy="lead"/>}
         {tab === 'Follow-ups' && <Facts rows={ [['Next action',data.next_action],['Next follow-up',dateTime(data.next_action_due_at)]] } />}
         {(tab==='Follow-ups'||tab==='Field Visits')&&<FieldLinkedRecords db={db} org={organization} id={data.id} linkedBy="lead" kind={tab==='Follow-ups'?'task':'visit'}/>}
         {tab!=='Follow-ups'&&tab!=='Field Visits'&&lead.related.some(item => item.kind === relatedTypes[tab]) && <ul className="records">{lead.related.filter(item => item.kind===relatedTypes[tab]).map(item =>

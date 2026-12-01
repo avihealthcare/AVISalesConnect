@@ -10,7 +10,7 @@ Authority: [SRS](SRS.md) and the later [master development request](MASTER-DEVEL
 
 ## M1 — Foundation (depends on M0; gate for M2–M7)
 
-Earlier local checks covered real Auth, own-scope API permissions, and a private quarantine bucket. Current sign-in accepts email and password for staff and administrators. File reservation metadata is now checked by signed-in tests. Byte upload and release, the complete authorization matrix and audited administration remain open. See [progress](PROGRESS.md) for exact evidence.
+The initial development gate is verified on disposable local and free hosted staging environments as of 2026-11-30. Signed-in role isolation, session expiry, membership deactivation and a matched logical row and private-object restore passed on staging. See [progress](PROGRESS.md) and the [runbook](runbooks.md#foundation-gate-rehearsal-before-demonstration-management) for scope and evidence. Full project restore and production security readiness remain M6/M7 gates.
 
 - M1.1 Identity and membership: sign-in, recovery, invite-only provisioning, active membership on every request and deactivation. Acceptance: real Auth journeys and stale-session denial pass for each relevant role and organization. Migration: reconcile identity, memberships, role grants and safe administrative commands; enforce same-organization relationships and audit.
 - M1.2 Role/action/scope enforcement: own, team, territory, assigned and organization scopes, effective grant history, field and operation restrictions. Acceptance: direct API and command tests deny cross-tenant, unauthorized action, privilege changes and revoked membership; permitted permutations succeed. Migration: catalog, grant/scope tables and explicit grants/RLS; document exact constraints.
@@ -28,6 +28,7 @@ Earlier local checks covered real Auth, own-scope API permissions, and a private
 
 - M3.1 Opportunities, stages, line requirements, quote/revision references, booking evidence and discount requests. Acceptance: scoped transitions, immutable revisions, attribution, approvals and unauthorized/concurrent transitions pass. Migration: opportunity, evidence, revision and approval relations with version and snapshot constraints.
 - M3.2 Attendance, visit plans, GPS events/exceptions, reports and limited offline drafts/sync. Acceptance: airplane-mode/reconnect, two-device conflict, deactivation and GPS-denied scenarios pass. Migration: attendance, visits, immutable events, report/task links and sync receipts with tenant constraints.
+- M3.3 Demonstration Management (2026-11-30 request). Implemented and exercised on isolated staging after the M1 development gate passed. The fleet, custody, feedback, scoped conflicts, extension, task and CRM history evidence is in [progress](PROGRESS.md). Production release requires the separate M6/M7 gates and authorization.
 
 ## M4 — Tenders (Phase 1; depends on M1 and applicable M2/M3 resources)
 
