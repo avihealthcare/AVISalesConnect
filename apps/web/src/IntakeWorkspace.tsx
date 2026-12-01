@@ -16,6 +16,7 @@ import type { LeadConsoleMetrics } from './leadModel';
 import {userManagementEnabled} from './workspaceFeatures';
 import { FieldOperations } from './FieldOperations';
 import { Demonstrations } from './Demonstrations';
+import { ProductCatalogue } from './ProductCatalogue';
 import type { FieldKind } from './fieldModel';
 import { RecordSearch } from './RecordSearch';
 
@@ -31,14 +32,10 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
   { id: 'visit', label: 'Field Visits', permission: 'visit.read', salesField: true },
   { id: 'visit_plan', label: 'Visit Planner', permission: 'visit_plan.read', salesField: true },
   { id: 'task', label: 'Follow-ups and Tasks', permission: 'task.read', salesField: true },
-  { id: 'product', label: 'Products', permission: 'product.read', salesField: true },
-  { id: 'equipment', label: 'Installed Equipment', permission: 'equipment.read', salesField: true },
-  { id: 'quotation', label: 'Quotations', permission: 'quotation.read', salesField: true },
-  { id: 'financial_reference', label: 'Sales Orders', permission: 'financial_reference.read', salesField: true },
+  { id: 'product', label: 'Product Catalogue', permission: 'product.read' },
   { id: 'demo', label: 'Demonstrations', permission: 'demo.read' },
   { id: 'tenders', label: 'Tenders' },
   { id: 'expenses', label: 'Travel & Expenses' },
-  { id: 'target', label: 'Sales Targets', permission: 'target.read', salesField: true },
   { id: 'reports', label: 'Reports', permission: 'lead.read' },
   { id: 'administration', label: 'User Management', permission: 'staff.directory.read' },
   { id: 'settings', label: 'Settings' },
@@ -46,19 +43,19 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
 const navigationGroups: { title?:string; ids:Screen[] }[] = [
   {title:'CRM & Pipeline',ids:['home','leads','accounts','opportunities']},
   {title:'Field Operations',ids:['attendance_session','visit','visit_plan','task','expenses']},
-  {title:'Catalog & Sales',ids:['product','equipment','demo','quotation','financial_reference','tenders']},
-  {ids:['target','reports']},
+  {title:'Catalog & Sales',ids:['product','tenders','demo']},
+  {ids:['reports']},
   {title:'Administration',ids:['administration','settings']},
 ];
 const moduleForScreen:Partial<Record<Screen,string>>={
   home:'dashboard',accounts:'customers',leads:'leads',opportunities:'opportunities',attendance_session:'attendance',
-  visit:'field_visits',visit_plan:'visit_planner',task:'follow_ups',product:'products',equipment:'equipment',quotation:'quotations',
-  financial_reference:'orders',demo:'demonstrations',tenders:'tenders',expenses:'expenses',target:'targets',reports:'reports',
+  visit:'field_visits',visit_plan:'visit_planner',task:'follow_ups',product:'products',
+  demo:'demonstrations',tenders:'tenders',expenses:'expenses',reports:'reports',
 };
 
-const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks',demo:'demonstrations'};
+const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks',demo:'demonstrations',product:'products'};
 const fieldScreens = new Set<Screen>(['attendance_session','visit_plan','visit','task']);
-const detailScreens = new Set<Screen>(['leads','visit','tenders','demo']);
+const detailScreens = new Set<Screen>(['leads','visit','tenders','demo','product']);
 function readRoute():{screen:Screen;customerTab:'accounts'|'site'|'contact';name:string} {
   const [,slug,detail]=window.location.pathname.split('/');
   const saved=navigation.find(item=>(routes[item.id]??item.id)===slug||item.id===slug)?.id ?? 'home';
@@ -259,6 +256,8 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
         {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id}
           selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
         {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} />}
+        {screen === 'product' && permissions?.has('product.read') && <ProductCatalogue key={organization} db={db} organization={organization}
+          selectedId={initialName||undefined} navigate={id=>go('product',id??'')} />}
         {screen === 'demo' && permissions?.has('demo.read') && <Demonstrations key={organization} db={db} organization={organization}
           selectedId={initialName||undefined} navigate={id=>go('demo',id??'')} />}
         {screen==='reports'&&permissions&&(permissions.has('lead.read')||permissions.has('opportunity.read') ?

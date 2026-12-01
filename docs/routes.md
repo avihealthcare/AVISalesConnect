@@ -5,8 +5,8 @@ Routes are a design outline, not implemented screens. All require an active auth
 - /sign-in and /recovery: invite-based access and recovery
 - /: scoped home and dashboard
 - /leads and /leads/:id: shared intake, review, activities and conversion; source is a filter
-- /customers and /customers/:id: accounts, sites, contacts and equipment
-- /opportunities and /opportunities/:id: sales stages, evidence and quote references
+- /customers and /customers/:id: accounts, sites and contacts
+- /opportunities and /opportunities/:id: sales stages and evidence
 - /activities and /field: tasks, attendance, plans and visits
 - /products: catalogue and document library
 - `/demonstrations` opens Demo Requests & Pipeline, Demo Equipment Register and the availability calendar. `/demonstrations/:id` opens the scoped workflow and audit history. Earlier `/demo` links still open the module. Customer 360, lead details and generated tasks link to permission-scoped demo history.
@@ -16,7 +16,7 @@ Routes are a design outline, not implemented screens. All require an active auth
 
 Detailed screen requirements are SC-01 through SC-19 in requirements.md. Final routes must follow the full screen register and authorization map.
 
-The pilot sidebar currently switches workspaces within the main application. It includes lead CSV preview/import, distributor accounts, customer sites and contacts, installed equipment, products, personal attendance and visit work, customer-linked tasks, external quote revisions and order references, demo records, tenders, travel and expense claims, personal targets and source/stage reports. Dedicated detail URLs from the proposed route map still require implementation.
+The workspace sidebar switches among leads, customers, opportunities, field operations, Product Catalogue, demonstrations, tenders, expenses, reports and administration.
 
 Leads now opens the table or Kanban workspace, with filtered queues and record detail tabs. The Lead Settings action exposes configuration to authorized users in the same workspace. The public sign-in path and the account/customer and opportunity workspaces keep their existing entry points.
 
@@ -31,3 +31,7 @@ The CRM resolves `/customers`, `/customers/sites` and `/customers/contacts` to t
 - `/field-visits` shows visits, meeting reports and Daily Sales Reports.
 - `/tasks` shows personal and scoped team follow-ups.
 - `/settings` includes the Field Operations policy. Customer 360° and lead detail show scoped linked field records.
+
+## Product Catalogue and retired routes
+
+`/products` opens the Catalogue grid or table and Product Details. `/literature/:token` opens the scoped, expiring recipient page. The four retired workspaces have no navigation or application routes. Tender PO/NOA, fulfillment and payment are managed at `/tenders`.

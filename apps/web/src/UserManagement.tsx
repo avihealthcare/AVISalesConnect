@@ -5,17 +5,18 @@ import {LeadDialog} from './LeadEditor';
 import {AviIcon} from './AviIcon';
 import {dateTime,readFields} from './leadModel';
 import {StaffAdministration} from './StaffAdministration';
+import type {ProductFlags} from './productModel';
 
 export const moduleGroups=[
   {name:'CRM & Pipeline',modules:[['dashboard','Dashboard'],['leads','Leads'],['customers','Customers'],['opportunities','Opportunities']]},
   {name:'Field Operations',modules:[['attendance','Attendance'],['field_visits','Field Visits'],['visit_planner','Visit Planner'],['follow_ups','Follow-ups and Tasks'],['expenses','Travel & Expenses']]},
-  {name:'Catalog & Sales',modules:[['products','Products'],['equipment','Installed Equipment'],['demonstrations','Demonstrations'],['quotations','Quotations'],['orders','Sales Orders'],['tenders','Tenders']]},
-  {name:'Operations & Reports',modules:[['targets','Sales Targets'],['reports','Reports']]},
+  {name:'Catalog & Sales',modules:[['products','Product Catalogue'],['tenders','Tenders'],['demonstrations','Demonstrations']]},
+  {name:'Operations & Reports',modules:[['reports','Reports']]},
 ] as const;
 const allModules=moduleGroups.flatMap(group=>group.modules.map(([id])=>id));
 const labels:ReadonlyMap<string,string>=new Map(moduleGroups.flatMap(group=>group.modules.map(([id,name])=>[id,name] as const)));
 type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;modules:string[];
-  tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;active:boolean;password_pending:boolean;self:boolean;last_login:string|null};
+  tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;product_access?:ProductFlags;active:boolean;password_pending:boolean;self:boolean;last_login:string|null};
 type Mode={action:'create'}|{action:'update'|'reset'|'activate'|'deactivate';member:Member};
 
 function strongPassword() {
@@ -32,6 +33,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
   const [financial,setFinancial]=useState<Member>();
   const [expenseReviewer,setExpenseReviewer]=useState<Member>();
   const [demoEngineer,setDemoEngineer]=useState<Member>();
+  const [catalogueMember,setCatalogueMember]=useState<Member>();
   const [financialError,setFinancialError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -95,6 +97,8 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
           {!member.admin&&member.active&&member.modules.includes('expenses')&&<button className="secondary" type="button" onClick={()=>{setFinancialError('');setExpenseReviewer(member);}}>Expense Finance Access</button>}
           {!member.admin&&member.active&&member.modules.includes('demonstrations')&&member.demo_service!==undefined&&
             <button className="secondary" type="button" onClick={()=>{setFinancialError('');setDemoEngineer(member);}}>Demo Service Access</button>}
+          {!member.admin&&member.active&&member.modules.includes('products')&&member.product_access&&
+            <button className="secondary" type="button" onClick={()=>setCatalogueMember(member)}>Product Access</button>}
           {!member.self&&(member.active||member.password_pending)&&<button className="secondary" type="button" onClick={()=>start({action:'reset',member})}>Reset Password</button>}
           {!member.self&&!member.password_pending&&<button className="secondary" type="button" onClick={()=>start({action:member.active?'deactivate':'activate',member})}>
             {member.active?'Deactivate':'Activate'}</button>}
@@ -141,8 +145,36 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         }catch{setFinancialError('Could not update demo service access.');}finally{setBusy(false);}
       }}>{demoEngineer.demo_service?'Revoke Service Access':'Grant Service Access'}</button>
     </LeadDialog>}
+    {catalogueMember&&<CatalogueAccess db={db} organization={organization} member={catalogueMember} close={()=>setCatalogueMember(undefined)}
+      saved={()=>{setCatalogueMember(undefined);setNotice('Product access updated.');refresh(value=>value+1);onChanged();}}/>}
     {mode&&<UserEditor mode={mode} close={()=>{if(!busy){setMode(undefined);setError('');}}} save={save} busy={busy} error={error}/>}
   </div>;
+}
+
+function CatalogueAccess({db,organization,member,close,saved}:{db:SupabaseClient<Database>;organization:string;member:Member;close:()=>void;saved:()=>void}) {
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const fields=[['can_view_min_selling_price','View minimum authorised selling price'],
+    ['can_view_distributor_prices','View distributor price lists'],['can_share_product_docs','Share approved product literature']] as const;
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(saving)return;
+    const data=new FormData(event.currentTarget);
+    setSaving(true);setError('');
+    try {
+      const {error:failure}=await db.rpc('product_command',{p_org:organization,p_action:'access',p_key:crypto.randomUUID(),
+        p_input:{membership_id:member.id,...Object.fromEntries(fields.map(([name])=>[name,data.has(name)]))}});
+      if(failure)throw new Error(failure.message);saved();
+    } catch(failure){setError(failure instanceof Error?failure.message:'Unable to update product access.');}
+    finally{setSaving(false);}
+  }
+  return <LeadDialog title={'Product Access · '+member.name} onClose={()=>{if(!saving)close();}}>
+    <form onSubmit={submit}>
+      {fields.map(([name,label])=><label key={name} className="lead-check"><input type="checkbox" name={name}
+        defaultChecked={member.product_access?.[name]}/>{label}</label>)}
+      {error&&<p role="alert" className="error">{error}</p>}
+      <button disabled={saving}>{saving?'Saving…':'Save Product Access'}</button>
+    </form>
+  </LeadDialog>;
 }
 
 function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:(data:Record<string,unknown>)=>Promise<void>;busy:boolean;error:string}) {

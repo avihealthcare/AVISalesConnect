@@ -14,15 +14,15 @@ import { RecordFiles } from './RecordFiles';
 import { commandError, dateTime, money, readFields } from './leadModel';
 import { accountSegments, accountLifecycles, accountSubtypes, customerSegment, telephone, waLink, type Contact, type Customer, type CustomerInfo, type Directory } from './customerModel';
 
-const customerTabs=['Overview','Sites & Branches','Contacts','Leads & Opportunities','Installed Equipment','Orders','Field Visits','Quotations','Demonstrations','Payments','Documents','Activity Timeline'];
+const customerTabs=['Overview','Sites & Branches','Contacts','Leads & Opportunities','Field Visits','Demonstrations','Payments','Documents','Activity Timeline'];
 const relation = new Map([
-  ['Installed Equipment',['equipment']],['Field Visits',['visit']],['Quotations',['quotation']],['Orders',['Order']],
+  ['Field Visits',['visit']],
   ['Demonstrations',['demo']],['Payments',['Receipt']],['Sites & Branches',['site']],
 ]);
 const auditLabels: Record<string,string> = {'account.create':'Customer created','customer.create':'Customer created',
   'customer.edit':'Customer profile updated','customer.department':'Department added','resource.owner.transfer':'Salesperson reassigned'};
-const kindLabels: Record<string,string> = {equipment:'Installed equipment',visit:'Field visit',quotation:'Quotation',demo:'Demonstration',
-  financial_reference:'Sales reference',site:'Customer site'};
+const kindLabels: Record<string,string> = {visit:'Field visit',demo:'Demonstration',
+  site:'Customer site'};
 
 type Props = { db:SupabaseClient<Database>; organization:string; mode:'accounts'|'distributors'|'contacts'; initialName?:string; openLead:(reference:string)=>void;canAssign?:boolean;canManageLeads?:boolean;canAddSite?:boolean;membership?:string };
 type Destination = {kind:'accounts'|'contacts';id:string};

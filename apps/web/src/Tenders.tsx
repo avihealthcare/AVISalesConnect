@@ -15,7 +15,7 @@ type TenderRecord = {
   customer_id?:string;customer_name?:string;distributor_id?:string;distributor_name?:string;salesperson_id?:string;
   procurement_agency?:string;publication_at?:string;prebid_at?:string;clarification_at?:string;technical_open_at?:string;financial_open_at?:string;
   validity_days?:number;delivery_days?:number;emd_amount?:number;pbg_requirement?:string;payment_terms?:string;warranty_requirement?:string;notes?:string;
-  linked_sales_order_id?:string;execution_terms?:Record<string,string|number|null>;
+  execution_terms?:Record<string,string|number|null>;
   products?:{model:string;quantity:number}[];
   owner_name: string; currency: string; version: number; required_items: number; reviewed_items: number;
 };
@@ -52,7 +52,7 @@ type TenderDetail = {
   submission_details_digest?:string;can_view_tender_financials:boolean;can_approve:boolean;can_export:boolean;choices:TenderChoices;
   product_lines:ProductLine[];compliance:ComplianceRow[];deadline_history:DeadlineChange[];bid:Bid|null;competitors:Competitor[];
   billing_milestones:{id:string;title:string;due_on:string;invoice_id:string|null}[];
-  approvals:Approval[];orders:Named[];opportunities:Named[];
+  approvals:Approval[];opportunities:Named[];
   activities:{id:string;title:string;kind:string;status:string;planned_at?:string}[];
   record: TenderRecord; can_edit: boolean; can_review: boolean; can_waive: boolean; can_submit: boolean;
   lots: TenderLot[]; checklist: ChecklistItem[]; events: TenderEvent[]; files: TenderFile[];
@@ -65,7 +65,7 @@ type TenderCommand = 'register' | 'add_lot' | 'offer_lot' | 'add_checklist' | 'a
   'security_add' | 'security_step' | 'security_extend' | 'execution_entry' | 'invoice_add' | 'invoice_follow_up' |
   'prebid_add' | 'prebid_submit' | 'prebid_reply' | 'observe_competitor' |
   'register_details'|'master'|'product_line'|'compliance'|'stage'|'deadline_change'|'financial_bid'|'competitor'|
-  'document_metadata'|'approval_request'|'approval_review'|'checklist_status'|'prebid_details'|'link_order'|'convert_order'|
+  'document_metadata'|'approval_request'|'approval_review'|'checklist_status'|'prebid_details'|
   'execution_terms'|'security_dates'|'invoice_terms'|'payment_milestone';
 type Payload = Record<string, Json>;
 type Command = (action: TenderCommand, payload: Payload, request: string) => Promise<void>;
@@ -110,8 +110,7 @@ const labels: Record<string, string> = {
   observe_competitor: 'Competitor observation recorded',register_details:'Tender registered',master:'Tender terms updated',
   product_line:'Product line saved',compliance:'Technical compliance saved',stage:'Tender stage updated',deadline_change:'Corrigendum recorded',
   financial_bid:'Financial bid saved',competitor:'Competitor saved',document_metadata:'Document registered',approval_request:'Approval requested',
-  approval_review:'Approval reviewed',checklist_status:'Checklist status updated',prebid_details:'Representation updated',link_order:'Sales order linked',
-  convert_order:'Sales order created and linked',execution_terms:'Execution details saved',security_dates:'Security dates saved',invoice_terms:'Invoice details saved',payment_milestone:'Billing milestone saved',
+  approval_review:'Approval reviewed',checklist_status:'Checklist status updated',prebid_details:'Representation updated',execution_terms:'Execution details saved',security_dates:'Security dates saved',invoice_terms:'Invoice details saved',payment_milestone:'Billing milestone saved',
 };
 const options = (values: string[]): Option[] => values.map(value => [value, value]);
 const field = (name: string, label: string, extra: Partial<Field> = {}): Field => ({ name, label, required: true, max: 250, ...extra });
@@ -878,7 +877,7 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
   const add=(action:TenderCommand,label:string,fields:Field[],key:string=action)=>forms.push({action,label,fields,key});
   const evidence=(required=false)=>picker('file','Attachment',detail.files.filter(f=>f.status==='Available')
     .map(f=>({id:f.id,name:f.title??f.name})),'No attachment',required);
-  const lineChoices=detail.product_lines.map(line=>({id:line.id,name:line.model+' × '+line.quantity}));
+  const lineChoices=detail.product_lines.map(line=>({id:line.id,name:line.model+' × '+line.quantity,product_id:line.product_id}));
   const editable=edit&&['Identified','Preparing'].includes(record.lifecycle);
   const amount=(value:string|number|null|undefined)=>finance?rupees(value):mask;
   let content:React.ReactNode=null;
@@ -950,7 +949,7 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
         <TenderTable headers={headers} rows={rows.map((row,index)=>row.map((cell,i)=>i===5?<Stage value={cell}/>:i===7?
           <TenderFileLink db={db} file={detail.files.find(file=>file.id===detail.compliance[index].evidence_id)}/>:cell))}
           empty="No compliance rows recorded."/>
-        {editable&&lineChoices.length>0&&<ComplianceEntry {...{command,busy}} lines={lineChoices} files={detail.files}/>}
+        {editable&&lineChoices.length>0&&<ComplianceEntry {...{command,busy,db,organization}} lines={lineChoices} files={detail.files}/>}
       </>;
       break;
     }
@@ -1049,17 +1048,14 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
       const terms=record.execution_terms;
       content=awarded?<><h2>Order fulfilment</h2><dl className="lead-facts">
         {[
-          ['Sales order',record.linked_sales_order_id?'Linked':finance?'Awaiting link':mask],['PO / NOA',terms?.po],['Order date',terms?.po_date],
+          ['PO / NOA',terms?.po],['Order date',terms?.po_date],
           ['Delivery deadline',terms?.delivery_on],['Order quantity',ordered],['Dispatched',dispatched],['Installed',installed],
           ['Pending installation',Math.max(0,ordered-installed)],['Site readiness',terms?.site_status],['CRAC status',terms?.crac],
+          ['Payment status',finance?(detail.tracking.invoices.map(invoice=>invoice.payment_status??'Invoiced').join(', ')||'Unbilled'):'Restricted'],
           ['LD risk',terms?.ld_risk],['LD amount',amount(terms?.ld_amount)],['PBG status',detail.tracking.securities.filter(s=>s.kind==='PBG').map(s=>s.state).join(', ')||'—'],
         ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??'—'}</dd></div>)}
       </dl></>:<p>Execution opens after a lot award is recorded.</p>;
       if(awarded&&edit){
-        if(finance&&!record.linked_sales_order_id&&detail.orders.length)add('link_order','Link Existing Sales Order',[
-          picker('order','Sales order',detail.orders,'',true)]);
-        if(finance&&!record.linked_sales_order_id&&record.customer_id)add('convert_order','Convert to Sales Order',[
-          field('number','Purchase order number'),dayField('order_date','Purchase order date',true)]);
         add('execution_terms','Update fulfilment milestones',[
           field('po','PO / NOA number',{initial:String(terms?.po??'')}),dayField('po_date','PO / NOA date',true,String(terms?.po_date??'')),
           dayField('delivery_on','Delivery deadline',true,String(terms?.delivery_on??'')),
@@ -1079,7 +1075,7 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
           return [item.title,item.due_on,invoice?.reference,<Stage value={invoice?.payment_status??'Unbilled'}/>,
             edit&&finance&&<button type="button" className="link" onClick={()=>setActiveForm(item.id)}>Edit</button>];
         })} empty="No billing milestones planned."/></>;
-      if(edit&&finance&&record.linked_sales_order_id){
+      if(edit&&finance&&record.execution_terms?.po){
         const paymentFields=(item?:typeof milestones[number]):Field[]=>[
           ...(item?[{...picker('id','Milestone record',[{id:item.id,name:item.title}],'',true),initial:item.id}]:[]),
           field('title','Milestone',{initial:item?.title}),dayField('due_on','Due date',true,item?.due_on),
@@ -1117,7 +1113,11 @@ function DeadlineHistory({db,detail}:{db:SupabaseClient<Database>;detail:TenderD
       row.summary,<TenderFileLink db={db} file={detail.files.find(file=>file.id===row.file_id)}/>,formatTime(row.changed_at)])} empty="No deadline changes have been recorded."/></>;
 }
 
-function ComplianceEntry({command,busy,lines,files}:{command:Command;busy:boolean;lines:Named[];files:TenderFile[]}) {
+function ComplianceEntry({command,busy,lines,files,db,organization}:{command:Command;busy:boolean;
+  lines:(Named&{product_id:string})[];files:TenderFile[];db:SupabaseClient<Database>;organization:string}) {
+  const [chosenLine,setChosenLine]=useState('');
+  const [offered,setOffered]=useState('');
+  const [filling,setFilling]=useState(false);
   const [mode,setMode]=useState<'one'|'paste'>('one');
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
@@ -1148,6 +1148,7 @@ function ComplianceEntry({command,busy,lines,files}:{command:Command;busy:boolea
       if(request.current?.body!==body)request.current={body,key:crypto.randomUUID()};
       await command('compliance',payload,request.current.key);
       request.current=undefined;
+      setOffered('');
       form.reset();
     }catch(failure){setError(failure instanceof Error?failure.message:'Unable to save compliance.');}
     finally{setSaving(false);}
@@ -1156,7 +1157,7 @@ function ComplianceEntry({command,busy,lines,files}:{command:Command;busy:boolea
     <div className="settings-tabs"><button type="button" className="secondary" aria-pressed={mode==='one'} onClick={()=>setMode('one')}>Single row</button>
       <button className="secondary" type="button" aria-pressed={mode==='paste'} onClick={()=>setMode('paste')}>Paste CSV</button></div>
     <form onSubmit={save}>
-      <label>Product line<select name="line_id" required><option value="">Choose model</option>
+      <label>Product line<select name="line_id" required value={chosenLine} onChange={event=>{setChosenLine(event.target.value);setOffered('');}}><option value="">Choose model</option>
         {lines.map(line=><option value={line.id} key={line.id}>{line.name}</option>)}</select></label>
       {mode==='paste'?<label>CSV rows<textarea name="rows" required rows={6} maxLength={70_000}
         placeholder="Serial, specification, parameter, offered, status, deviation, remarks"/>
@@ -1164,7 +1165,21 @@ function ComplianceEntry({command,busy,lines,files}:{command:Command;busy:boolea
         <label>Serial number<input name="serial" required maxLength={60}/></label>
         <label>Tender specification<textarea name="specification" required maxLength={2000}/></label>
         <label>Required parameter<input name="parameter" maxLength={1000}/></label>
-        <label>Offered specification<textarea name="offered" maxLength={1500}/></label>
+        <label>Offered specification<textarea name="offered" maxLength={1500} value={offered} onChange={event=>setOffered(event.target.value)}/></label>
+        <button type="button" className="secondary" disabled={!chosenLine||filling} onClick={async()=>{
+          const product=lines.find(line=>line.id===chosenLine)?.product_id;
+          if(!product)return;
+          setFilling(true);setError('');
+          try {
+            const result=await db.rpc('product_spec_sheet',{p_org:organization,p_product:product});
+            if(result.error)throw new Error(result.error.message);
+            const sheet=result.data as {summary?:string;specifications?:{name:string;value:string}[]}|null;
+            const text=[sheet?.summary,...(sheet?.specifications??[]).map(row=>row.name+': '+row.value)].filter(Boolean).join('\n');
+            if(!text)throw new Error('This model has no catalogue specifications.');
+            setOffered(text.slice(0,1500));
+          } catch(failure){setError(failure instanceof Error?failure.message:'Unable to load catalogue specifications.');}
+          finally{setFilling(false);}
+        }}>{filling?'Loading specifications…':'Fill offered specification from catalogue'}</button>
         <label>Compliance status<select name="status">{complianceStates.map(status=><option key={status}>{status}</option>)}</select></label>
         <label>Deviation<textarea name="deviation" maxLength={1000}/></label>
         <label>Supporting document<select name="file"><option value="">No attachment</option>

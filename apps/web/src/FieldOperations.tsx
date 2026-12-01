@@ -198,7 +198,7 @@ function Attendance({data,view,day,today,onEdit,now}:{data:FieldSnapshot;view:st
 
 type DailyReport={attendance:{starts:string|null;ends:string|null;minutes:number|null}|null;visits:number;completed:number;verified:number;
   exceptions:number;planned:number;plans_completed:number;visit_minutes:number;contacts:number;customers:string[];leads:number;followups:number;
-  quotations:number;orders:number;can_read_expenses:boolean;tomorrow:{title:string;starts:string}[];can_review:boolean;review:{feedback:string;at:string;reviewer:string}|null};
+  can_read_expenses:boolean;tomorrow:{title:string;starts:string}[];can_review:boolean;review:{feedback:string;at:string;reviewer:string}|null};
 function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;day:string;owner:string;data:FieldSnapshot;revision:number;
   onEdit:(edit:FieldEdit)=>void}) {
   const [report,setReport]=useState<DailyReport>();
@@ -227,7 +227,6 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
         ['Planned visits completed',`${report.plans_completed} of ${report.planned}`],['Total visits completed',`${report.completed} of ${report.visits}`],
         ['Verified check-ins',report.verified],['Visits with location exceptions',report.exceptions],['Contacts met',report.contacts],
         ['Total visit time (minutes)',report.visit_minutes],['New leads generated',report.leads],['Follow-ups completed',report.followups],
-        ['Quotations discussed',report.quotations],['Orders confirmed',report.orders],
       ] as const).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     <h3>Customers visited</h3><p>{report.customers.length?report.customers.join(', '):'No customer names available.'}</p>

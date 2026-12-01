@@ -70,3 +70,9 @@ The application records tenders and externally evidenced actions. An award can c
 ### 2026-11-30 — Demonstration Management scope
 
 The current request brings serialized demonstration inventory, reservations, custody and returns into Phase 1. Extend the existing demonstration resource so old customer and lead history stays readable. Operational scheduling uses the organization's time zone. Restrict disclosures in conflict messages to the viewer's existing record scope. Keep clinical feedback to equipment and site evaluation and keep all evidence private. The repository's foundation security gate continues to apply before the workflow implementation.
+
+## 2026-12-01 — Product Catalogue and workspace retirement
+
+The approved Product Catalogue replaces the lightweight product register at `/products`. Quotations, Installed Equipment, Sales Targets and Sales Orders are retired as interactive workspaces. Preserve historical rows, stable product IDs and existing audit and order evidence. Tender execution uses its own PO/NOA, fulfillment and invoice records. Expense analytics retain recorded historical order value.
+
+Product documents use approved HTTPS source URLs. Literature sharing uses an expiring CRM link that checks product and document approval on each visit. The employee sends the resulting email or WhatsApp draft. The CRM records preparation in its audit history and in the selected customer's timeline when the employee has access.

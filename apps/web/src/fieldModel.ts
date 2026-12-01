@@ -24,8 +24,8 @@ export type Correction={
 export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;
   can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean};
 export type References={accounts:(Option&{city?:string|null})[];sites:Site[];contacts:Option[];leads:Option[];
-  products:Option[];commercial:(Option&{kind:string})[];related:(Option&{kind:string})[]};
-export const emptyReferences:References={accounts:[],sites:[],contacts:[],leads:[],products:[],commercial:[],related:[]};
+  products:Option[];related:(Option&{kind:string})[]};
+export const emptyReferences:References={accounts:[],sites:[],contacts:[],leads:[],products:[],related:[]};
 
 export const attendanceStatuses=['Present','Absent','Leave','Holiday','Half Day','Work From Home','On Tour'];
 export const workModes=['Field Work','Work From Home','On Tour','Office'];

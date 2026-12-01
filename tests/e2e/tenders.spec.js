@@ -5,25 +5,32 @@ import {read,utils} from 'xlsx';
 
 test('registers a tender with catalogue lines, compliance, pricing and task reminders',async({page})=>{
   test.setTimeout(90_000);
+  const suffix=Date.now();
+  const productName='Synthetic IW5000 '+suffix;
+  const bidReference='GEM-SYNTH-'+suffix;
   const account=execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable','--pilot-admin'],{
     encoding:'utf8',stdio:['ignore','pipe','pipe'],
   });
-  await page.goto('/product');
+  await page.goto('/products');
   await page.getByLabel('Email',{exact:true}).fill(/^Email: (.+)$/m.exec(account)[1]);
   await page.getByLabel('Password',{exact:true}).fill(/^Password: (.+)$/m.exec(account)[1]);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.getByLabel('Model or product name').fill('Synthetic IW5000');
-  await page.getByLabel('Product code').fill('SYN-TENDER-1');
-  await page.getByLabel('Category',{exact:true}).fill('Neonatal Warmers');
-  await page.getByRole('button',{name:'Save',exact:true}).click();
-  await expect(page.getByText('Synthetic IW5000',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Add Product',exact:true}).click();
+  const productEditor=page.getByRole('dialog',{name:'Add product'});
+  await productEditor.getByLabel('Product name').fill(productName);
+  await productEditor.getByLabel('Product code').fill('SYN-TENDER-'+suffix);
+  await productEditor.getByLabel('Model number').fill('SYN-IW5000');
+  await productEditor.getByRole('combobox',{name:'Category',exact:true}).fill('Neonatal Warmers');
+  await productEditor.getByLabel('Technical summary').fill('Synthetic manufacturer specification');
+  await productEditor.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.getByRole('heading',{name:productName,exact:true})).toBeVisible();
 
   await page.goto('/tenders');
   await expect(page.getByRole('heading',{name:'Government & Institutional Tenders'})).toBeVisible();
   await page.getByRole('button',{name:'Add New Tender',exact:true}).click();
   const editor=page.getByRole('dialog',{name:'Add New Tender'});
   await editor.getByLabel('Procuring authority').fill('Synthetic Medical Procurement Board');
-  await editor.getByLabel('Bid reference').fill('GEM-SYNTH-101');
+  await editor.getByLabel('Bid reference').fill(bidReference);
   await editor.getByLabel('Tender title').fill('Synthetic Neonatal Equipment Tender');
   await editor.getByLabel('State',{exact:true}).fill('Maharashtra');
   await editor.getByLabel('Priority').selectOption('High');
@@ -38,7 +45,7 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
   await expect(page.getByRole('navigation',{name:'Tender details'}).getByRole('button')).toHaveCount(14);
   await page.getByRole('button',{name:'Product Requirements',exact:true}).click();
   await page.getByRole('button',{name:'Add Product Line',exact:true}).click();
-  await page.getByLabel('AVI catalogue model').selectOption({label:'Synthetic IW5000'});
+  await page.getByLabel('AVI catalogue model').selectOption({label:productName});
   await page.getByLabel('Required quantity').fill('4');
   await page.getByLabel('Unit estimated price (₹)').fill('50000');
   await page.getByRole('button',{name:'Add Product Line',exact:true}).last().click();
@@ -46,8 +53,11 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
 
   await page.getByRole('button',{name:'Technical Compliance',exact:true}).click();
   await page.getByText('Add or update compliance rows',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Product line',exact:true}).selectOption({label:productName+' × 4'});
+  await page.getByRole('button',{name:'Fill offered specification from catalogue'}).click();
+  await expect(page.getByLabel('Offered specification')).toHaveValue('Synthetic manufacturer specification');
   await page.getByRole('button',{name:'Paste CSV',exact:true}).click();
-  await page.getByRole('combobox',{name:'Product line',exact:true}).selectOption({label:'Synthetic IW5000 × 4'});
+  await page.getByRole('combobox',{name:'Product line',exact:true}).selectOption({label:productName+' × 4'});
   await page.getByLabel('CSV rows').fill('01,Temperature monitoring,Continuous,Continuous,Complied,,Synthetic only');
   await page.getByRole('button',{name:'Save compliance'}).click();
   await expect(page.getByRole('row',{name:/Temperature monitoring/})).toContainText('Complied');
@@ -68,9 +78,9 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
   await expect(page.getByText('Manufacturing Licence (CDSCO MD-5/MD-9)',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Back to tender register'}).click();
   await page.getByLabel('Search tenders').fill('IW5000');
-  await expect(page.getByRole('row',{name:/GEM-SYNTH-101/})).toContainText('High');
+  await expect(page.getByRole('row',{name:new RegExp(bidReference)})).toContainText('High');
   await page.getByRole('combobox',{name:'State',exact:true}).selectOption('Maharashtra');
-  await expect(page.getByRole('row',{name:/GEM-SYNTH-101/})).toBeVisible();
+  await expect(page.getByRole('row',{name:new RegExp(bidReference)})).toBeVisible();
   const overflow=await page.evaluate(()=>{
     if(document.documentElement.scrollWidth<=window.innerWidth)return [];
     return [...document.querySelectorAll('body *')].filter(element=>!element.closest('.table-scroll')&&
@@ -81,6 +91,6 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
 
   await page.goto('/tasks');
   await page.getByRole('button',{name:'Upcoming Tasks'}).click();
-  await expect(page.getByText('Bid submission · GEM-SYNTH-101',{exact:true})).toHaveCount(2);
-  await expect(page.getByText('Pre-bid meeting · GEM-SYNTH-101',{exact:true})).toHaveCount(2);
+  await expect(page.getByText('Bid submission · '+bidReference,{exact:true})).toHaveCount(2);
+  await expect(page.getByText('Pre-bid meeting · '+bidReference,{exact:true})).toHaveCount(2);
 });

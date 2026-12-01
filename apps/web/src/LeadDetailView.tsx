@@ -9,11 +9,11 @@ import { cardExtras } from './visitingCardModel';
 import { LeadDialog } from './LeadEditor';
 import { activityTypes, commandError, dateTime, inputTime, label, money, options, readFields, readTime, type LeadDetail, type LeadEvent, type Product, type Workspace } from './leadModel';
 
-const tabs = ['Overview','Products and Requirements','Contacts','Activity Timeline','Related','Follow-ups','Field Visits','Quotations','Demonstrations','Orders','Documents','Status History'];
-const relatedTypes: Record<string,string> = {'Follow-ups':'task','Field Visits':'visit','Quotations':'quotation','Demonstrations':'demo','Orders':'financial_reference'};
-const recordLabels: Record<string,string> = { task:'Follow-up',visit:'Visit',quotation:'Quotation',demo:'Demonstration',financial_reference:'Order' };
-const relatedEvents: Record<string,string[]> = {'Follow-ups':['Follow-up','Follow-up scheduled'],'Field Visits':['Visit'],'Quotations':['Quotation'],
-  'Demonstrations':['Demonstration','Demo scheduled','Demo evaluation'],'Orders':['Order']};
+const tabs = ['Overview','Products and Requirements','Contacts','Activity Timeline','Related','Follow-ups','Field Visits','Demonstrations','Documents','Status History'];
+const relatedTypes: Record<string,string> = {'Follow-ups':'task','Field Visits':'visit','Demonstrations':'demo'};
+const recordLabels: Record<string,string> = { task:'Follow-up',visit:'Visit',demo:'Demonstration' };
+const relatedEvents: Record<string,string[]> = {'Follow-ups':['Follow-up','Follow-up scheduled'],'Field Visits':['Visit'],
+  'Demonstrations':['Demonstration','Demo scheduled','Demo evaluation']};
 
 function Facts({ rows }: { rows: [string,string | number | null | undefined][] }) {
   return <dl className="lead-facts">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;

@@ -48,7 +48,8 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       join pg_namespace n on n.oid=p.pronamespace
       where n.nspname in ('public','private') and p.prosecdef and
         (n.nspname <> 'private' or not coalesce(p.proconfig @> array['search_path=pg_catalog'],false)
-         or has_function_privilege('anon',p.oid,'EXECUTE'))`);
+         or (has_function_privilege('anon',p.oid,'EXECUTE')
+             and p.oid<>to_regprocedure('private.redeem_product_literature(text)')))`);
     assert.deepEqual(unsafeFunctions.rows, [], 'privileged functions must be private, fix search_path and deny anonymous execution');
     await db.exec(`insert into auth.users values ('${u1}'), ('${u2}'), ('${u3}');
       insert into public.organizations(id,name,timezone,base_currency,financial_year_start_month) values ('${o1}','Synthetic 1','Asia/Kolkata','INR',4),('${o2}','Synthetic 2','Asia/Kolkata','INR',4);
@@ -212,17 +213,17 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const fieldWrite = (kind, action, key, data) => db.query(
       'select public.run_sales_field($1,$2,$3,$4,$5) as record', [o1,kind,action,key,data],
     ).then(result => result.rows[0].record);
-    const product = { title: 'Synthetic model', details: { code: 'SYN-1', category: 'Testing' } };
+    const product = { product_code:'SYN-1', product_name:'Synthetic model', product_category:'Testing', model_number:'Fixture' };
+    const saveProduct = (key,data) => db.query('select public.product_command($1,$2,$3,$4) as result',[o1,'save_product',key,data])
+      .then(result=>result.rows[0].result);
     const productKey = '94000000-0000-0000-0000-000000000001';
-    const savedProduct = await fieldWrite('product','create',productKey,product);
-    assert.deepEqual(await fieldWrite('product','create',productKey,product), savedProduct);
-    await assert.rejects(fieldWrite('product','create',productKey,{...product,title:'Different'}), {code:'22023'});
-    await assert.rejects(fieldWrite('product','create','94000000-0000-0000-0000-000000000002',product), {code:'23505'});
-    const updatedProduct = await fieldWrite('product','edit','94000000-0000-0000-0000-000000000003',
-      { ...product, title: 'Updated synthetic model', ...savedProduct });
-    assert.equal(updatedProduct.version,2);
-    await assert.rejects(fieldWrite('product','edit','94000000-0000-0000-0000-000000000004',
-      {...product,...savedProduct}), {code:'40001'});
+    await assert.rejects(fieldWrite('product','create',productKey,product),{code:'42501'});
+    const savedProduct = await saveProduct(productKey,product);
+    assert.deepEqual(await saveProduct(productKey,product),savedProduct);
+    await assert.rejects(saveProduct(productKey,{...product,product_name:'Different'}),{code:'PT409'});
+    await assert.rejects(saveProduct('94000000-0000-0000-0000-000000000002',product),{code:'PT409'});
+    await saveProduct('94000000-0000-0000-0000-000000000003',{...product,...savedProduct,version:1,product_name:'Updated synthetic model'});
+    await assert.rejects(saveProduct('94000000-0000-0000-0000-000000000004',{...product,...savedProduct,version:1}),{code:'PT409'});
     const fetched = await db.query("select public.read_sales_field($1,'product') as data",[o1]);
     assert.equal(fetched.rows[0].data.rows[0].title,'Updated synthetic model');
     await assert.rejects(db.query("select public.read_sales_field($1,'product')",[o2]), {code:'42501'});
@@ -478,13 +479,17 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await db.exec('reset role');
     await db.query('update public.resources set owner_membership_id=$1 where (organization_id,id)=($2,$3)',[masterOwner,o1,opportunity]);
     await db.exec('set role authenticated');
-    const payment=await fieldWrite('financial_reference','create',crypto.randomUUID(),{
-      title:'Synthetic payment milestone',parent_id:opportunity,
-      details:{type:'Invoice',number:'FIELD-PAYMENT-1',source:'Synthetic reference',document_on:day,due_on:dueDay,amount:'250.00'},
-    });
+    await assert.rejects(fieldWrite('financial_reference','create',crypto.randomUUID(),{
+      title:'Retired invoice workspace',parent_id:opportunity,
+    }),{code:'42501'});
+    await db.exec('reset role');
+    await db.query(`select private.field_insert($1,$2,'financial_reference',$2,$3,null,null,
+      'Synthetic payment milestone','Recorded',null,null,$4)`,[o1,masterOwner,opportunity,
+        {type:'Invoice',number:'FIELD-PAYMENT-1',source:'Synthetic reference',document_on:day,due_on:dueDay,amount:'250.00'}]);
+    await db.exec('set role authenticated');
     const automated=(await fieldRead('task')).rows;
     assert.equal(automated.filter(item=>item.parent_id===demo.id&&item.details.task_type==='Product Demonstration').length,1);
-    assert.equal(automated.filter(item=>item.parent_id===payment.id&&item.details.task_type==='Payment Follow-up').length,1);
+    assert.equal(automated.filter(item=>item.parent_id===null&&item.details.task_type==='Payment Follow-up').length,1);
     const updatedPolicy=await fieldRead('settings');
     await fieldAction('settings','save',{...updatedPolicy,automation:{...updatedPolicy.automation,demo:false}});
     const quiet=await fieldWrite('demo','create',crypto.randomUUID(),{...demoInput,title:'Synthetic disabled reminder'});

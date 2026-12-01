@@ -59,3 +59,7 @@ The original increments above must be expanded, not substituted for the later re
 - Include sales targets, all requested management dashboards, reports, exports and global search, with real authorized data and defined metrics.
 - Complete Netlify configuration, PWA, requested documentation, accessibility, browser testing, staging, UAT and recovery verification. No deployment or hosted database changes without authorization.
 - Track the full request by section and acceptance scenario in [scope reconciliation](scope-reconciliation.md); detailed requirement-level mapping remains to be completed before declaring any milestone verified.
+
+### Product Catalogue scope revision
+
+Product Catalogue supersedes the lightweight product register. The four retired commercial workspaces are removed from the application. Existing product links and historical records are preserved. Tender execution owns its awarded PO/NOA, fulfillment and payment records.

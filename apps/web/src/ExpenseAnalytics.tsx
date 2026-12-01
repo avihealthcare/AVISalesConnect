@@ -173,7 +173,7 @@ export function ExpenseAnalytics({ db,organization,today,categories,money }: { d
         </section>
       </div>
       <section className="expense-chart">
-        <h3>Approved expenses vs. recorded sales orders</h3>
+        <h3>Approved expenses vs. historical order value</h3>
         {report.pipeline!=null&&<p>Current open pipeline {money(report.pipeline)} · approved expenses are {percent(totals.approved,report.pipeline)} of open pipeline.</p>}
         <p>{money(totals.approved)} approved · {money(relation.orders)} in recorded orders · {percent(totals.approved,relation.orders)} expense-to-order ratio</p>
         <div className="table-scroll"><table className="lead-table"><thead><tr><th>Month</th><th>Approved expenses</th><th>Recorded orders</th><th>Expense-to-order ratio</th></tr></thead>

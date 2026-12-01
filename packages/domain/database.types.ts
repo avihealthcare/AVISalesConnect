@@ -674,6 +674,11 @@ export type Database = {
         Args: { p_input: Json; p_key: string; p_kind: string; p_org: string }
         Returns: string
       }
+      product_catalogue: { Args: { p_org: string; p_query?: Json; p_id?: string }; Returns: Json }
+      product_command: { Args: { p_org: string; p_action: string; p_key: string; p_input: Json }; Returns: Json }
+      product_share_contacts: { Args: { p_org: string; p_search?: string }; Returns: Json }
+      product_spec_sheet: { Args: { p_org: string; p_product: string }; Returns: Json }
+      redeem_product_literature: { Args: { p_token: string }; Returns: Json }
       demo_workspace: { Args: { p_org: string; p_demo?: string; p_customer?: string; p_lead?: string }; Returns: Json }
       demo_availability: { Args: { p_org: string; p_product: string; p_from: string; p_through: string; p_demo?: string }; Returns: Json }
       demo_command: { Args: { p_org: string; p_action: string; p_key: string; p_input: Json }; Returns: Json }

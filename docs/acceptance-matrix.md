@@ -102,3 +102,9 @@ Local checks cover customer IDs, normalized groups and locations, duplicate and 
 2026-12-01 — Demonstration local and hosted API acceptance passed for unique fleet serials, buffered availability, simultaneous approval with exactly one successful booking, authorized conflict details, engineer assignment and custody, extension approval and collision denial, manager and administrator escalations, rescheduled rep and engineer tasks, lead order projection, private file permissions and condition-based base-store return. The hosted Cron job is active and ran successfully. See the progress log for browser results.
 
 2026-12-01 — Live pilot rollout. A signed-in Safari session loaded the new Demonstrations workspace on Netlify and read the 3-day and 1-day reminder settings. A synthetic database lifecycle test ran through return inspection and rolled back all fixtures. It verified overlap denial, alternatives, two overdue escalations, four rescheduled reminders, linked task visibility, lead updates and private attachment reservation. The live scheduler completed at 11:00 a.m. IST. The fleet and product catalogue are empty on the live pilot.
+
+### Product Catalogue and module retirement
+
+Verify that retired routes, module permissions and write endpoints are inaccessible and that backfilled products retain their IDs. Verify direct tender PO/NOA fulfillment and payment, catalog import and grid/table filters, approved-only sharing, link revocation, and server-side omission of restricted pricing. Hosted acceptance remains pending for this release.
+
+Local evidence on 1 Dec 2026 includes 23 passing tests and a successful production build, three catalogue browser viewport checks, the desktop tender browser workflow and a clean local security advisor result. See the progress log for scope.

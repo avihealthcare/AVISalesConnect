@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 
-export type SalesFieldKind = 'site' | 'contact' | 'product' | 'task' | 'visit_plan' | 'attendance_session' | 'visit' | 'equipment' | 'quotation' | 'financial_reference' | 'demo' | 'target';
+export type SalesFieldKind = 'site' | 'contact' | 'product' | 'task' | 'visit_plan' | 'attendance_session' | 'visit' | 'demo';
 type Input = { name: string; label: string; type?: string; required?: boolean; choices?: string[] };
 type FieldConfig = { title: string; action: string; titleLabel: string; parent?: string; inputs: Input[] };
 const settings: Record<SalesFieldKind, FieldConfig> = {
@@ -25,32 +25,10 @@ const settings: Record<SalesFieldKind, FieldConfig> = {
     { name: 'code', label: 'Product code', required: true }, { name: 'category', label: 'Category', required: true },
     { name: 'manufacturer', label: 'Manufacturer' }, { name: 'specifications', label: 'Specifications' },
   ] },
-  equipment: { title: 'Installed Equipment', action: 'Record installed equipment', titleLabel: 'Equipment model', parent: 'Customer site', inputs: [
-    { name: 'manufacturer', label: 'Manufacturer', required: true }, { name: 'category', label: 'Category' },
-    { name: 'quantity', label: 'Quantity', type: 'number', required: true }, { name: 'installed_on', label: 'Estimated installation date', type: 'date' },
-    { name: 'warranty_until', label: 'Warranty expiry', type: 'date' }, { name: 'source', label: 'Information source' },
-    { name: 'verified_on', label: 'Verified on', type: 'date' },
-  ] },
-  quotation: { title: 'Quotations', action: 'Record an external quotation revision', titleLabel: 'Quotation title', parent: 'Opportunity', inputs: [
-    { name: 'number', label: 'Quotation number', required: true }, { name: 'revision', label: 'Revision', type: 'number', required: true },
-    { name: 'source', label: 'Issuing system', required: true }, { name: 'external_id', label: 'External ID' },
-    { name: 'issued_on', label: 'Issued on', type: 'date', required: true }, { name: 'valid_until', label: 'Valid until', type: 'date', required: true },
-    { name: 'amount', label: 'Amount (INR)', type: 'number', required: true }, { name: 'terms', label: 'Terms and item summary' },
-  ] },
-  financial_reference: { title: 'Sales Orders and Invoice References', action: 'Add an external reference', titleLabel: 'Reference title', parent: 'Opportunity', inputs: [
-    { name: 'type', label: 'Reference type', choices: ['Order', 'Invoice', 'Receipt'], required: true },
-    { name: 'number', label: 'External document number', required: true }, { name: 'source', label: 'Issuing system', required: true },
-    { name: 'external_id', label: 'External ID' }, { name: 'document_on', label: 'Document date', type: 'date', required: true },
-    { name: 'due_on', label: 'Due date', type: 'date' }, { name: 'amount', label: 'Amount (INR)', type: 'number', required: true },
-  ] },
   demo: { title: 'Demonstrations', action: 'Log a demonstration', titleLabel: 'Demonstration subject', parent: 'Customer or opportunity', inputs: [
     { name: 'occurred_on', label: 'Demonstration date', type: 'date', required: true }, { name: 'product_summary', label: 'Products demonstrated' },
     { name: 'outcome', label: 'Outcome', required: true }, { name: 'next_action', label: 'Next action' },
     { name: 'return_on', label: 'Equipment return date', type: 'date' },
-  ] },
-  target: { title: 'Sales Targets', action: 'Set a personal sales target', titleLabel: 'Target period or label', inputs: [
-    { name: 'from_date', label: 'Period start', type: 'date', required: true }, { name: 'through_date', label: 'Period end', type: 'date', required: true },
-    { name: 'amount', label: 'Booked value target (INR)', type: 'number', required: true },
   ] },
   task: { title: 'Follow-ups and Tasks', action: 'Create a task', titleLabel: 'Subject', parent: 'Related customer, lead or opportunity', inputs: [
     { name: 'type', label: 'Action type', required: true }, { name: 'notes', label: 'Notes' },

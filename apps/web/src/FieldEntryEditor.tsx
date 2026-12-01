@@ -119,7 +119,7 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
       related:values.related||null,owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
       starts_at:localInstant(values.starts_at),ends_at:localInstant(values.ends_at),follow_up:localInstant(values.follow_up),
       ...(punch?{gps:point.gps??null,permission:point.permission}:{}),
-      contacts:list('contacts'),products:list('products'),leads:list('leads'),commercial:list('commercial'),new_lead:values.new_lead==='on',
+      contacts:list('contacts'),products:list('products'),leads:list('leads'),new_lead:values.new_lead==='on',
     };
     const serialized=JSON.stringify(input);
     if(command.current?.body!==serialized)command.current={key:crypto.randomUUID(),body:serialized};
@@ -214,8 +214,6 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
           <div className="field-report-picks"><Choices label="Contacts met" name="contacts" choices={refs.contacts}/>
             <Choices label="Products discussed" name="products" choices={refs.products}/>
             <Choices label="Link existing leads" name="leads" choices={refs.leads}/>
-            <Choices label="Quotations discussed and orders confirmed" name="commercial"
-              choices={refs.commercial.map(item=>({...item,name:(item.kind==='quotation'?'Quotation · ':'Order · ')+item.name}))}/>
           </div>
           {quickAdd&&<button type="button" className="secondary" onClick={()=>setQuickContact(true)}>+ Quick Add Contact</button>}
           {workspace.can_lead&&<label className="lead-check"><input name="new_lead" type="checkbox"/>Create New Lead from Visit</label>}

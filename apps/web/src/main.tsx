@@ -6,6 +6,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import {userManagementEnabled} from './workspaceFeatures';
 const IntakeWorkspace = lazy(async () => ({ default: (await import('./IntakeWorkspace')).IntakeWorkspace }));
+const ProductLiterature = lazy(async () => ({ default: (await import('./ProductLiterature')).ProductLiterature }));
 
 type Membership = { id: string; organization_id: string; organizations: { name: string } | null };
 type Page = 'loading' | 'login' | 'no-access' | 'home' | 'error' | 'recover' | 'recovery-sent' | 'new-password';
@@ -164,4 +165,7 @@ function App() {
   </section></main>;
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+const literatureToken = window.location.pathname.match(/^\/literature\/([0-9a-f]{64})\/?$/)?.[1];
+createRoot(document.getElementById('root')!).render(<React.StrictMode>{literatureToken && client
+  ? <Suspense fallback={<p role="status">Loading approved literature…</p>}><ProductLiterature db={client} token={literatureToken} /></Suspense>
+  : <App />}</React.StrictMode>);

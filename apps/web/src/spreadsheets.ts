@@ -17,9 +17,9 @@ export async function downloadWorkbook(rows: (string|null)[][], sheetName: strin
   downloadFile(write(workbook,{bookType:'xlsx',type:'array',compression:true}) as ArrayBuffer,excelMime,filename);
 }
 
-export async function readLeadWorkbook(bytes: ArrayBuffer) {
+export async function readLeadWorkbook(bytes: ArrayBuffer, rawText = false) {
   const {read,utils,SSF} = await import('xlsx');
-  const workbook = read(bytes,{type:'array',sheets:0,sheetRows:252,cellNF:true});
+  const workbook = read(bytes,{type:'array',sheets:0,sheetRows:252,cellNF:true,raw:rawText});
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet?.['!ref']) throw new Error('The first worksheet is empty.');
   const range = utils.decode_range(sheet['!fullref']??sheet['!ref']);
