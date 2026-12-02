@@ -56,11 +56,12 @@ Deno.serve(async request=>{
     const designation=String(body.designation??'').trim();
     const region=String(body.region??'').trim();
     const admin=body.admin===true;
+    const role=body.role==='manager'&&!admin?'manager':admin?'admin':'user';
     if((isCreate||action==='update')&&(!name||name.length>200||designation.length>120||region.length>120||
       !Array.isArray(body.modules)||body.modules.length>modules.size||body.modules.some((module:unknown)=>typeof module!=='string'||!modules.has(module)))){
       return reply(400,{error:'Review the user and module details.'});
     }
-    const profile={name,designation,region,admin,modules:body.modules};
+    const profile={name,designation,region,admin,role,modules:body.modules};
     let result;
     if(isCreate) {
       if(email.length>254||!emailPattern.test(email))return reply(400,{error:'Enter a valid email address.'});

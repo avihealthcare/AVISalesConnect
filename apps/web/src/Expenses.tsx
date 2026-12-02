@@ -11,7 +11,7 @@ import type { Database, Json } from '../../../packages/domain/database.types';
 type ExpenseClient = SupabaseClient<Database> & {
   rpc(name: 'read_expense_workspace', args: { p_org: string }): PromiseLike<{ data: Workspace | null; error: { message: string } | null }>;
   rpc(name: 'run_expense_command', args: { p_org: string; p_action: string; p_key: string; p_payload: Json }):
-    PromiseLike<{ data: { id?: string; status?: string; rows?: ExportLine[] } | null; error: { message: string; code: string } | null }>;
+    PromiseLike<{ data: { id?: string; status?: string; revision?: number; rows?: ExportLine[] } | null; error: { message: string; code: string } | null }>;
 };
 type ExportLine = { claim: string; version: number; line_id: string; service_on: string; category: string; cost_center: string | null;
   line_reference: string | null; currency: string; claimed: number; allowed: number; status: string;
@@ -57,11 +57,27 @@ const visitShortcut = () => {
   const id = new URLSearchParams(window.location.search).get('visit');
   return id && /^[a-f0-9-]{36}$/i.test(id) ? id : '';
 };
-type Command = (action: string, payload: Json) => Promise<boolean>;
+type ReceiptFiles = Record<number,File>;
+type Command = (action: string, payload: Json, receipts?:ReceiptFiles) => Promise<boolean>;
+const receiptAccept='application/pdf,image/*,.pdf';
+
+async function expenseFileRequest(db:SupabaseClient<Database>,stage:string,method:'GET'|'POST',file?:File) {
+  const {data}=await db.auth.getSession();
+  if(!data.session)throw new Error('Sign in again before accessing attachments.');
+  const endpoint=new URL('/functions/v1/private-files',import.meta.env.VITE_SUPABASE_URL);
+  endpoint.searchParams.set('stage',stage);
+  const response=await fetch(endpoint,{method,credentials:'omit',headers:{
+    authorization:'Bearer '+data.session.access_token,apikey:import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    ...(file?{'content-type':attachmentMime(file.name)!}:{}),
+  },body:file});
+  if(!response.ok)throw new Error(response.status===409?'Select the original file for this attachment.':
+    'The file service is unavailable or this attachment is outside your access.');
+  return response;
+}
 
 const newDraft: Draft = { title: '', starts: '', ends: '', estimated: '', requested_advance: '', geography: '', travel_type: '', purpose: '',
   retrospective_reason: '', travel_id: '', lines: [] };
-const blankLine: Line = { category: '', service_on: '', vendor: '', amount: '', mileage: '', days: '', geography: '', travel_type: '',
+const blankLine: Line = { category: '', service_on: '', vendor: '', amount: '', mileage: '', days: '', geography: 'INDIA', travel_type: 'LOCAL',
   receipt_id: '', exception_reason: '' };
 const finishStates = ['Approved for Payment', 'Partly Reimbursed', 'Reimbursed'];
 const editableStates = ['Draft', 'Returned'];
@@ -103,7 +119,7 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
     return () => { current = false; };
   }, [organization, rpc, reload]);
 
-  async function command(action: string, data: Json) {
+  async function command(action: string, data: Json, receipts:ReceiptFiles={}) {
     if (pending.current) return false;
     pending.current = true;
     setBusy(true);
@@ -122,6 +138,31 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
       }
       request.current = null;
       if (result.data?.id) setActive(result.data.id);
+      if(result.data?.id&&result.data.revision!=null&&Object.keys(receipts).length){
+        const draft=data as unknown as Draft;
+        const lines=[...draft.lines];
+        let linked=0;
+        for(const [index,file] of Object.entries(receipts)){
+          const line=lines[Number(index)];
+          const mime=attachmentMime(file.name);
+          if(!line||!mime||mime!=='application/pdf'&&!mime.startsWith('image/')||!file.size||file.size>10*1024*1024)continue;
+          try{
+            const stage=await db.rpc('reserve_file_stage',{p_org:organization,p_parent:result.data.id,p_key:crypto.randomUUID(),
+              p_name:file.name,p_purpose:'receipt',p_mime:mime,p_size:file.size});
+            if(stage.error||!stage.data)continue;
+            const upload=await expenseFileRequest(db,stage.data,'POST',file);
+            if((await upload.json()).status!=='available')continue;
+            lines[Number(index)]={...line,receipt_id:stage.data};
+            linked++;
+          }catch{/* The saved draft and any reserved files remain available for retry. */}
+        }
+        if(linked){
+          const edited=await rpc.rpc('run_expense_command',{p_org:organization,p_action:'edit',p_key:crypto.randomUUID(),
+            p_payload:{...draft,record:result.data.id,revision:result.data.revision,lines}});
+          if(edited.error)setFailure('Draft saved. Link the uploaded receipts in Edit draft.');
+        }
+        if(linked<Object.keys(receipts).length)setFailure('Draft saved. Some receipts need to be uploaded again under Private attachments.');
+      }
       if (action==='group_claim') { setGrouping(false); setTab('claim'); }
       setCreating(false);
       setMessage(result.data?.status ? `Saved · ${result.data.status}` : 'Saved');
@@ -262,6 +303,7 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
       </table></div>}
       {workspace && tab==='reports' && <ExpenseAnalytics db={db} organization={organization} today={workspace.today} categories={workspace.categories} money={money}/>}
       {workspace && tab==='settings' && workspace.can_finance && <div className="expense-content">
+        <h2>Expense Rules &amp; KM Rates</h2>
         <ExpenseGradeEditor staff={workspace.grade_directory??[]} busy={busy} save={command}/>
         <PolicyEditor key={workspace.policy?.id??'expense-policy'} section="expense" latest={workspace.policy} today={workspace.today} currency={workspace.currency}
           categories={workspace.categories} staff={(workspace.grade_directory??[]).map(member=>({membership_id:member.id,display_name:member.name,status:'Active'}))}
@@ -273,8 +315,8 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
         <h2>{tab==='travel'?'New travel request':tab==='entry'?'Log expense':'New claim'}</h2>
         <DraftForm key={tab} kind={tab==='travel'?'travel':'claim'} single={tab==='entry'} today={workspace.today}
           categories={workspace.categories} context={editorContext} employees={workspace.admin?workspace.grade_directory??[]:[]} membership={membership}
-          initial={tab==='entry'?{lines:[{...blankLine,service_on:workspace.today,related:visit?[visit]:[]}]}:undefined}
-          trips={trips} files={[]} busy={busy} save={data=>command(tab==='travel'?'create_travel':tab==='entry'?'log_expense':'create_claim',data)}/>
+          initial={tab!=='travel'?{lines:[{...blankLine,service_on:workspace.today,related:tab==='entry'&&visit?[visit]:[]}]}:undefined}
+          trips={trips} files={[]} busy={busy} save={(data,receipts)=>command(tab==='travel'?'create_travel':tab==='entry'?'log_expense':'create_claim',data,receipts)}/>
       </div>}
       {selection && workspace && <ExpenseDetails key={`${selection.id}:${selection.revision}`} record={selection} member={membership}
         categories={workspace.categories} context={editorContext} trips={trips} today={workspace.today} busy={busy}
@@ -346,11 +388,18 @@ function ExpenseGradeEditor({ staff, busy, save }: { staff: Grade[]; busy: boole
 function DraftForm({ kind, initial, trips, files, busy, save, amendment = false, single = false, today,
   categories, context, employees = [], membership }: {
   kind: ExpenseRecord['kind']; initial?: Partial<Draft>; trips: ExpenseRecord[]; files: ExpenseFile[];
-  busy: boolean; save: (data: Draft & { reason?: string }) => Promise<boolean>; amendment?: boolean;
+  busy: boolean; save: (data: Draft & { reason?: string },receipts?:ReceiptFiles) => Promise<boolean>; amendment?: boolean;
   single?: boolean; today: string; categories: ExpenseCategory[]; context: ExpenseFormContext; employees?: Grade[]; membership: string;
 }) {
   const [draft, setDraft] = useState<Draft>({ ...newDraft, ...initial });
   const [reason, setReason] = useState('');
+  const [receipts,setReceipts]=useState<ReceiptFiles>({});
+  const chooseReceipt=(index:number,file?:File)=>{if(file)setReceipts(old=>({...old,[index]:file}));};
+  function removeLine(index:number) {
+    setDraft(old=>({...old,lines:old.lines.filter((_,i)=>i!==index)}));
+    setReceipts(old=>Object.fromEntries(Object.entries(old).filter(([key])=>Number(key)!==index)
+      .map(([key,file])=>[Number(key)>index?Number(key)-1:Number(key),file])));
+  }
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
   }
@@ -362,7 +411,7 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
   return <form className="policy-form" onSubmit={(event) => {
     event.preventDefault();
     const payload = kind==='travel' ? {...draft,budget,estimated:estimate} : draft;
-    void save(amendment ? { ...payload, reason } : payload);
+    void save(amendment ? { ...payload, reason } : payload,receipts);
   }}>
     {amendment && <label>Reason for changing approved travel<textarea value={reason} required maxLength={500}
       onChange={event => setReason(event.target.value)} /></label>}
@@ -391,7 +440,12 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
       <label>Business purpose<textarea value={draft.purpose} onChange={event => set('purpose', event.target.value)} required maxLength={500} /></label>
       <label>Emergency reason for retrospective travel<textarea value={draft.retrospective_reason ?? ''} onChange={event => set('retrospective_reason', event.target.value)} maxLength={500} /></label>
     </> : <>
-      <label>Related trip<select value={draft.travel_id ?? ''} onChange={event => set('travel_id', event.target.value)}>
+      <label>Related trip<select value={draft.travel_id ?? ''} onChange={event=>{
+        const id=event.target.value;
+        const trip=trips.find(item=>item.id===id);
+        setDraft(old=>({...old,travel_id:id,lines:trip?old.lines.map(line=>({...line,
+          geography:trip.draft.geography??line.geography,travel_type:trip.draft.travel_type??line.travel_type})):old.lines}));
+      }}>
         <option value="">No linked travel</option>
         {trips.map(trip => <option value={trip.id} key={trip.id}>{trip.draft.title}</option>)}
       </select></label>
@@ -399,7 +453,7 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
         {draft.lines.map((line, index) => {
           const category=categories.find(item=>item.code===line.category);
           const calculation=category?.calculation??'actual';
-          return <fieldset key={line.id??index}>
+          return <fieldset className="expense-step panel" key={line.id??index}>
           <legend>Expense line {index + 1}</legend>
           <div className="policy-fields">
           <label>Expense category<select value={line.category??''} onChange={event=>changeLine(index,'category',event.target.value)} required>
@@ -441,19 +495,24 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
             <option value="">Select after uploading</option>
             {files.filter(file => file.purpose === 'receipt' && file.status === 'Available').map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
           </select></label>
+          <label>Upload Receipt<input type="file" accept={receiptAccept} disabled={busy}
+            onChange={event=>chooseReceipt(index,event.target.files?.[0])}/></label>
+          <label>Camera Photo<input type="file" accept="image/*" capture="environment" disabled={busy}
+            onChange={event=>chooseReceipt(index,event.target.files?.[0])}/></label>
+          {receipts[index]&&<p role="status">{receipts[index].name} will upload when you save the draft.</p>}
           <label>Receipt exception reason<textarea value={line.exception_reason ?? ''} onChange={event => changeLine(index, 'exception_reason', event.target.value)} maxLength={500} /></label>
           </div>
           {calculation==='mileage'&&<MileagePreview context={context} category={line.category} date={line.service_on}
             geography={line.geography} vehicle={line.vehicle??''} distance={line.mileage} employee={draft.employee}/>}
           <ExpenseContext context={context} allowVisits selected={line.related??[]} update={ids=>changeLine(index,'related',ids)}/>
-          {!single&&!draft.source_line_ids?.includes(line.id??'')&&<button type="button" className="secondary" disabled={busy} onClick={() => setDraft(previous => ({ ...previous,
-            lines: previous.lines.filter((_, i) => i !== index) }))}>Remove line {index + 1}</button>}
+          {!single&&!draft.source_line_ids?.includes(line.id??'')&&<button type="button" className="secondary" disabled={busy}
+            onClick={() => removeLine(index)}>Remove line {index + 1}</button>}
         </fieldset>;})}
       </div>
       {!single&&<button type="button" className="secondary" disabled={busy || draft.lines.length >= 100} onClick={() => setDraft(previous => ({
         ...previous, lines: [...previous.lines, { ...blankLine, service_on:today,
-          geography: trips.find(trip => trip.id === draft.travel_id)?.draft.geography ?? '',
-          travel_type: trips.find(trip => trip.id === draft.travel_id)?.draft.travel_type ?? '' }] }))}>Add expense line</button>}
+          geography: trips.find(trip => trip.id === draft.travel_id)?.draft.geography ?? blankLine.geography,
+          travel_type: trips.find(trip => trip.id === draft.travel_id)?.draft.travel_type ?? blankLine.travel_type }] }))}>Add expense line</button>}
     </>}
     <button disabled={busy}>Save draft</button>
   </form>;
@@ -489,8 +548,8 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
     ['Net payable', record.allowed - applied], ['Reimbursed', record.paid - applied],
     ['Outstanding', record.outstanding]] as const;
 
-  function run(action: string, extra: { [key: string]: Json } = {}) {
-    return command(action, { record: record.id, revision: record.revision, ...extra });
+  function run(action: string, extra: { [key: string]: Json } = {}, receipts?:ReceiptFiles) {
+    return command(action, { record: record.id, revision: record.revision, ...extra },receipts);
   }
 
   return <article className="expense-content" aria-label={record.draft.title}>
@@ -551,7 +610,7 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
       </button>
       {editing && <DraftForm initial={record.draft} kind={record.kind} trips={trips} files={record.files} busy={busy}
         today={today} categories={categories} context={context} membership={member} single={record.draft.entry_only}
-        amendment={revisedTravel} save={data => run(revisedTravel ? 'revise_travel' : 'edit', data)} />}
+        amendment={revisedTravel} save={(data,receipts) => run(revisedTravel ? 'revise_travel' : 'edit', data,receipts)} />}
     </>}
     {owner && editableStates.includes(record.status) && !record.draft.entry_only && <button disabled={busy || editing} onClick={() => void run('submit')}>
       {isClaim ? 'Submit claim' : 'Submit travel request'}
@@ -664,17 +723,7 @@ function ExpenseFiles({ db, organization, record, upload, purpose, refresh }: {
   const limit = purpose === 'receipt' ? 10 : 25;
 
   async function requestFile(stage: string, method: 'GET' | 'POST', file?: File) {
-    const { data } = await db.auth.getSession();
-    if (!data.session) throw new Error('Sign in again before accessing attachments.');
-    const endpoint = new URL('/functions/v1/private-files', import.meta.env.VITE_SUPABASE_URL);
-    endpoint.searchParams.set('stage', stage);
-    const response = await fetch(endpoint, { method, credentials: 'omit', headers: {
-      authorization: 'Bearer ' + data.session.access_token, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      ...(file ? { 'content-type': attachmentMime(file.name)! } : {}),
-    }, body: file });
-    if (!response.ok) throw new Error(response.status === 409 ? 'Select the original file for this attachment.' :
-      'The file service is unavailable or this attachment is outside your access.');
-    return response;
+    return expenseFileRequest(db,stage,method,file);
   }
 
   async function add(event: FormEvent<HTMLFormElement>) {

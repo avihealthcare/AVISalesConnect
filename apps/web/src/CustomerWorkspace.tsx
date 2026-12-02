@@ -276,12 +276,23 @@ function CustomerSiteDialog({db,organization,customer,close,saved}:{
 }) {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [account,setAccount]=useState(customer.id);
+  const [accounts,setAccounts]=useState<{id:string;title:string}[]>([{id:customer.id,title:customer.name}]);
+  useEffect(()=>{
+    let current=true;
+    void db.rpc('read_sales_field',{p_org:organization,p_kind:'site',p_offset:0}).then(result=>{
+      if(!current||result.error)return;
+      const visible=(result.data as {parents?:{id:string;title:string}[]}|null)?.parents??[];
+      setAccounts(visible.some(option=>option.id===customer.id)?visible:[{id:customer.id,title:customer.name},...visible]);
+    });
+    return ()=>{current=false;};
+  },[db,organization,customer.id,customer.name]);
   const operation=useRef<{body:string;key:string}|undefined>(undefined);
   return <LeadDialog title={`Add Site · ${customer.name}`} onClose={()=>{if(!busy)close();}}>
     <form className="lead-form" onSubmit={async event=>{
       event.preventDefault();if(busy)return;setBusy(true);setError('');
       const {name,...details}=readFields(event.currentTarget);
-      const data={title:name,parent_id:customer.id,details};
+      const data={title:name,parent_id:account,details};
       const body=JSON.stringify(data);
       if(operation.current?.body!==body)operation.current={body,key:crypto.randomUUID()};
       try {
@@ -291,6 +302,9 @@ function CustomerSiteDialog({db,organization,customer,close,saved}:{
       finally {setBusy(false);}
     }}>
       <div className="lead-form-grid">
+        <label>Customer / Account<select value={account} required onChange={event=>setAccount(event.target.value)}>
+          {accounts.map(option=><option key={option.id} value={option.id}>{option.title}</option>)}
+        </select></label>
         <label>Site name<input name="name" required maxLength={200}/></label>
         <label>Site type<select name="site_type"><option>Hospital Campus</option><option>Clinic Branch</option><option>Registered Office</option><option>Warehouse / Godown</option><option>Service Center</option></select></label>
         <label className="lead-span">Address<input name="address" required maxLength={500}/></label>
@@ -298,7 +312,7 @@ function CustomerSiteDialog({db,organization,customer,close,saved}:{
         <label>PIN code<input name="pin" maxLength={16}/></label>
         <label>Site latitude<input name="latitude" type="number" min={-90} max={90} step="any"/></label>
         <label>Site longitude<input name="longitude" type="number" min={-180} max={180} step="any"/></label>
-        {customerSegment(customer)==='Healthcare Institution'&&<label>Bed capacity<input name="beds" type="number" min="0" max="999999"/></label>}
+        {account===customer.id&&customerSegment(customer)==='Healthcare Institution'&&<label>Bed capacity<input name="beds" type="number" min="0" max="999999"/></label>}
         <label>Primary site<select name="is_primary"><option value="false">No</option><option value="true">Yes</option></select></label>
       </div>
       {error&&<p className="error" role="alert">{error}</p>}

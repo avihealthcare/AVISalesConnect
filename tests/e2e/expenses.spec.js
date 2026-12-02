@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
-test('an employee saves a travel draft and an itemized claim across reload', async ({ page }) => {
-  const account = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable'], {
+test('an employee saves a travel draft and an itemized claim across reload', async ({ page },info) => {
+  const checkFiles=process.env.TEST_LOCAL_FILE_EDGE==='yes'&&info.project.name==='desktop';
+  const account = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable',...(checkFiles?['--file-access']:[])], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
   const email = /^Email: (.+)$/m.exec(account)?.[1];
@@ -36,16 +37,21 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'My claims', exact: true }).click();
   await page.getByRole('button', { name: 'New claim', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic expense claim');
-  await page.getByRole('button', { name: 'Add expense line' }).click();
+  await expect(page.getByLabel('Upload Receipt',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Camera Photo',{exact:true})).toHaveAttribute('capture','environment');
   await page.getByRole('combobox', { name:'Expense category', exact:true }).selectOption('FOOD');
   await page.getByLabel('Expense date', { exact: true }).fill('2026-01-10');
   await page.getByLabel('Business purpose', { exact: true }).fill('Synthetic clinic lunch');
   await page.getByLabel('Geography code', { exact: true }).fill('WEST');
   await page.getByLabel('Travel type code', { exact: true }).fill('FIELD');
   await page.getByLabel('Actual amount', { exact: true }).fill('125.50');
+  if(checkFiles)await page.getByLabel('Upload Receipt',{exact:true}).setInputFiles({
+    name:'synthetic-receipt.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n% synthetic travel receipt\n'),
+  });
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic expense claim' })).toBeVisible();
-  await page.getByText('Private attachments (0)', { exact: true }).click();
+  await page.getByText(checkFiles?'Private attachments (1)':'Private attachments (0)', { exact: true }).click();
+  if(checkFiles)await expect(page.getByText('synthetic-receipt.pdf · Available')).toBeVisible();
   const receiptCamera = page.getByLabel('Take Photo of Receipt');
   await expect(receiptCamera).toHaveAttribute('capture', 'environment');
   await receiptCamera.setInputFiles({ name: 'synthetic-camera.png', mimeType: 'image/png', buffer: Buffer.from('synthetic selection') });
@@ -61,6 +67,7 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'Synthetic expense claim', exact: true }).click();
   await page.getByRole('button', { name: 'Edit draft', exact: true }).click();
   await expect(page.getByLabel('Actual amount', { exact: true })).toHaveValue('125.50');
+  if(checkFiles)await expect(page.getByLabel('Receipt attachment').locator('option:checked')).toHaveText('synthetic-receipt.pdf');
   await page.getByRole('button',{name:'Expense Entries',exact:true}).click();
   await page.getByRole('button',{name:'Log expense',exact:true}).click();
   await page.getByLabel('Title',{exact:true}).fill('Synthetic standalone meal');

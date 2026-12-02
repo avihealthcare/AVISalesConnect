@@ -182,7 +182,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
           <span>{lead.owner_name ?? 'Unassigned'}</span><strong>{money(data.expected_value)}</strong></div>
         <div className="avi-lead-contact">
           {phone&&<a href={`tel:${phone}`}>Call</a>}
-          {email&&<a href={`mailto:${encodeURIComponent(email).replace('%40','@')}`}>Email</a>}
+          {email&&<a href={`mailto:${encodeURIComponent(email).replace('%40','@')}?subject=${encodeURIComponent(`AVI Healthcare inquiry · ${lead.number}`)}`}>Email</a>}
           {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         </div>
       </div><div className="lead-actions">

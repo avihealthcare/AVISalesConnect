@@ -722,3 +722,45 @@ body { margin:0; }
   .product-grid { padding: 8px; }
   .product-card-footer { align-items: flex-start; }
 }
+
+.avi-auth {
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  background: linear-gradient(120deg,#0f2942ed,#0f2942b0 64%,#0a6fb66b),
+    url('/brand/nicu-equipment.jpg') center / cover no-repeat #0f2942;
+  grid-template-rows: 1fr auto;
+  gap: 24px;
+}
+.avi-auth .card { border: 0; box-shadow: 0 20px 60px #031a35a0; color: #0f2942; }
+.avi-auth-logo { width: min(215px,100%); height: auto; display: block; background: #fff; border-radius: 6px; }
+.avi-auth h1 { margin: 16px 0 24px; }
+.avi-auth button:not(.secondary,.link) { background: #0f2942; border-color: #0f2942; }
+.avi-auth .link { color: #0a6fb6; }
+.avi-auth input { border-color: #879db4; }
+.avi-auth footer { color: white; font-size: .8rem; text-align: center; }
+.avi-auth-password { position: relative; }
+.avi-auth-password input { padding-right: 52px; }
+.avi-auth-password button { position: absolute; inset: 2px 2px 2px auto; display: grid; place-items: center; margin: 0; padding: 0 12px; border: 0; color: #0a6fb6; }
+.avi-auth .lead-check { display: flex; gap: 8px; align-items: center; }
+.avi-auth .lead-check input { width: auto; accent-color: #0a6fb6; }
+@media(prefers-color-scheme:dark) {
+  .avi-auth .card { background: #16283d; color: #f1f6fc; }
+  .avi-auth input, .avi-auth-password button { background: #20354d; color: #fff; }
+  .avi-auth .link { color: #8ecbff; }
+  .avi-auth .error { color: #ffc0c0; }
+}
+.avi-queue-count { margin-left:auto; background:#0a6fb6; color:white; padding:2px 7px; border-radius:999px; font-size:.72rem; }
+.avi-kpi-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:9px; color:var(--action); background:var(--soft-blue,#ebf4fc); }
+.pipeline-stages [data-stage="0"] { --stage-color:#0a6fb6; }
+.pipeline-stages [data-stage="1"] { --stage-color:#6858cc; }
+.pipeline-stages [data-stage="2"] { --stage-color:#cc8516; }
+.pipeline-stages [data-stage="3"] { --stage-color:#9053c1; }
+.pipeline-stages [data-stage="4"] { --stage-color:#17966d; }
+.pipeline-stages [data-stage="5"] { --stage-color:#d15071; }
+.pipeline-stages meter::-webkit-meter-optimum-value { background:var(--stage-color); }
+.pipeline-stages meter::-moz-meter-bar { background:var(--stage-color); }
+.dashboard-grid progress { width:100%; accent-color:#0a6fb6; }
+.avi-visit-map { padding:16px; }
+.avi-visit-map svg { display:block; width:100%; margin-top:12px; background:var(--soft-blue,#edf6fb); border-radius:8px; }
+.avi-visit-map svg .grid { fill:none; stroke:var(--muted); opacity:.45; stroke-width:1; }
+.avi-visit-map .check-in-key { color:#0a6fb6; }
+.avi-visit-map .hospital-key { color:#b46b16; }

@@ -76,3 +76,11 @@ The current request brings serialized demonstration inventory, reservations, cus
 The approved Product Catalogue replaces the lightweight product register at `/products`. Quotations, Installed Equipment, Sales Targets and Sales Orders are retired as interactive workspaces. Preserve historical rows, stable product IDs and existing audit and order evidence. Tender execution uses its own PO/NOA, fulfillment and invoice records. Expense analytics retain recorded historical order value.
 
 Product documents use approved HTTPS source URLs. Literature sharing uses an expiring CRM link that checks product and document approval on each visit. The employee sends the resulting email or WhatsApp draft. The CRM records preparation in its audit history and in the selected customer's timeline when the employee has access.
+
+### 2026-12-02 — QA workflow and privacy decisions
+
+Remember Me opts into persistent browser storage. Ordinary sign-ins use session storage and existing persistent sessions still work. Manager access uses organization reporting lines and keeps the individual module controls and independent approval gates.
+
+The field map reads only authorized, unexpired visit check-in evidence. It displays the check-in and registered site together in the browser. Optional OpenStreetMap tiles are based solely on the registered hospital, so employee coordinates never control a tile request. The approved 90-day retention still applies.
+
+Default expense rules use the requested mileage rates and apply when no effective specific rule matches. Preserve earlier published versions and independent reviewers. Daily Allowance defaults to an actual entered amount until Finance configures a daily rate.

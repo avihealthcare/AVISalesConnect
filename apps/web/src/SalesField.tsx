@@ -6,7 +6,7 @@ export type SalesFieldKind = 'site' | 'contact' | 'product' | 'task' | 'visit_pl
 type Input = { name: string; label: string; type?: string; required?: boolean; choices?: string[] };
 type FieldConfig = { title: string; action: string; titleLabel: string; parent?: string; inputs: Input[] };
 const settings: Record<SalesFieldKind, FieldConfig> = {
-  site: { title: 'Customer Sites', action: 'Add a site', titleLabel: 'Site name', parent: 'Customer', inputs: [
+  site: { title: 'Customer Sites', action: 'Add a site', titleLabel: 'Site name', parent: 'Customer / Account', inputs: [
     { name: 'address', label: 'Address', required: true }, { name: 'pin', label: 'PIN code' }, { name: 'city', label: 'City' },
     { name: 'district', label: 'District' }, { name: 'state', label: 'State' }, { name: 'department', label: 'Department' },
     { name: 'ownership', label: 'Ownership' },

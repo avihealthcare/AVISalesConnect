@@ -327,7 +327,7 @@ const masterFields=(choices:TenderChoices,finance:boolean,record?:TenderRecord):
     technical_open_at:record?.technical_open_at,financial_open_at:record?.financial_open_at};
   return [field('title','Tender title',{initial:record?.title}),field('procurement_agency','Procurement agency',{required:false,initial:record?.procurement_agency}),
     {...picker('customer_id','Customer',choices.customers.filter(item=>!item.distributor)),initial:record?.customer_id},
-    {...picker('distributor_id','Channel partner',choices.customers.filter(item=>item.distributor)),initial:record?.distributor_id},
+    {...picker('distributor_id','Distributor / Channel Partner',choices.customers.filter(item=>item.distributor)),initial:record?.distributor_id},
     {...picker('salesperson_id','Salesperson',choices.salespeople),initial:record?.salesperson_id},
     field('priority','Priority',{choices:options(priorities),initial:record?.priority??'Medium'}),
     ...times.filter(([name])=>!record||!['prebid_at','clarification_at'].includes(name)).map(([name,label])=>field(name,label,
@@ -510,7 +510,7 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
       break;
     case 'Securities and execution':
       if (can_edit && (finance || sectionName==='Order Execution')) {
-        if (sectionName==='EMD and Bank Guarantees') addForm('security_add', 'Add security', [
+        if (sectionName==='EMD and Bank Guarantees') addForm('security_add', 'Add EMD / Bank Guarantee', [
           field('kind', 'Security type', { choices: options(awarded.length ? ['EMD', 'PBG'] : ['EMD']), initial: 'EMD' }),
           field('lot', 'Awarded lot for PBG', { required: false, choices: [['', 'Tender level'], ...awarded] }),
           field('instrument','Instrument or exemption category',{choices:options(['EMD - Online/NEFT','EMD - DD','EMD - Bank Guarantee',
@@ -763,7 +763,10 @@ function TenderAttachments({db,organization,detail,refresh}:{
   const isFinance=detail.can_view_tender_financials;
   const allowedCategories=isFinance?documentCategories:documentCategories.filter(name=>!['BoQ / Price Schedule','Submitted Bid Packet'].includes(name));
   const latestByPrior=new Map(detail.files.filter(file=>file.replaces&&file.status==='Available').map(file=>[file.replaces,file]));
-  const availableForPreview=(file:TenderFile)=>['application/pdf','image/png','image/jpeg'].includes(file.mime??attachmentMime(file.name)!);
+  const availableForPreview=(file:TenderFile)=>{
+    const mime=file.mime??attachmentMime(file.name);
+    return mime==='application/pdf'||Boolean(mime?.startsWith('image/'));
+  };
   useEffect(()=>()=>{if(preview?.url)URL.revokeObjectURL(preview.url);},[preview]);
 
   async function upload(event:FormEvent<HTMLFormElement>) {
@@ -825,7 +828,9 @@ function TenderAttachments({db,organization,detail,refresh}:{
   return <>
     <h2>Document repository</h2>
     <TenderTable headers={['Document','Category','Version','Uploaded by','Uploaded','Review notes','Upload status','Actions']}
-      empty="No tender documents recorded." rows={detail.files.map(file=>[file.title??file.name,file.category??'Unclassified',
+      empty="No tender documents recorded." rows={detail.files.map(file=>[
+        file.status==='Available'&&availableForPreview(file)?<button type="button" className="link" disabled={busy}
+          onClick={()=>void openFile(file,true)}>{file.title??file.name}</button>:file.title??file.name,file.category??'Unclassified',
         [file.tag,file.replaces?'Replacement':null,latestByPrior.has(file.id)?'Superseded':null].filter(Boolean).join(' · '),
         file.uploaded_by,file.uploaded_at&&formatTime(file.uploaded_at),file.review_notes,<Stage value={file.status}/>,
         <div className="lead-actions">
@@ -916,7 +921,8 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
       content=<><h2>Product lines</h2><TenderTable headers={['Category','AVI model','Quantity','Unit estimate','Line total','Specifications','Action']}
         rows={detail.product_lines.map(line=>[line.category,line.model,line.quantity,amount(line.unit_price),amount(line.line_total),line.specifications,
           editable&&<button className="link" type="button" onClick={()=>setActiveForm(line.id)}>Edit</button>])}
-        empty="No product lines recorded. Add models from the AVI product catalogue."/></>;
+        empty="No product lines recorded. Add models from the AVI product catalogue."/>
+        {editable&&!choices.products.length&&<p className="lead-feedback">Add or activate a model in the <a href="/products">Product Catalogue</a> before adding a tender line.</p>}</>;
       if(editable&&choices.products.length){
         const modelFields=(line?:ProductLine):Field[]=>[
           ...(line?[{...picker('id','Product line',[{id:line.id,name:line.model}],'',true),initial:line.id}]:[]),
@@ -1042,10 +1048,11 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
     }
     case 'Order Execution': {
       const awarded=['Awarded','Order Execution','Completed'].includes(record.stage);
-      const ordered=detail.events.filter(event=>event.kind==='award_lot').reduce((sum,event)=>sum+Number(event.payload.quantity??0),0);
+      const awardedQuantity=detail.events.filter(event=>event.kind==='award_lot').reduce((sum,event)=>sum+Number(event.payload.quantity??0),0);
       const installed=detail.tracking.execution.filter(row=>row.kind==='Installed').reduce((sum,row)=>sum+Number(row.quantity),0);
       const dispatched=detail.tracking.execution.filter(row=>row.kind==='Dispatched').reduce((sum,row)=>sum+Number(row.quantity),0);
       const terms=record.execution_terms;
+      const ordered=Number(terms?.order_quantity??awardedQuantity);
       content=awarded?<><h2>Order fulfilment</h2><dl className="lead-facts">
         {[
           ['PO / NOA',terms?.po],['Order date',terms?.po_date],
@@ -1058,6 +1065,8 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
       if(awarded&&edit){
         add('execution_terms','Update fulfilment milestones',[
           field('po','PO / NOA number',{initial:String(terms?.po??'')}),dayField('po_date','PO / NOA date',true,String(terms?.po_date??'')),
+          field('order_quantity','Order quantity',{type:'number',required:false,min:Math.max(1,dispatched),step:.001,
+            initial:ordered>0?String(ordered):undefined,help:'Cannot exceed the awarded quantity.'}),
           dayField('delivery_on','Delivery deadline',true,String(terms?.delivery_on??'')),
           field('site_status','Site readiness',{choices:options(['Not Ready','In Progress','Ready']),initial:String(terms?.site_status??'Not Ready')}),
           field('crac','CRAC status',{choices:options(['Pending','Submitted','Accepted']),initial:String(terms?.crac??'Pending')}),
@@ -1153,7 +1162,7 @@ function ComplianceEntry({command,busy,lines,files,db,organization}:{command:Com
     }catch(failure){setError(failure instanceof Error?failure.message:'Unable to save compliance.');}
     finally{setSaving(false);}
   }
-  return <details className="field-history tender-compliance"><summary>Add or update compliance rows</summary>
+  return <details className="field-history tender-compliance"><summary>+ Add Specification Row</summary>
     <div className="settings-tabs"><button type="button" className="secondary" aria-pressed={mode==='one'} onClick={()=>setMode('one')}>Single row</button>
       <button className="secondary" type="button" aria-pressed={mode==='paste'} onClick={()=>setMode('paste')}>Paste CSV</button></div>
     <form onSubmit={save}>

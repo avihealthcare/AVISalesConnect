@@ -35,3 +35,5 @@ The CRM resolves `/customers`, `/customers/sites` and `/customers/contacts` to t
 ## Product Catalogue and retired routes
 
 `/products` opens the Catalogue grid or table and Product Details. `/literature/:token` opens the scoped, expiring recipient page. The four retired workspaces have no navigation or application routes. Tender PO/NOA, fulfillment and payment are managed at `/tenders`.
+
+The QA release adds Map View to `/field-visits` for authorized managers and admins and adds visit widgets to `/dashboard`. The Reporting Manager dialog opens from `/users`. Expense Rules & KM Rates remains inside `/expenses`.

@@ -63,3 +63,7 @@ The original increments above must be expanded, not substituted for the later re
 ### Product Catalogue scope revision
 
 Product Catalogue supersedes the lightweight product register. The four retired commercial workspaces are removed from the application. Existing product links and historical records are preserved. Tender execution owns its awarded PO/NOA, fulfillment and payment records.
+
+### Phase 1 QA repairs
+
+The cross-module QA release is verified in the disposable environment before hosted rollout. Review browser and database evidence before updating the live pilot.

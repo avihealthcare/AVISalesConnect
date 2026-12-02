@@ -80,6 +80,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const [page,setPage]=useState(0);
   const [selected,setSelected]=useState<Pick<LeadRow,'id'|'version'>[]>([]);
   const [listing,setListing]=useState<Workspace>();
+  const appliedQuery=useRef('');
   const [detail,setDetail]=useState<LeadDetail>();
   const [leadId,openLead]=useState<string|undefined>(directLead);
   const [tab,setTab]=useState('Overview');
@@ -101,6 +102,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const pageSize=mode==='kanban'?100:25;
   const filters={view,source,stage,priority,owner,territory,city,product_category:productCategory,sort,mode};
   const query={search:search.trim(),...filters,offset:page*pageSize};
+  const queryKey=JSON.stringify(query);
 
   useEffect(() => {
     let active=true;
@@ -111,7 +113,10 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
         if (!active) return;
         setLoading(false);
         if (result.error) setListError('Unable to load leads.');
-        else setListing(result.data as unknown as Workspace);
+        else {
+          appliedQuery.current=JSON.stringify({search:search.trim(),view,source,stage,priority,owner,territory,city,product_category:productCategory,sort,mode,offset:page*pageSize});
+          setListing(result.data as unknown as Workspace);
+        }
       },() => { if (active) { setLoading(false);setListError('Unable to load leads.'); } });
     },120);
     return () => { active=false;window.clearTimeout(timer); };
@@ -229,7 +234,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
     if (notice.message.includes('allocated')) open(notice.lead_id);
   }
   async function exportRows(format: ExportFormat) {
-    if (pending.current || !listing) return;
+    if (pending.current || !listing || appliedQuery.current!==queryKey) return;
     pending.current=true;setBusy(true);setError('');setMessage('');
     try {
       const result=await command('export',{query:{...query,offset:0},format}) as {rows:LeadRow[];total:number};
@@ -285,7 +290,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
               if(fileMenu.current) fileMenu.current.open=false;setDialog('import');
             }}>Import leads from CSV or Excel</button>}
             {listing?.can_export&&(['csv','excel'] as const).map(format=><button key={format} type="button" className="secondary"
-              disabled={busy||loading||!!listError} onClick={()=>{if(fileMenu.current) fileMenu.current.open=false;void exportRows(format);}}>
+              disabled={busy||loading||!!listError||appliedQuery.current!==queryKey} onClick={()=>{if(fileMenu.current) fileMenu.current.open=false;void exportRows(format);}}>
               {format==='csv'?'Export CSV':'Export Excel'}</button>)}
           </div>
         </details>}

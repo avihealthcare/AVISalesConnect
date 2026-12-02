@@ -22,7 +22,7 @@ test('visiting card combines front and back and flags uncertain or conflicting d
   assert.equal(fields.mobile.value, '+919000000001');
   assert.equal(fields.alternate_mobile.value, '+912223456789');
   assert.equal(fields.email.value, 'clinic@example.invalid');
-  assert.equal(fields.website.value, 'www.synthetic.example');
+  assert.equal(fields.website.value, 'https://www.synthetic.example');
   assert.match(fields.hospital_address.value, /Synthetic Road/);
   assert.equal(normalizeCardPhone('0044 20 7946 0958'), '+442079460958');
   assert.equal(normalizeCardPhone('unknown'), null);
@@ -31,6 +31,16 @@ test('visiting card combines front and back and flags uncertain or conflicting d
   assert.deepEqual(second.contact,{value:'Synthetic Sharma',confidence:'low'});
   assert.equal(second.city.value,'Mumbai');
   assert.equal(second.pincode.value,'400001');
+  const labeled=readCardFields([side('Hospital address: 25 Test Park','Contact Name: Synthetic Patil',
+    'Salutation: Ms.','Designation: Hospital Administrator','Organization: Synthetic Care',
+    'Department: Administration','City: Mumbai','State: Maharashtra','Territory: Mumbai West',
+    'Mobile: 98765 43210','Email: staff@example.invalid','Website: example.invalid')]);
+  assert.deepEqual(Object.fromEntries(['salutation','contact','designation','customer','department','city','state','territory',
+    'mobile','email','website'].map(field=>[field,labeled[field]?.value])),
+  {salutation:'Ms.',contact:'Synthetic Patil',designation:'Hospital Administrator',customer:'Synthetic Care',
+    department:'Administration',city:'Mumbai',state:'Maharashtra',territory:'Mumbai West',mobile:'+919876543210',
+    email:'staff@example.invalid',website:'https://example.invalid'});
+  assert.match(labeled.hospital_address.value,/25 Test Park/);
 });
 
 test('visiting-card intake checks raw image signatures independently of filenames', () => {

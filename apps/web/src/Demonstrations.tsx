@@ -261,10 +261,12 @@ function DemoDetails({ db, organization, detail, manage, choose }: {
   const all: DemoActionSelection['action'][] = [];
   if (row.status==='Requested' && row.can_sell) all.push('submit');
   if (row.status==='Approval Pending' && row.can_approve) all.push('approve','reject');
+  if ((row.can_sell&&['Requested','Approval Pending'].includes(row.status))||
+      (manage&&row.can_service&&['Approved','Scheduled'].includes(row.status))) all.push('edit_booking');
   if (row.status==='Approved' && (row.can_sell || row.can_service)) all.push('schedule');
   if (manage && row.can_service && ['Approved','Scheduled'].includes(row.status)) all.push('reassign_unit');
   if (row.status==='Scheduled' && (row.can_sell || row.can_service)) all.push('dispatch');
-  if (row.status==='Dispatched' && row.can_service) all.push('start');
+  if (row.status==='Dispatched' && (row.can_service || row.can_sell && !row.responsible_service_engineer_id)) all.push('start');
   if (operational.has(row.status) && row.can_service) all.push('technical_feedback');
   if (operational.has(row.status) && row.status!=='Dispatched' && row.can_sell) all.push('customer_feedback');
   if (row.status==='Demonstration In Progress' && (row.can_sell || row.can_service)) all.push('complete');

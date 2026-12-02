@@ -40,6 +40,10 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByRole('button',{name:'End Working Day',exact:true}).click();
   await expect(page.getByText('Workday ended')).toBeVisible();
   await page.getByRole('button',{name:'Request Correction'}).click();
+  const yesterday=new Date(Date.parse(today+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
+  await dialog.getByLabel('Attendance date').fill(yesterday);
+  await dialog.getByLabel('Requested punch-in (IST)').fill('09:00');
+  await dialog.getByLabel('Requested punch-out (IST)').fill('17:00');
   await dialog.getByLabel('Requested status').selectOption('Work From Home');
   await dialog.getByLabel('Justification').fill('Worked remotely after the customer call');
   await dialog.getByRole('button',{name:'Request Correction',exact:true}).click();
@@ -91,6 +95,8 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await expect(report).toContainText('1 of 1');
   await expect(report).toContainText(hospital);
   await expect(report.getByText('Visits with location exceptions').locator('..')).toContainText('1');
+  await page.getByRole('button',{name:'Map View',exact:true}).click();
+  await expect(page.getByRole('img',{name:/Check-in and registered hospital positions/})).toBeVisible();
   await page.goto('/customers');
   await page.getByRole('button',{name:hospital,exact:true}).click();
   await expect(page.getByRole('region',{name:'Upcoming Tasks'})).toContainText('Send equipment specification');
@@ -114,5 +120,5 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.goto(expenseShortcut);
   await expect(page.getByRole('heading',{name:'Log expense',exact:true})).toBeVisible();
-  await expect(page.getByText('CRM links (1)',{exact:true})).toBeVisible();
+  await expect(page.getByText('Add Related Record (1)',{exact:true})).toBeVisible();
 });

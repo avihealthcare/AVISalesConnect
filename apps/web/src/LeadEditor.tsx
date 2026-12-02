@@ -44,6 +44,11 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card }: 
   const [account, setAccount] = useState('');
   const [contactMatch, setContactMatch] = useState('');
   const value = (field: CardField, previous?: string | null) => card?.fields[field]?.value ?? previous ?? '';
+  const exactTerritory=(field:CardField)=>workspace.territories.filter(item=>
+    item.name.trim().toLowerCase()===value(field).trim().toLowerCase());
+  const territoryCandidates=card?.fields.territory?exactTerritory('territory'):
+    [...new Map([...exactTerritory('city'),...exactTerritory('state')].map(item=>[item.id,item])).values()];
+  const suggestedTerritory=territoryCandidates.length===1?territoryCandidates[0].id:'';
   const confidence = (field: CardField) => {
     const match = card?.fields[field];
     return match?.value && match.confidence === 'low'
@@ -125,7 +130,8 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card }: 
           <label>City<input name="city" defaultValue={value('city',data?.city)} {...confidence('city')} maxLength={120} /></label>
           <label>State<input name="state" defaultValue={value('state',data?.state)} {...confidence('state')} maxLength={120} /></label>
           <label>Country<input name="country" defaultValue={data?.country ?? (lead ? '' : 'India')} maxLength={120} /></label>
-          <label>Territory<select name="territory" defaultValue={lead?.territory ?? ''}>
+          <label>Territory<select name="territory" defaultValue={lead?.territory ?? suggestedTerritory}
+            {...(suggestedTerritory&&!card?.fields.territory?{className:'avi-card-low','aria-describedby':'card-confidence-note'}:confidence('territory'))}>
             <option value="">No territory</option>
             {lead?.territory && !workspace.territories.some(item => item.id === lead.territory) && <option value={lead.territory}>Existing territory</option>}
             {workspace.territories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}

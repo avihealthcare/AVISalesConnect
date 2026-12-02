@@ -15,8 +15,11 @@ export const moduleGroups=[
 ] as const;
 const allModules=moduleGroups.flatMap(group=>group.modules.map(([id])=>id));
 const labels:ReadonlyMap<string,string>=new Map(moduleGroups.flatMap(group=>group.modules.map(([id,name])=>[id,name] as const)));
-type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;modules:string[];
-  tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;product_access?:ProductFlags;active:boolean;password_pending:boolean;self:boolean;last_login:string|null};
+type StaffRole='user'|'manager'|'admin';
+const roleLabels:Record<StaffRole,string>={user:'Standard User',manager:'Manager',admin:'Admin'};
+type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;role?:StaffRole;modules:string[];
+  tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;product_access?:ProductFlags;active:boolean;password_pending:boolean;self:boolean;last_login:string|null;
+  reporting_manager?:string|null};
 type Mode={action:'create'}|{action:'update'|'reset'|'activate'|'deactivate';member:Member};
 
 function strongPassword() {
@@ -34,6 +37,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
   const [expenseReviewer,setExpenseReviewer]=useState<Member>();
   const [demoEngineer,setDemoEngineer]=useState<Member>();
   const [catalogueMember,setCatalogueMember]=useState<Member>();
+  const [reportingMember,setReportingMember]=useState<Member>();
   const [financialError,setFinancialError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -82,7 +86,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
       </tr></thead><tbody>{rows.map(member=><tr key={member.id}>
         <td><strong>{member.name}{member.self?' (you)':''}</strong><small>{member.email}</small></td>
         <td>{member.designation??'—'}<small>{member.region}</small></td>
-        <td><span className="lead-badge" data-tone={member.admin?'active':'hold'}>{member.admin?'Admin':'Standard User'}</span></td>
+        <td><span className="lead-badge" data-tone={member.admin||member.role==='manager'?'active':'hold'}>{roleLabels[member.role??(member.admin?'admin':'user')]}</span></td>
         <td title={member.modules.map(item=>labels.get(item)??item).join(', ')}>{member.modules.length} of {allModules.length} modules
           {member.tender_financials&&!member.admin&&<small>Tender financials</small>}
           {member.expense_finance&&!member.admin&&<small>Expense finance</small>}
@@ -91,6 +95,9 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         <td>{member.last_login?dateTime(member.last_login):'—'}</td>
         <td><div className="lead-actions">
           <button className="secondary" type="button" onClick={()=>start({action:'update',member})}>Edit Permissions</button>
+          {member.active&&!member.self&&<button className="secondary" type="button" onClick={()=>{
+            setFinancialError('');setReportingMember(member);
+          }}>Reporting Manager</button>}
           {!member.admin&&member.modules.includes('tenders')&&<button className="secondary" type="button" onClick={()=>{
             setFinancialError('');setFinancial(member);
           }}>Tender Financial Access</button>}
@@ -106,6 +113,30 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
       </tr>)}</tbody></table>{!rows.length&&<p className="lead-feedback">No matching users.</p>}</div>}
     </section>
     <details className="panel"><summary>Staff handover</summary><StaffAdministration db={db} organization={organization}/></details>
+    {reportingMember&&<LeadDialog title="Reporting Manager" onClose={()=>{if(!busy)setReportingMember(undefined);}}>
+      <form onSubmit={async event=>{
+        event.preventDefault();
+        if(pending.current)return;
+        const target=readFields(event.currentTarget).manager||null;
+        pending.current=true;setBusy(true);setFinancialError('');
+        try{
+          const result=await db.rpc('change_staff_scope',{p_org:organization,p_action:'set_manager',
+            p_subject:reportingMember.id,p_target:target,p_key:crypto.randomUUID()});
+          if(result.error){setFinancialError(result.error.message);return;}
+          setReportingMember(undefined);setNotice('Reporting line saved.');refresh(value=>value+1);
+        }catch{setFinancialError('Unable to confirm the reporting line.');}
+        finally{pending.current=false;setBusy(false);}
+      }}>
+        <p>{reportingMember.name}</p>
+        <label>Manager<select name="manager" defaultValue={reportingMember.reporting_manager??''}>
+          <option value="">None</option>
+          {users?.filter(member=>member.id!==reportingMember.id&&!member.self&&member.active&&
+            (member.role==='manager'||member.id===reportingMember.reporting_manager)).map(member=><option key={member.id} value={member.id}>{member.name}</option>)}
+        </select></label>
+        {financialError&&<p role="alert" className="error">{financialError}</p>}
+        <button disabled={busy}>Save reporting line</button>
+      </form>
+    </LeadDialog>}
     {financial&&<LeadDialog title="Tender Financial Access" onClose={()=>{if(!busy)setFinancial(undefined);}}>
       <p>{financial.name} · {financial.tender_financials?'Access granted':'Access restricted'}</p>
       <p>This permission applies to financial bids and quoted prices on tenders the user can access.</p>
@@ -179,7 +210,8 @@ function CatalogueAccess({db,organization,member,close,saved}:{db:SupabaseClient
 
 function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:(data:Record<string,unknown>)=>Promise<void>;busy:boolean;error:string}) {
   const member='member' in mode?mode.member:undefined;
-  const [admin,setAdmin]=useState(member?.admin??false);
+  const [role,setRole]=useState<StaffRole>(member?.role??(member?.admin?'admin':'user'));
+  const admin=role==='admin';
   const [modules,setModules]=useState<string[]>(member?.modules??['dashboard']);
   const [password,setPassword]=useState('');
   const [visible,showPassword]=useState(false);
@@ -192,7 +224,7 @@ function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:
   }
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void save({...readFields(event.currentTarget),admin,modules:chosen,...(temporary?{password}:{})});
+    void save({...readFields(event.currentTarget),admin,role,modules:chosen,...(temporary?{password}:{})});
   }
   return <LeadDialog title={names[mode.action]} onClose={close}>
     <form className="lead-form" onSubmit={submit}>
@@ -202,8 +234,9 @@ function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:
           <label>Email address<input type="email" name="email" defaultValue={member?.email??''} readOnly={Boolean(member)} required maxLength={254}/></label>
           <label>Designation<input name="designation" defaultValue={member?.designation??''} maxLength={120}/></label>
           <label>Territory or region<input name="region" defaultValue={member?.region??''} maxLength={120}/></label>
-          <label>Role<select value={admin?'admin':'user'} onChange={event=>setAdmin(event.target.value==='admin')} disabled={member?.self}>
-            <option value="user">Standard User</option><option value="admin">Admin</option></select></label>
+          <label>Role<select value={role} onChange={event=>setRole(event.target.value as StaffRole)} disabled={member?.self}>
+            {Object.entries(roleLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          {role==='manager'&&<p className="muted">Use Reporting Manager on an employee’s account to add them to this manager’s team.</p>}
         </div>}
         {temporary&&<><label>Temporary password<input type={visible?'text':'password'} autoComplete="new-password"
           required minLength={8} maxLength={128} value={password} onChange={event=>setPassword(event.target.value)}/></label>
@@ -226,7 +259,7 @@ function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:
       </section>}
       {error&&<p className="error" role="alert">{error}</p>}
       <div className="lead-form-actions"><button className="secondary" type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button disabled={busy}>{busy?'Saving…':names[mode.action]}</button></div>
+        <button disabled={busy}>{busy?'Saving…':mode.action==='update'?'Save permissions':names[mode.action]}</button></div>
     </form>
   </LeadDialog>;
 }

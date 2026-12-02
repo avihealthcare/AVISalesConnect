@@ -6,7 +6,7 @@ export const cardExtras = [
   ['website','Website',200], ['hospital_address','Hospital address',500], ['pincode','PIN code',20],
 ] as const;
 type ExtraField = typeof cardExtras[number][0];
-export type CardField = ExtraField | 'contact' | 'customer' | 'designation' | 'mobile' | 'alternate_mobile' | 'email' | 'city' | 'state';
+export type CardField = ExtraField | 'contact' | 'customer' | 'designation' | 'mobile' | 'alternate_mobile' | 'email' | 'city' | 'state' | 'territory';
 export type CardFields = Partial<Record<CardField, { value: string | null; confidence: 'high' | 'medium' | 'low' }>>;
 export type MatchInputs = { customer: string; mobile: string; alternate_mobile: string; email: string };
 export type CardMatches = {

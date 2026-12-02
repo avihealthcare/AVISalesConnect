@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
 test('staff signs in by email and saves a linked customer and lead', async ({ page }, info) => {
+  test.setTimeout(65_000);
   const checkFiles = process.env.TEST_LOCAL_FILE_EDGE === 'yes' && info.project.name === 'desktop';
   const options = checkFiles ? ['--file-access'] : [];
   const account = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable', ...options], {
@@ -11,12 +12,21 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   const email = /^Email: (.+)$/m.exec(account)?.[1];
   const password = /^Password: (.+)$/m.exec(account)?.[1];
   if (!email || !password) throw new Error('Synthetic account setup did not return sign-in details.');
+  const pageErrors=[];
+  page.on('pageerror',error=>pageErrors.push(error.message));
 
   await page.goto('/');
+  await expect(page.getByRole('img',{name:'AVI Healthcare Pvt. Ltd.'})).toBeVisible();
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button',{name:'Show password'}).click();
+  await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','text');
+  await page.getByRole('button',{name:'Hide password'}).click();
+  if(info.project.name==='desktop')await page.getByRole('checkbox',{name:'Remember me'}).check();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Executive Sales & Field Operations Overview' })).toBeVisible();
+  const persisted=await page.evaluate(()=>Object.keys(localStorage).some(key=>/^sb-.*-auth-token$/.test(key)));
+  expect(persisted).toBe(info.project.name==='desktop');
   await expect(page.getByRole('heading', { name: 'Verify your identity' })).toHaveCount(0);
   async function open(name) {
     const menu = page.getByRole('button', { name: 'Menu', exact: true });
@@ -39,7 +49,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
       buffer: Buffer.from('%PDF-1.4\n% synthetic browser test\n'),
     });
     await page.getByRole('button', { name: 'Upload', exact: true }).click();
-    await expect(page.getByText('Attachment available.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Attachment available.', { exact: true })).toBeVisible({timeout:20_000});
     await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
   } else {
     await expect(page.getByRole('button', { name: 'Attachments', exact: true })).toHaveCount(0);
@@ -75,6 +85,8 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   await page.getByLabel('Link a visible customer').selectOption({ label: 'Synthetic Hospital' });
   await editor.getByRole('button', { name: 'Create Lead',exact:true }).click();
   await expect(page.getByRole('heading',{name:'Synthetic Inquiry',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Email',exact:true})).toHaveAttribute('href',/^mailto:inquiry@example\.invalid\?subject=/);
+  expect(pageErrors).toEqual([]);
   if (info.project.name === 'desktop') {
     await page.getByRole('button',{name:'Products and Requirements',exact:true}).click();
     await expect(page.getByRole('cell',{name:'Synthetic warmer',exact:true})).toBeVisible();

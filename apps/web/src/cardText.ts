@@ -46,7 +46,7 @@ export function readCardFields(sides: CardLine[][]): CardFields {
     const email = text.match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/i)?.[0];
     if (email) emails.push({value:email.toLowerCase(),confidence});
     const website = text.replace(email ?? '\u0000', '').match(/(?:https?:\/\/|www\.|(?<=\bweb(?:site)?:\s))[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s]*)?/i)?.[0];
-    if (website) websites.push({value:website.replace(/[,.]+$/, ''),confidence});
+    if (website) websites.push({value:website.replace(/[,.]+$/, '').replace(/^(?!https?:\/\/)/i,'https://'),confidence});
     for (const match of text.matchAll(/(?<![\w@])(?:\+?\d[\d(). -]{7,}\d)(?!\w)/g)) {
       const phone = normalizeCardPhone(match[0]);
       if (phone && !phones.has(phone)) phones.set(phone, confidence);
@@ -59,10 +59,15 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   rankedPhones.slice(0,2).forEach(([phone,confidence], index) =>
     set(index ? 'alternate_mobile' : 'mobile', phone, confidence, rankedPhones.length > 2));
 
-  const hospitals = lines.filter(line => hospitalWords.test(line.text) && !addressWords.test(line.text) &&
-    !/@|www\.|\b(?:dr|consultant)\./i.test(line.text));
-  pick('customer', hospitals.map(line=>({value:line.text,confidence:line.confidence})));
-  const nameLabel = /^name\s*[:–-]/i;
+  const organizationLabel=/^(?:hospital|organi[sz]ation|institution|company)\s*[:–-]\s*/i;
+  const nameLabel=/^(?:(?:contact|full)\s+)?name\s*[:–-]\s*/i;
+  const designationLabel=/^(?:designation|role|position)\s*[:–-]\s*/i;
+  const addressLabel=/^(?:(?:hospital|office)\s+)?address\s*[:–-]\s*/i;
+  const hospitals = lines.filter(line => organizationLabel.test(line.text) || hospitalWords.test(line.text) &&
+    !addressWords.test(line.text) && !addressLabel.test(line.text) && !nameLabel.test(line.text) &&
+    !designationLabel.test(line.text) && !/@|www\.|\b(?:dr|consultant)\./i.test(line.text))
+    .sort((left,right)=>Number(organizationLabel.test(right.text))-Number(organizationLabel.test(left.text)));
+  pick('customer', hospitals.map(line=>({value:line.text.replace(organizationLabel,''),confidence:line.confidence})));
   const explicitName = lines.find(line => salutationPattern.test(line.text) || nameLabel.test(line.text));
   const nameCandidate = lines.find((line,index) => {
     const next = lines[index+1];
@@ -73,23 +78,32 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   });
   const named = explicitName ?? nameCandidate;
   if (named) {
-    const person = named.text.replace(/^name\s*[:–-]\s*/i,'');
+    const person = named.text.replace(nameLabel,'');
     const title = person.match(salutationPattern)?.[1];
     if (title) set('salutation',title[0].toUpperCase()+title.slice(1).toLowerCase()+'.',named.confidence);
     const name = person.replace(salutationPattern,'').split(/[,()]/)[0].trim();
     const degreeAt = name.search(degrees);
     set('contact',degreeAt>0 ? name.slice(0,degreeAt).trim() : name,named.confidence,!explicitName);
   }
+  if(!fields.salutation){
+    const labeled=lines.find(line=>/^salutation\s*[:–-]/i.test(line.text));
+    const title=labeled?.text.match(/^salutation\s*[:–-]\s*(Dr|Prof|Mr|Mrs|Ms|Shri|Smt)\.?$/i)?.[1];
+    if(title&&labeled)set('salutation',title[0].toUpperCase()+title.slice(1).toLowerCase()+'.',labeled.confidence);
+  }
   const qualification = lines.find(line=>degrees.test(line.text) && !hospitalWords.test(line.text));
   if (qualification) set('qualifications',qualification.text.slice(qualification.text.search(degrees)),qualification.confidence);
-  const title = lines.find(line=>roleWords.test(line.text) && line!==named && !addressWords.test(line.text));
-  if (title) set('designation',title.text,title.confidence, hospitalWords.test(title.text));
+  const title = lines.find(line=>designationLabel.test(line.text)) ?? lines.find(line=>roleWords.test(line.text) && line!==named && !addressWords.test(line.text) && !organizationLabel.test(line.text));
+  if (title) set('designation',title.text.replace(designationLabel,''),title.confidence, hospitalWords.test(title.text));
 
   const printedDepartment = lines.find(line=>/^(?:dept\.?|department)\s*(?:of\s+|[:–-]\s*)/i.test(line.text));
   const specialty = lines.find(line=>explicitDepartment.test(line.text) && (line===title || /^\b(?:NICU|PICU|ICU|Neonatology|Pediatrics|Paediatrics)\b/i.test(line.text)));
   if (printedDepartment) set('department',printedDepartment.text.replace(/^(?:dept\.?|department)\s*(?:of\s+|[:–-]\s*)/i,''),printedDepartment.confidence);
   else if (specialty) set('department',specialty.text.match(explicitDepartment)?.[0],specialty.confidence,true);
   else if (title && /neonatologist/i.test(title.text)) set('department','Neonatology',title.confidence,true);
+
+  const territoryLabel=/^(?:territory|sales region|region)\s*[:–-]\s*/i;
+  const territory=lines.find(line=>territoryLabel.test(line.text));
+  if(territory)set('territory',territory.text.replace(territoryLabel,''),territory.confidence);
 
   const locations = lines.filter(line => !/@|www\.|\b(?:mobile|phone|telephone|landline|fax|whatsapp)\b/i.test(line.text) &&
     ((/\b[1-9]\d{5}\b/.test(line.text) && /[a-z]/i.test(line.text)) ||
@@ -113,11 +127,11 @@ export function readCardFields(sides: CardLine[][]): CardFields {
       break;
     }
   }
-  const locationSide = lines.find(line=>addressWords.test(line.text))?.sideIndex;
+  const locationSide = lines.find(line=>addressLabel.test(line.text)||addressWords.test(line.text))?.sideIndex ?? locations[0]?.sideIndex;
   if (locationSide!==undefined) {
     const address = lines.filter(line=>line.sideIndex===locationSide && line.confidence >= 45 &&
-      (addressWords.test(line.text) || locations.includes(line)));
-    if (address.length) set('hospital_address',address.map(line=>line.text).join(', '),
+      (addressLabel.test(line.text) || addressWords.test(line.text) || locations.includes(line))&&!territoryLabel.test(line.text));
+    if (address.length) set('hospital_address',address.map(line=>line.text.replace(addressLabel,'')).join(', '),
       Math.min(...address.map(line=>line.confidence)),true);
   }
   return fields;

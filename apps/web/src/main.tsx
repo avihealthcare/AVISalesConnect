@@ -5,6 +5,7 @@ import type { Database } from '../../../packages/domain/database.types';
 import '@fontsource-variable/inter';
 import './style.css';
 import {userManagementEnabled} from './workspaceFeatures';
+import { AviIcon } from './AviIcon';
 const IntakeWorkspace = lazy(async () => ({ default: (await import('./IntakeWorkspace')).IntakeWorkspace }));
 const ProductLiterature = lazy(async () => ({ default: (await import('./ProductLiterature')).ProductLiterature }));
 
@@ -22,7 +23,22 @@ const invitationRedirect = (() => {
 const livePilot = window.location.origin === 'https://avi-salesconnect.netlify.app'
   && url?.replace(/\/$/, '') === 'https://abhmnuwxhoumuqodqmzg.supabase.co';
 const tenderCommandPath = 'https://abhmnuwxhoumuqodqmzg.supabase.co/rest/v1/rpc/execute_tender_command';
+let rememberSession: boolean | undefined;
+const sessionStorageAdapter = {
+  getItem(name:string) { return window.sessionStorage.getItem(name) ?? window.localStorage.getItem(name); },
+  setItem(name:string,value:string) {
+    const persist=rememberSession ?? window.localStorage.getItem(name)!==null;
+    const [destination,previous]=persist?[window.localStorage,window.sessionStorage]:[window.sessionStorage,window.localStorage];
+    destination.setItem(name,value);
+    previous.removeItem(name);
+  },
+  removeItem(name:string) {
+    window.sessionStorage.removeItem(name);
+    window.localStorage.removeItem(name);
+  },
+};
 const client: SupabaseClient<Database> | null = url && key ? createClient<Database>(url, key, {
+  auth:{storage:sessionStorageAdapter},
   global: {
     fetch: (input, options) => livePilot && typeof input === 'string' && input === tenderCommandPath && options?.method === 'POST'
       ? fetch('/api/tender-command', { ...options, credentials: 'omit', cache: 'no-store' })
@@ -37,6 +53,8 @@ function App() {
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword,setShowPassword]=useState(false);
+  const [remember,setRemember]=useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const passwordSetup = useRef(invitationRedirect);
@@ -111,7 +129,9 @@ function App() {
   async function signIn(e: React.FormEvent) {
     e.preventDefault(); if (!client || busy) return;
     setBusy(true); setError('');
+    rememberSession=remember;
     const { error: signInError } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    rememberSession=undefined;
     setPassword('');
     if (signInError) setError('Sign-in failed. Check your details and try again.');
     setBusy(false);
@@ -149,12 +169,19 @@ function App() {
     <IntakeWorkspace db={client} memberships={memberships} signOut={signOut} busy={busy} />
     {error && <p role="alert" className="error">{error}</p>}
   </Suspense>;
-  return <main className="layout"><section className="card" aria-labelledby="title">
-    <p className="eyebrow">AVI Healthcare</p><h1 id="title">SalesConnect</h1>
+  return <main className="layout avi-auth"><section className="card" aria-labelledby="title">
+    <img className="avi-auth-logo" src="/brand/avi-healthcare.png" alt="AVI Healthcare Pvt. Ltd." width={306} height={77}/>
+    <h1 id="title">SalesConnect</h1>
     {page === 'loading' && <p role="status">Checking access…</p>}
     {page === 'login' && <><h2>Sign in</h2><p>Use the account provided by your administrator.</p><form onSubmit={signIn}>
       <label htmlFor="email">Email</label><input id="email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
-      <label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+      <label htmlFor="password">Password</label><div className="avi-auth-password">
+        <input id="password" type={showPassword?'text':'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+        <button className="secondary" type="button" aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(current=>!current)}>
+          <AviIcon name={showPassword?'eye-off':'eye'}/>
+        </button>
+      </div>
+      <label className="lead-check"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Remember me</label>
       <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form><button type="button" className="link" onClick={() => { setError(''); setPage('recover'); }}>Forgot password?</button></>}
     {page === 'recover' && <><h2>Reset password</h2><p>Enter your account email and we’ll send a recovery link if the account is eligible.</p><form onSubmit={requestRecovery}><label htmlFor="recovery-email">Email</label><input id="recovery-email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required /><button disabled={busy}>{busy ? 'Sending…' : 'Send recovery link'}</button></form><button type="button" className="link" onClick={() => { setError(''); setPage('login'); }}>Back to sign in</button></>}
     {page === 'recovery-sent' && <><h2>Check your email</h2><p>If the account is eligible, a recovery link will be sent. Check your inbox and spam folder.</p><button onClick={() => setPage('login')}>Back to sign in</button></>}
@@ -162,7 +189,7 @@ function App() {
     {page === 'no-access' && <><h2>Access unavailable</h2><p>No active organization membership is available for this account. Contact your administrator.</p><button onClick={signOut} disabled={busy}>Sign out</button></>}
     {page === 'error' && <><h2>Access check unavailable</h2><p>We couldn’t confirm your access. Try again when the connection is available.</p>{session && <button onClick={signOut} disabled={busy}>Sign out</button>}{!session && client && <button onClick={() => void verifyAccess(null)}>Back to sign in</button>}</>}
     {error && <p role="alert" className="error">{error}</p>}
-  </section></main>;
+  </section><footer>© 2026 AVI Healthcare Pvt. Ltd. All rights reserved.</footer></main>;
 }
 
 const literatureToken = window.location.pathname.match(/^\/literature\/([0-9a-f]{64})\/?$/)?.[1];

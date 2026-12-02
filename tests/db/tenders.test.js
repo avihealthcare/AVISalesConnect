@@ -229,13 +229,15 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await as(owner);
     await assert.rejects(command('convert_order',{number:'SYNTH-PO'},id,version),/directly in the tender/i);
     await assert.rejects(command('payment_milestone',{title:'Delivery',due_on:deadline(15).slice(0,10)},id,version),/PO \/ NOA/i);
-    const po={po:'SYNTH-PO',po_date:deadline(0).slice(0,10),delivery_on:deadline(20).slice(0,10),site_status:'Ready',crac:'Pending'};
+    const po={po:'SYNTH-PO',po_date:deadline(0).slice(0,10),delivery_on:deadline(20).slice(0,10),site_status:'Ready',crac:'Pending',order_quantity:3};
+    await assert.rejects(command('execution_terms',{...po,order_quantity:5},id,version),/within the award/i);
     const poKey=randomUUID();
     const originalVersion=version;
     const recorded=await command('execution_terms',po,id,version,poKey);
     version=recorded.version;
     assert.deepEqual(await command('execution_terms',po,id,originalVersion,poKey),recorded);
     assert.equal((await workspace(id)).record.execution_terms.po,'SYNTH-PO');
+    assert.equal((await workspace(id)).record.execution_terms.order_quantity,3);
     assert.equal(Object.hasOwn((await workspace(id)).record,'linked_sales_order_id'),false);
     await assert.rejects(db.query("select public.read_sales_field($1,'financial_reference')",[org]),/retired/i);
     await advance('payment_milestone',{title:'80% on delivery',due_on:deadline(15).slice(0,10)});
@@ -258,6 +260,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await advance('security_step', { ...securityAction, state: 'Release Requested', follow_up: today });
     await assert.rejects(command('security_step', { ...securityAction, state: 'Released', reference: 'RELEASE-REF' }, id, version), /authorized attachment/i);
     const execution = { lot: lots[0].id, happened_at: new Date().toISOString(), reference: 'EXTERNAL-EXEC', file: fileId };
+    await assert.rejects(command('execution_entry',{...execution,kind:'Dispatched',quantity:'4'},id,version),/purchase order balance/i);
     await advance('execution_entry', { ...execution, kind: 'Dispatched', quantity: '3' });
     await assert.rejects(command('execution_entry', { ...execution, kind: 'Installed', quantity: '4' }, id, version), /exceeds/i);
     await advance('execution_entry', { ...execution, kind: 'Installed', quantity: '2' });

@@ -106,6 +106,9 @@ test('demonstrations enforce buffered reservations, custody, extensions and scop
     await as(manager);
     queued = await step('approve',queued);
     assert.equal(queued.status,'Approved');
+    await assert.rejects(step('edit_booking',queued,{requested_start_date:today,expected_duration_days:3}),/Synthetic Hospital.*SERIAL-B/i);
+    queued = await step('edit_booking',queued,{requested_start_date:todayPlus(4),expected_duration_days:3});
+    assert.equal(queued.status,'Approved');
     await as(owner);
     first = await step('schedule',first);
     first = await step('dispatch',first,{dispatch_date:todayPlus(-4),courier_or_vehicle_details:'Synthetic service van'});
@@ -155,6 +158,18 @@ test('demonstrations enforce buffered reservations, custody, extensions and scop
     const audit = (await details(first.id)).events;
     assert.equal(audit[0].event_type,'return');
     assert.equal(audit.at(-1).to_status,'Requested');
+    await as(owner);
+    let unstaffed=await invoke('request',{...request,equipment_id:alternate.id,responsible_service_engineer_id:null,
+      requested_start_date:todayPlus(-3),expected_duration_days:1});
+    unstaffed=await step('submit',unstaffed);
+    await as(manager);
+    unstaffed=await step('approve',unstaffed);
+    await as(owner);
+    unstaffed=await step('schedule',unstaffed);
+    unstaffed=await step('dispatch',unstaffed,{dispatch_date:todayPlus(-3),courier_or_vehicle_details:'Synthetic vehicle'});
+    unstaffed=await step('start',unstaffed,{actual_start_date:todayPlus(-3)});
+    assert.equal(unstaffed.status,'Demonstration In Progress');
+    assert.equal((await details()).units.find(u=>u.id===alternate.id).availability_status,'At Customer Site');
     await db.exec('reset role');
     await assert.rejects(db.query('delete from private.demo_events where demo_id=$1',[first.id]),/append.only|immutable/i);
   } finally {

@@ -257,6 +257,7 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
       saved(record,another,Boolean(open_documents));
       if(another) {
         setImages({});setAddBack(false);setFields(undefined);setInputs(emptyMatch);
+        setCamera(undefined);setPreview('front');setZoom(1);setOcrProgress('');
         setNotice(`${record.number} saved. Add the next card.`);
       }
     } catch (failure) {setError(failure instanceof Error?failure.message:'Unable to save the lead. Try again.');}

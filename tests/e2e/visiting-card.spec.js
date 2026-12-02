@@ -78,6 +78,9 @@ test('scanned leads support review, duplicate linking, batch capture and manual 
   await scanner.getByLabel('Link a visible customer').selectOption({label:'Synthetic Scan Hospital'});
   await scanner.getByRole('button',{name:'Save & Scan Another',exact:true}).click();
   await expect(scanner.getByText(/saved. Add the next card/)).toBeVisible();
+  await expect(scanner.getByRole('img',{name:'Front side preview'})).toHaveCount(0);
+  await expect(scanner.getByLabel('Add Back Side')).not.toBeChecked();
+  await expect(scanner.getByLabel('Contact Full Name')).toHaveCount(0);
   await scanner.getByLabel('Choose front side image').setInputFiles(blank);
   await scanner.getByRole('button',{name:'Extract Details',exact:true}).click();
   await expect(scanner.getByRole('alert')).toContainText('No readable card details found');

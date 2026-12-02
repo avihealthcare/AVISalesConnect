@@ -61,8 +61,9 @@ export interface DemoWorkspace {
 
 export const demoActions = {
   request: 'Request Demonstration', submit: 'Submit for approval', approve: 'Approve & assign unit', reject: 'Reject request',
-  schedule: 'Mark scheduled', reassign_unit: 'Change equipment unit', dispatch: 'Record dispatch', start: 'Start demonstration',
-  customer_feedback: 'Log customer feedback', technical_feedback: 'Log technical feedback', complete: 'Complete evaluation',
+  edit_booking: 'Edit booking dates',
+  schedule: 'Schedule', reassign_unit: 'Change equipment unit', dispatch: 'Dispatch', start: 'Mark In Progress',
+  customer_feedback: 'Log customer feedback', technical_feedback: 'Log technical feedback', complete: 'Complete & Log Feedback',
   queue_return: 'Mark return pending', return: 'Record return inspection', cancel: 'Cancel request',
   request_extension: 'Request Demo Extension', approve_extension: 'Approve extension', reject_extension: 'Reject extension',
   save_unit: 'Save equipment unit', settings: 'Save demo settings',

@@ -108,3 +108,7 @@ Local checks cover customer IDs, normalized groups and locations, duplicate and 
 Verify that retired routes, module permissions and write endpoints are inaccessible and that backfilled products retain their IDs. Verify direct tender PO/NOA fulfillment and payment, catalog import and grid/table filters, approved-only sharing, link revocation, and server-side omission of restricted pricing. Hosted acceptance remains pending for this release.
 
 Local evidence on 1 Dec 2026 includes 23 passing tests and a successful production build, three catalogue browser viewport checks, the desktop tender browser workflow and a clean local security advisor result. See the progress log for scope.
+
+### 2026-12-02 — Cross-module QA sign-off
+
+Local validation passed 23 unit and database tests and 24 browser cases on desktop, tablet and phone. The navigation checks reported zero console errors and no horizontal page overflow across ten QA screens. Browser evidence includes manager role assignment and restricted administration, two-sided card capture, batch reset, private receipt attachment, attendance correction, visit mapping and DSR, tender compliance and reminders, and Zoho reimbursement export. Hosted validation for this QA release awaits rollout authorization.

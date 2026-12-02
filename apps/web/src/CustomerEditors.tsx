@@ -91,7 +91,6 @@ export function ContactEditor({ db, organization, workspace, record, customer, a
   const [lastMatches,setLastMatches]=useState<string[]>([]);
   useEffect(()=>{
     const value=lookup.trim();
-    if(!value) return;
     let active=true;
     const timer=window.setTimeout(()=>{
       void db.rpc('read_customer_master',{p_org:organization,p_query:{kind:'contact_choices',search:value}}).then(result=>{
@@ -177,7 +176,7 @@ export function ContactEditor({ db, organization, workspace, record, customer, a
         {links.map((row,index)=><fieldset className="lead-product" key={row.key}>
           <legend>{index===0?'Primary organisation':`Additional organisation ${index}`}</legend>
           <div className="lead-form-grid">
-            <label>Hospital or organisation<select required value={row.account} onChange={event=>update(row.key,{account:event.target.value,department:''})}>
+            <label>Organization / Customer<select required value={row.account} onChange={event=>update(row.key,{account:event.target.value,department:''})}>
               <option value="">Select customer</option>{choices.map(account=><option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
             <label>Department<select value={row.department} onChange={event=>update(row.key,{department:event.target.value})}>
               <option value="">No department</option>{available.find(account=>account.id===row.account)?.departments.map(dept=><option key={dept.key} value={dept.key}>{dept.name}</option>)}</select></label>

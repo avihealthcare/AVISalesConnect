@@ -111,6 +111,13 @@ test('admin provisions a scoped user, assigns a customer, and exchanges Excel wo
     await expect(rep.getByRole('alert').filter({hasText:'You do not have permission to view this lead'})).toBeVisible();
     await go(page,'User Management');
     const sales=page.getByRole('row',{name:/Synthetic Sales Rep/});
+    await sales.getByRole('button',{name:'Edit Permissions',exact:true}).click();
+    const permissions=page.getByRole('dialog',{name:'Edit Permissions'});
+    await permissions.getByRole('combobox',{name:'Role',exact:true}).selectOption('manager');
+    await permissions.getByRole('button',{name:'Save permissions',exact:true}).click();
+    await expect(sales.getByText('Manager',{exact:true})).toBeVisible();
+    await rep.goto('http://127.0.0.1:5173/users');
+    await expect(rep.getByRole('heading',{name:'Access Restricted'})).toBeVisible();
     await sales.getByRole('button',{name:'Reset Password',exact:true}).click();
     const reset=page.getByRole('dialog',{name:'Reset Password'});
     await reset.getByLabel('Temporary password').fill('Synthetic-reset-03!');

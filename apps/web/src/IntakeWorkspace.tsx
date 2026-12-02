@@ -95,6 +95,20 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
   const canViewAdministration=canViewSettings;
   const [accessRevision,refreshAccess]=useState(0);
   const canUseSearch = permissions?.has('account.read') || permissions?.has('lead.read');
+  const [queues,setQueues]=useState<Partial<Record<Screen,number>>>({});
+  useEffect(()=>{
+    let active=true;
+    const load=()=>{
+      if(document.hidden)return;
+      void db.rpc('workspace_queue_counts',{p_org:organization}).then(result=>{
+        if(active)setQueues(result.error?{}:result.data as Partial<Record<Screen,number>>);
+      });
+    };
+    setQueues({});load();
+    const interval=window.setInterval(load,15000);
+    window.addEventListener('focus',load);
+    return ()=>{active=false;window.clearInterval(interval);window.removeEventListener('focus',load);};
+  },[db,organization,screen]);
   useEffect(() => {
     let current = true;
     async function loadAccess() {
@@ -203,7 +217,9 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           return items.length>0&&<div className="sales-nav-section" key={group.title??'remaining'}>
             {group.title&&<p className="sales-nav-heading">{group.title}</p>}
             {items.map(item=><button key={item.id} aria-current={!searchTerm&&item.id===screen?'page':undefined}
-              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{item.id==='expenses'&&<AviIcon name="receipt"/>}{item.id==='demo'&&<AviIcon name="presentation"/>}{labelFor(item)}</button>)}
+              aria-description={queues[item.id]?queues[item.id]+' pending':undefined}
+              onClick={()=>go(item.id)}>{item.id==='accounts'&&<AviIcon name="building"/>}{item.id==='tenders'&&<AviIcon name="gavel"/>}{item.id==='expenses'&&<AviIcon name="receipt"/>}{item.id==='demo'&&<AviIcon name="presentation"/>}{labelFor(item)}
+              {Boolean(queues[item.id])&&<span className="avi-queue-count" aria-hidden="true">{Math.min(99,queues[item.id]??0)}{(queues[item.id]??0)>99?'+':''}</span>}</button>)}
           </div>;
         })}
       </nav>
@@ -248,7 +264,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
         {screen === 'home' && <Dashboard key={organization} db={db} organization={organization} permissions={permissions}
           openLeads={() => go('leads')} openActiveLeads={() => go('leads', '', 'active')}
           openOverdueLeads={() => go('leads', '', 'overdue')}
-          openAccounts={() => go('accounts')} openOpportunities={() => go('opportunities')} />}
+          openAccounts={() => go('accounts')} openOpportunities={() => go('opportunities')} openPlan={id=>go('visit',id)} />}
         {screen==='administration'&&canViewAdministration&&(access?.userManagement
           ? <UserManagement key={organization} db={db} organization={organization} onChanged={()=>refreshAccess(value=>value+1)}/>
           : <StaffAdministration key={organization} db={db} organization={organization}/>)}

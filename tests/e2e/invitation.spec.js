@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 test('invited pilot admin sets a password and reaches administration', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'The same invitation flow runs on all viewport sizes.');
+  test.setTimeout(65_000);
   const output = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable', '--invite-link', '--pilot-admin'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -75,7 +76,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await contactEditor.getByRole('group',{name:'Primary organisation',exact:true}).getByLabel('Department').selectOption('nicu');
   await contactEditor.getByRole('button',{name:'Add Organisation',exact:true}).click();
   await contactEditor.getByRole('group',{name:'Additional organisation 1',exact:true})
-    .getByLabel('Hospital or organisation').selectOption({label:'Synthetic West Branch'});
+    .getByLabel('Organization / Customer').selectOption({label:'Synthetic West Branch'});
   await contactEditor.getByRole('button',{name:'Save Contact',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Synthetic Clinician',exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'Call',exact:true})).toHaveAttribute('href','tel:+919000000001');
@@ -114,11 +115,14 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('button',{name:'Export Excel',exact:true}).click();
   expect((await download).suggestedFilename()).toBe('salesconnect-leads.xlsx');
 
-  await navigation.getByRole('button', { name: 'Products', exact: true }).click();
-  await page.getByLabel('Model or product name').fill('Synthetic model');
-  await page.getByLabel('Product code').fill('SYN-CATALOG-1');
-  await page.getByLabel('Category', { exact: true }).fill('Testing');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await navigation.getByRole('button', { name: 'Product Catalogue', exact: true }).click();
+  await page.getByRole('button',{name:'Add Product',exact:true}).click();
+  const product=page.getByRole('dialog',{name:'Add product',exact:true});
+  await product.getByLabel('Product name').fill('Synthetic model');
+  await product.getByLabel('Product code').fill('SYN-CATALOG-1');
+  await product.getByLabel('Model number').fill('SYN-CATALOG');
+  await product.getByRole('combobox',{name:'Category',exact:true}).fill('Testing');
+  await product.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Synthetic model', { exact: true })).toBeVisible();
 
   await navigation.getByRole('button', { name: 'Attendance', exact: true }).click();
@@ -143,16 +147,17 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByLabel('Submission deadline').fill('2036-12-01T12:00');
   await page.getByRole('button', { name: 'Save tender', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'SYN-BID-001', exact: true })).toBeVisible();
-  await navigation.getByRole('button', { name: 'Expenses', exact: true }).click();
+  await navigation.getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Travel & expenses', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'My travel', exact: true }).click();
+  await page.getByRole('button', { name: 'Travel Requests', exact: true }).click();
   await page.getByRole('button', { name: 'New travel request', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic training trip');
-  await page.getByLabel('Start date', { exact: true }).fill('2036-12-03');
-  await page.getByLabel('End date', { exact: true }).fill('2036-12-04');
+  await page.getByLabel('Destination city / region').fill('Synthetic Pune');
+  await page.getByLabel('Expected departure', { exact: true }).fill('2036-12-03T09:00');
+  await page.getByLabel('Expected return', { exact: true }).fill('2036-12-04T09:00');
   await page.getByLabel('Geography code').fill('MAHARASHTRA');
   await page.getByLabel('Travel type code').fill('DOMESTIC');
-  await page.getByLabel('Estimated amount').fill('5000');
+  await page.getByLabel('Estimated travel expense (₹)').fill('5000');
   await page.getByLabel('Business purpose').fill('Synthetic workflow check');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Synthetic training trip', exact: true })).toBeVisible();

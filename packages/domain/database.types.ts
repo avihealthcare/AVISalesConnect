@@ -675,6 +675,8 @@ export type Database = {
         Returns: string
       }
       product_catalogue: { Args: { p_org: string; p_query?: Json; p_id?: string }; Returns: Json }
+      workspace_queue_counts: { Args: { p_org: string }; Returns: Json }
+      field_review_map: { Args: { p_org: string; p_day: string; p_member?: string }; Returns: Json }
       product_command: { Args: { p_org: string; p_action: string; p_key: string; p_input: Json }; Returns: Json }
       product_share_contacts: { Args: { p_org: string; p_search?: string }; Returns: Json }
       product_spec_sheet: { Args: { p_org: string; p_product: string }; Returns: Json }

@@ -52,7 +52,7 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
   await expect(page.getByRole('row',{name:/Neonatal Warmers.*Synthetic IW5000/})).toContainText('₹2,00,000');
 
   await page.getByRole('button',{name:'Technical Compliance',exact:true}).click();
-  await page.getByText('Add or update compliance rows',{exact:true}).click();
+  await page.getByText('+ Add Specification Row',{exact:true}).click();
   await page.getByRole('combobox',{name:'Product line',exact:true}).selectOption({label:productName+' × 4'});
   await page.getByRole('button',{name:'Fill offered specification from catalogue'}).click();
   await expect(page.getByLabel('Offered specification')).toHaveValue('Synthetic manufacturer specification');

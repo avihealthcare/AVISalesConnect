@@ -457,6 +457,11 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const filtered=await leadRead({view:'hot_tenders',city:'Mumbai',product_category:'Synthetic monitors'});
     assert.equal(filtered.total,1);
     assert.equal(filtered.rows[0].id,metricsLead.id);
+    for(const format of ['csv','excel']){
+      const exported=await leadCommand('export',{format,query:{view:'hot_tenders',city:'Mumbai',product_category:'Synthetic monitors',
+        search:'Synthetic console demo',stage:'demo_requested',owner:masterOwner}});
+      assert.deepEqual(exported.rows.map(row=>row.id),filtered.rows.map(row=>row.id));
+    }
     const scheduleKey=crypto.randomUUID();
     const due=new Date(Date.now()+1000*60*10).toISOString();
     const scheduleDemo=(version=metricsLead.version,key=scheduleKey)=>db.query(
@@ -509,6 +514,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.deepEqual((await fieldRead('attendance_session')).team,[]);
     await assert.rejects(fieldRead('settings'),{code:'42501'});
     await assert.rejects(dailyReport(masterOwner,day),{code:'42501'});
+    await assert.rejects(db.query('select public.field_review_map($1,$2,$3)',[o1,day,masterOwner]),{code:'42501'});
     const correction=await fieldAction('attendance_session','correction',{day,status:'Work From Home',reason:'Synthetic remote shift'});
     await assert.rejects(fieldAction('attendance_session','review',{id:correction.id,status:'Approved',reason:'Self review'}),{code:'42501'});
     const temporaryVisit=await fieldAction('visit','start',{title:'Synthetic Provisional Customer',
@@ -529,10 +535,23 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await fieldAction('visit','review_location',{id:temporaryVisit.id,version:2,status:'Approved',reason:'Synthetic review confirmed'});
     assert.equal((await fieldRead('visit')).rows.find(item=>item.id===temporaryVisit.id).details.location_review.reason,'Synthetic review confirmed');
     const adminVisit=await fieldAction('visit','start',{title:'Synthetic visit for attachments',purpose:'Other',
-      account:temporary.account_id,exception:'Indoor example'});
+      account:west.id,exception:'Indoor example'});
     assert.ok((await db.query("select public.reserve_file_stage($1,$2,$3,'Synthetic visit.pdf','business_document','application/pdf',50) as id",
       [o1,adminVisit.id,crypto.randomUUID()])).rows[0].id);
     assert.equal((await db.query('select status from public.crm_record_files($1,$2,0)',[o1,adminVisit.id])).rows[0].status,'Pending upload');
+    const relatedLeads=[];
+    for(const name of ['Synthetic visit inquiry A','Synthetic visit inquiry B']){
+      relatedLeads.push(await leadCommand('create',{fields:{customer:name,account:west.id,source:'hospital_visit',
+        routing:'self',missing_contact_reason:'Synthetic contact details pending'}}));
+    }
+    const visitVersion=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id).version;
+    const visitReport=await fieldAction('visit','finish',{id:adminVisit.id,version:visitVersion,
+      outcome:'Demo Requested',exception:'Synthetic checkout exception',leads:relatedLeads.map(lead=>lead.id),
+      new_lead:true,next_action:'Send demonstration details',follow_up:new Date(Date.now()+86_400_000).toISOString()});
+    assert.ok(visitReport.lead?.id);
+    const linkedVisit=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id);
+    assert.deepEqual(new Set(linkedVisit.lead_ids),new Set([...relatedLeads.map(lead=>lead.id),visitReport.lead.id]));
+    assert.equal((await fieldRead('task')).rows.filter(row=>row.parent_id===adminVisit.id&&row.title==='Send demonstration details').length,1);
     await fieldAction('attendance_session','review',{id:correction.id,status:'Approved',reason:'Checked with the supervisor'});
     assert.equal((await fieldRead('attendance_session')).corrections.find(entry=>entry.id===correction.id).status,'Approved');
     await fieldAction('visit','acknowledge',{owner:m3,day,reason:'Synthetic manager feedback'});

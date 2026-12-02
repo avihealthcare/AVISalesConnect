@@ -21,7 +21,7 @@ export type Correction={
   id:string;member_id:string;member_name:string;day:string;requested_status:string|null;start_at:string|null;end_at:string|null;
   justification:string;status:string;created_at:string;decided_at:string|null;review:string|null;
 };
-export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;
+export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;can_map?:boolean;
   can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean};
 export type References={accounts:(Option&{city?:string|null})[];sites:Site[];contacts:Option[];leads:Option[];
   products:Option[];related:(Option&{kind:string})[]};
@@ -45,7 +45,7 @@ export const indiaDay=(value:string|number|Date=Date.now())=>dayFormat.format(ne
 export const dateTime=(value:string|null|undefined)=>value?stamp.format(new Date(value)):'—';
 export const timeOnly=(value:string|null|undefined)=>value?hours.format(new Date(value)):'—';
 export const addDays=(day:string,count:number)=>new Date(Date.parse(day+'T00:00:00Z')+count*86_400_000).toISOString().slice(0,10);
-export const localInstant=(value:string)=>value?value+':00+05:30':'';
+export const localInstant=(value:string)=>value?value+(value.length===16?':00':'')+'+05:30':'';
 export const clockInput=(value:string|null|undefined)=>value?new Date(Date.parse(value)+19_800_000).toISOString().slice(0,16):'';
 export const fields=(form:HTMLFormElement)=>Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,String(value).trim()]));
 

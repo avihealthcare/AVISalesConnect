@@ -2,7 +2,7 @@ import { RecordFiles } from './RecordFiles';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Json} from '../../../packages/domain/database.types';
 import {LeadDialog} from './LeadEditor';
-import {attendanceStatuses,clockInput,emptyReferences,fields,gpsCondition,indiaDay,localInstant,priorities,saveField,
+import {addDays,attendanceStatuses,clockInput,emptyReferences,fields,gpsCondition,indiaDay,localInstant,priorities,saveField,
   taskTypes,visitOutcomes,visitPurposes,workModes,type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Gps,type Option,type References,type Site} from './fieldModel';
 
 export type FieldEdit={action:'start'|'finish'|'create'|'correction'|'review'|'review_location'|'acknowledge'|'begin'|'complete'|'cancel'|'reschedule';
@@ -70,6 +70,10 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
   const [account,setAccount]=useState(entry?.account_id??plan?.account_id??'');
   const [site,setSite]=useState(entry?.parent_id??plan?.parent_id??'');
   const [leadQuery,setLeadQuery]=useState('');
+  const [correctionDay,setCorrectionDay]=useState(edit.day??indiaDay());
+  const [overnight,setOvernight]=useState(false);
+  const [contactChoice,setContactChoice]=useState('');
+  const [leadChoice,setLeadChoice]=useState('');
   const [search,setSearch]=useState('');
   const [refs,setRefs]=useState<References>(emptyReferences);
   const [provisional,setProvisional]=useState(false);
@@ -111,13 +115,16 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     const values=fields(form);
     const list=(name:string)=>new FormData(form).getAll(name).map(String);
     const purpose=values.purpose||plan?.title;
+    const requestedOutDay=overnight?addDays(correctionDay,1):correctionDay;
+    const startsAt=action==='correction'&&values.starts_at?correctionDay+'T'+values.starts_at:values.starts_at;
+    const endsAt=action==='correction'&&values.ends_at?requestedOutDay+'T'+values.ends_at:values.ends_at;
     const input:Json={
       ...values,
       id:entry?.id??correction?.id??null,version:entry?.version??null,plan:plan?.id??null,
       title:provisional?values.provisional_name:values.title??purpose??null,
       provisional,account:provisional?null:account||null,site:provisional?null:site||null,
       related:values.related||null,owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
-      starts_at:localInstant(values.starts_at),ends_at:localInstant(values.ends_at),follow_up:localInstant(values.follow_up),
+      starts_at:localInstant(startsAt),ends_at:localInstant(endsAt),follow_up:localInstant(values.follow_up),
       ...(punch?{gps:point.gps??null,permission:point.permission}:{}),
       contacts:list('contacts'),products:list('products'),leads:list('leads'),new_lead:values.new_lead==='on',
     };
@@ -160,11 +167,11 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
               <label>Find customer<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
               <Choice label="Customer / Account" name="customer_display" value={account} required
                 choices={refs.accounts.map(item=>({...item,name:item.name+(item.city?' · '+item.city:'')}))}
-                onChange={id=>{setAccount(id);setSite('');setRefs(previous=>({...emptyReferences,accounts:previous.accounts}));}}/>
+                onChange={id=>{setAccount(id);setSite('');setContactChoice('');setLeadChoice('');setLeadQuery('');setRefs(previous=>({...emptyReferences,accounts:previous.accounts}));}}/>
               <Choice label="Site / Branch" name="site_display" choices={refs.sites} value={site} onChange={setSite}/>
-              <Choice label="Contact person" name="contact" choices={refs.contacts}/>
+              <Choice label="Contact person" name="contact" choices={refs.contacts} value={contactChoice} onChange={setContactChoice}/>
               <label>Find related lead<input type="search" value={leadQuery} onChange={event=>setLeadQuery(event.target.value)}/></label>
-              <Choice label="Related lead" name="related" choices={leadOptions}/>
+              <Choice label="Related lead" name="related" choices={leadOptions} value={leadChoice} onChange={setLeadChoice}/>
             </>}
             <Enum name="purpose" label="Visit purpose" values={visitPurposes}/>
             <Enum name="priority" label="Priority" values={priorities} initial="Medium"/>
@@ -192,12 +199,14 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
             <label>Competitor information<textarea name="competition" rows={3} maxLength={1500}/></label>
           </>}
           {action==='correction'&&<>
-            <label>Attendance date<input name="day" type="date" required max={indiaDay()} defaultValue={edit.day??indiaDay()}/></label>
+            <label>Attendance date<input name="day" type="date" required max={indiaDay()} value={correctionDay}
+              onChange={event=>setCorrectionDay(event.target.value)}/></label>
             <label>Requested status<select name="status"><option value="">Keep existing status</option>
               {attendanceStatuses.map(status=><option key={status}>{status}</option>)}
             </select></label>
-            <label>Requested punch-in (IST)<input name="starts_at" type="datetime-local"/></label>
-            <label>Requested punch-out (IST)<input name="ends_at" type="datetime-local"/></label>
+            <label>Requested punch-in (IST)<input name="starts_at" type="time"/></label>
+            <label>Requested punch-out (IST)<input name="ends_at" type="time"/></label>
+            <label className="lead-check"><input type="checkbox" checked={overnight} onChange={event=>setOvernight(event.target.checked)}/> Punch-out was the following day</label>
           </>}
           {(action==='review'||action==='review_location')&&<>
             <p>{correction?.member_name??entry?.owner_name} · {correction?.day??(entry?.planned_at&&indiaDay(entry.planned_at))}</p>

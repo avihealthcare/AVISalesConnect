@@ -178,12 +178,24 @@ export function DemoActionForm({ db, organization, workspace, save, close, busy,
   const [unit, setUnit] = useState(record.equipment_id ?? '');
   const [extensionDate, setExtensionDate] = useState(addDemoDays(record.expected_return_date, 1));
   const [extensionConflict, setExtensionConflict] = useState<DemoAvailability['conflict']>();
+  const [bookingDate,setBookingDate]=useState(record.requested_start_date);
+  const [bookingDays,setBookingDays]=useState(record.expected_duration_days);
   const extDays = Math.round((Date.parse(extensionDate) - Date.parse(record.expected_return_date)) / 86400000);
   const approval = action === 'approve' || action === 'reassign_unit';
   let fields: ReactNode;
   if (approval) {
     fields = <AvailabilitySelect db={db} organization={organization} product={record.product_id} starts={record.requested_start_date}
       through={record.expected_return_date} demoId={record.id} selected={unit} setSelected={setUnit} required />;
+  } else if (action === 'edit_booking') {
+    fields=<>
+      <label>Requested start date<input type="date" name="requested_start_date" min={workspace.today} required value={bookingDate}
+        onChange={event=>setBookingDate(event.target.value)}/></label>
+      <label>Duration (days)<input type="number" min={1} max={365} name="expected_duration_days" required value={bookingDays}
+        onChange={event=>setBookingDays(event.target.valueAsNumber||1)}/></label>
+      {bookingDate&&bookingDays>0&&bookingDays<=365&&record.equipment_id&&<DemoExtensionCheck db={db} organization={organization}
+        record={record} from={bookingDate} through={addDemoDays(bookingDate,bookingDays)}
+        collision={extensionConflict} setCollision={setExtensionConflict}/>}
+    </>;
   } else if (action === 'dispatch') {
     fields = <>
       <label>Dispatch date<input type="date" name="dispatch_date" max={workspace.today} required defaultValue={workspace.today} /></label>
@@ -242,27 +254,30 @@ export function DemoActionForm({ db, organization, workspace, save, close, busy,
     fields = <p className="lead-span">{record.demo_code} · {record.customer_name}</p>;
   }
   return <DemoForm title={demoActions[action]} label={demoActions[action]} close={close} busy={busy} error={error}
-    disabled={action==='request_extension' && Boolean(extensionConflict)} onSave={values => {
+    disabled={['request_extension','edit_booking'].includes(action) && Boolean(extensionConflict)} onSave={values => {
     void save(action, { ...values, id: record.id, version: record.version, extension_id: extension?.id ?? null });
   }}>{fields}</DemoForm>;
 }
 
-function DemoExtensionCheck({ db, organization, record, through, collision, setCollision }: {
-  db: SupabaseClient<Database>; organization: string; record: Demonstration; through: string;
+function DemoExtensionCheck({ db, organization, record, through, from, collision, setCollision }: {
+  db: SupabaseClient<Database>; organization: string; record: Demonstration; through: string; from?:string;
   collision?: DemoAvailability['conflict']; setCollision: (value: DemoAvailability['conflict'] | undefined) => void;
 }) {
+  const [alternatives,setAlternatives]=useState<string[]>([]);
   useEffect(() => {
     let active = true;
     setCollision(undefined);
     void db.rpc('demo_availability', { p_org: organization, p_product: record.product_id,
-      p_from: record.actual_start_date ?? record.requested_start_date, p_through: through, p_demo: record.id }).then(({ data, error }) => {
+      p_from: from??record.actual_start_date??record.requested_start_date, p_through: through, p_demo: record.id }).then(({ data, error }) => {
       if (!active || error) return;
-      setCollision((data as unknown as DemoAvailability[]).find(row => row.id === record.equipment_id)?.conflict);
+      const units=data as unknown as DemoAvailability[];
+      setCollision(units.find(row => row.id === record.equipment_id)?.conflict);
+      setAlternatives(units.filter(row=>!row.conflict&&row.id!==record.equipment_id).map(row=>row.serial_number));
     });
     return () => { active = false; };
-  }, [db, organization, record.id, record.product_id, record.equipment_id, record.actual_start_date, record.requested_start_date, through, setCollision]);
-  return collision ? <p className="lead-span form-error" role="status">
+  }, [db, organization, record.id, record.product_id, record.equipment_id, record.actual_start_date, record.requested_start_date, from, through, setCollision]);
+  return collision ? <p className="lead-span error" role="alert">
     Booking conflict with {collision.customer ?? 'another booking'} from {demoDate(collision.from)} to {demoDate(collision.through)}{collision.rep ? ' · '+collision.rep : ''}.
-    Choose an earlier return date.
+    {alternatives.length?` Available serials: ${alternatives.join(', ')}.`:' No other serial is available on these dates.'}
   </p> : null;
 }

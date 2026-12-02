@@ -218,9 +218,9 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     const quoteRate = async (vehicle, date) => (await db.query(
       "select public.expense_entry_options($1,'rate',null,$2,'MILEAGE','WEST',$3,null) as result",[org,date,vehicle])).rows[0].result;
     assert.equal((await quoteRate('TWO_WHEELER',today)).rate,'5.20');
-    assert.equal(await quoteRate('FOUR_WHEELER',today),null);
+    assert.equal((await quoteRate('FOUR_WHEELER',today)).rate,'10.00');
     const tomorrow=(await db.query('select ($1::date+1)::text as service_day',[today])).rows[0].service_day;
-    assert.equal(await quoteRate('TWO_WHEELER',tomorrow),null);
+    assert.equal((await quoteRate('TWO_WHEELER',tomorrow)).rate,'4.50');
     await assert.rejects(db.query('select public.set_expense_finance_access($1,$2,true)',[org,owner.member]),/Administrator access required/i);
     const entryDraft={title:'Synthetic meal',lines:[{category:'FOOD',purpose:'Hospital visit',service_on:businessDate,
       geography:'WEST',travel_type:'FIELD',amount:'20.00'}]};

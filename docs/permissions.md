@@ -79,3 +79,7 @@ Grant engineers **Demo Service Access** in User Management after enabling Demons
 ## Product Catalogue
 
 An active organization session and Products access are required. Admins manage products, prices, literature approvals, imports and exports. Admins have both sensitive pricing permissions automatically. The Product Access controls in User Management grant floor and distributor price visibility independently. Catalogue queries omit unauthorized fields, lists and tiers. Users with lead creation permissions or an explicit literature-sharing grant can prepare shares for approved documents on active products. The anonymous literature endpoint returns the approved document for a valid token only. Private catalogue tables deny direct application access.
+
+### QA manager and map access
+
+User Management offers Standard User, Manager and Admin. The Manager role extends lead visibility through explicit reporting lines and keeps each module grant separate. Reporting Manager changes reuse the audited staff-scope command with active membership and cycle checks. Task and approval badges use scoped aggregate counts. Visit map coordinates are available to Managers for accessible reporting-team records and to Administrators for accessible organization records, with the server excluding expired GPS evidence.

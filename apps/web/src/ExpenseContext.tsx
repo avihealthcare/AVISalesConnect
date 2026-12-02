@@ -13,7 +13,7 @@ export function ExpenseContext({ context, selected, update, allowVisits = false 
 }) {
   const [kind,setKind] = useState<string>('account');
   const [search,setSearch] = useState('');
-  const [rows,setRows] = useState<Choice[]>([]);
+  const [rows,setRows] = useState<{key:string;items:Choice[]}>();
   const [labels,setLabels] = useState<Record<string,string>>({});
   const [problem,setProblem] = useState(false);
   const [open,setOpen] = useState(false);
@@ -29,7 +29,7 @@ export function ExpenseContext({ context, selected, update, allowVisits = false 
         if(!current)return;
         setProblem(!!result.error);
         const list=(result.data??[]) as Choice[];
-        setRows(list);
+        setRows({key:kind+'\n'+search,items:list});
         setLabels(old=>({...old,...Object.fromEntries(list.map(row=>[row.id,row.name]))}));
       });
       if(!open&&allowVisits&&selected[0]) void look('visit',selected[0]).then(result=>{
@@ -41,7 +41,7 @@ export function ExpenseContext({ context, selected, update, allowVisits = false 
     return ()=>{current=false;clearTimeout(timeout);};
   },[db,organization,kind,search,open,allowVisits,selected.length,selected[0]]);
   return <details open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>CRM links {selected.length>0&&`(${selected.length})`}</summary>
+    <summary>Add Related Record {selected.length>0&&`(${selected.length})`}</summary>
     {selected.map((id,index)=><div key={id} className="lead-actions">
       <span>{labels[id]??`Linked record ${index+1}`}</span>
       <button type="button" className="link" onClick={()=>update(selected.filter(value=>value!==id))}>Remove link</button>
@@ -53,7 +53,8 @@ export function ExpenseContext({ context, selected, update, allowVisits = false 
       <label>Search CRM records<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
       <label>Add related record<select value="" disabled={selected.length>=30} onChange={event=>{
         if(event.target.value)update([...selected,event.target.value]);
-      }}><option value="">Choose a record</option>{rows.filter(row=>!selected.includes(row.id)).map(row=>
+      }}><option value="">{rows?.key===kind+'\n'+search?'Choose a record':'Loading records…'}</option>
+        {(rows?.key===kind+'\n'+search?rows.items:[]).filter(row=>!selected.includes(row.id)).map(row=>
         <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
     </div>
     {problem&&<p className="error" role="alert">Related records could not be loaded.</p>}
@@ -83,5 +84,6 @@ export function MileagePreview({ context, category, date, geography, vehicle, di
   return <div className="policy-fields">
     <label>Applicable rate (₹/km)<input readOnly value={rate==null?'':rate.toFixed(2)} placeholder="No matching rate"/></label>
     <label>Claimed amount (₹)<input readOnly value={rate==null||!distance?'':(Number(distance)*rate).toFixed(2)}/></label>
+    {rate!=null&&Number(distance)>0&&<p role="status">{distance} km × ₹{rate.toFixed(2)} = ₹{(Number(distance)*rate).toFixed(2)}</p>}
   </div>;
 }

@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {AviIcon} from './AviIcon';
 import {FieldEntryEditor,type FieldEdit} from './FieldEntryEditor';
 import {RecordFiles} from './RecordFiles';
+import {VisitMap} from './VisitMap';
 import {addDays,dateTime,fieldTitles,indiaDay,interval,timeOnly,weekStart,
   type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Option} from './fieldModel';
 
@@ -207,12 +208,14 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   useEffect(()=>{
     let current=true;
     setReport(undefined);setError('');
-    void db.rpc('field_report',{p_org:org,p_member:member,p_day:day}).then(result=>{
+    const load=()=>void db.rpc('field_report',{p_org:org,p_member:member,p_day:day}).then(result=>{
       if(!current)return;
       if(result.error)setError('The daily report could not be loaded.');
-      else setReport(result.data as unknown as DailyReport);
+      else {setError('');setReport(result.data as unknown as DailyReport);}
     });
-    return ()=>{current=false;};
+    load();
+    const refresh=window.setInterval(()=>{if(!document.hidden)load();},15000);
+    return ()=>{current=false;window.clearInterval(refresh);};
   },[db,org,member,day,revision]);
   if(error)return <p role="alert" className="error">{error}</p>;
   if(!report)return <p role="status">Compiling daily report…</p>;
@@ -301,7 +304,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
     if(view==='Completed Tasks')rows=rows.filter(row=>row.status==='Completed');
   }
   const views=kind==='attendance_session'?['Calendar','Attendance Log','My Corrections',...(snapshot?.team.length?['Team Corrections']:[])]:
-    kind==='visit_plan'?['Day','Week','List']:kind==='visit'?['Visits','Daily Sales Reports (DSR)']:
+    kind==='visit_plan'?['Day','Week','List']:kind==='visit'?['Visits','Daily Sales Reports (DSR)',...(snapshot?.can_map?['Map View']:[])]:
       taskViews.filter(name=>name!=='Team Tasks'||Boolean(snapshot?.team.length));
   return <div className="lead-workspace avi-lead-console field-console">
     <div className="page-heading avi-lead-hero"><h1>{fieldTitles[kind]}</h1>
@@ -334,7 +337,8 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
           <p>{active.account_name??active.title}</p></div><div className="field-clock" aria-label="Elapsed visit time">{interval(active.planned_at,now)}</div>
           {snapshot.can_update&&<button onClick={()=>setEdit({action:'finish',entry:active})}>Check Out &amp; Complete Report</button>}</section>}
         <section className="avi-data-card" aria-label="Field records">
-          {(kind==='visit_plan'&&view!=='List'||kind==='task'&&view==='Calendar View')?
+          {kind==='visit'&&view==='Map View'&&snapshot.can_map?<VisitMap db={db} org={org} day={day}
+            member={owner==='me'?snapshot.actor:owner||undefined}/>: (kind==='visit_plan'&&view!=='List'||kind==='task'&&view==='Calendar View')?
             <Calendar days={view==='Day'?[day]:Array.from({length:7},(_,i)=>addDays(planStart,i))} {...{rows,kind,onPlan,today}} workspace={snapshot} onEdit={setEdit}/>:
             <Entries {...{rows,kind,onPlan,db,org,today}} workspace={snapshot} onEdit={setEdit}/>}
         </section>
