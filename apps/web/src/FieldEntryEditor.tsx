@@ -1,3 +1,4 @@
+import { getCurrentPositionRobust } from './geolocation';
 import { RecordFiles } from './RecordFiles';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Json} from '../../../packages/domain/database.types';
@@ -33,30 +34,29 @@ function LocationCheck({site,visit,radius,onChange}:{site?:Site;visit:boolean;ra
   const [reason,setReason]=useState('');
   const condition=gpsCondition(gps,visit,site,radius);
   const verified=condition==='Verified On-Site'||condition==='GPS captured';
-  const alive=useRef(true);
-  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
-  useEffect(()=>{onChange({gps,permission,allowed:verified&&!exception||exception&&reason.trim().length>=3});},
-    [gps,permission,verified,exception,reason,onChange]);
-  function capture() {
-    if(capturing)return;
-    setCapturing(true);setGps(undefined);
-    if(!navigator.geolocation){setPermission('unavailable');setCapturing(false);return;}
-    navigator.geolocation.getCurrentPosition(result=>{
-      if(!alive.current)return;
-      const {latitude,longitude,accuracy}=result.coords;
-      setGps({lat:latitude,lon:longitude,accuracy,captured_at:new Date(result.timestamp).toISOString()});
-      setPermission('granted');setCapturing(false);
-    },error=>{
-      if(!alive.current)return;
-      setPermission(error.code===1?'denied':'unavailable');setCapturing(false);
-    },{enableHighAccuracy:true,maximumAge:0,timeout:10000});
+  const controller=useRef<AbortController | undefined>(undefined);
+  const [progress,setProgress]=useState<number>();
+  const [guidance,setGuidance]=useState('');
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{onChange({gps,permission,allowed:!capturing&&(verified&&!exception||exception&&reason.trim().length>=3)});},
+    [gps,permission,verified,exception,reason,capturing,onChange]);
+  async function capture() {
+    if(controller.current)return;
+    const reading=new AbortController();
+    controller.current=reading;
+    setCapturing(true);setGps(undefined);setProgress(undefined);setGuidance('');
+    const result=await getCurrentPositionRobust(setProgress,reading.signal);
+    if(reading.signal.aborted)return;
+    setGps(result.gps);setPermission(result.permission);setGuidance(result.message??'');
+    setCapturing(false);controller.current=undefined;
   }
   return <fieldset className="field-location"><legend>Location evidence</legend>
     <p className="muted">Capture your location once for this event. Your browser may ask for permission.</p>
-    <button className="secondary" type="button" onClick={capture} disabled={capturing}>{capturing?'Finding location…':'Capture Location'}</button>
-    <p role="status"><span className="lead-badge" data-tone={verified&&!exception?'won':'warm'}>
+    <button className="secondary" type="button" onClick={capture} disabled={capturing}>{capturing?'Acquiring GPS lock…':'Capture Location'}</button>
+    <p role="status">{capturing ? <>Acquiring GPS lock…{progress!=null&&' ±'+Math.round(progress)+' m'}</> : <span className="lead-badge" data-tone={verified&&!exception?'won':'warm'}>
       {exception?'Location Exception':condition}{gps?` (±${Math.round(gps.accuracy)} m)`:permission==='denied'?' · Permission denied':''}
-    </span></p>
+    </span>}</p>
+    {guidance&&<p className="field-warning">{guidance}</p>}
     {!verified&&<p className="field-warning">{visit?`Site tolerance is ${radius} m. `:''}You can continue with a location exception.</p>}
     <label className="lead-check"><input type="checkbox" checked={exception} onChange={event=>setException(event.target.checked)}/>Log Location Exception</label>
     {exception&&<label>Location exception reason<textarea name="exception" rows={2} required minLength={3} maxLength={500}

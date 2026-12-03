@@ -34,6 +34,11 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
     assert.ifError(claims.error);
     assert.equal(claims.data.claims.aal, 'aal1', 'staff uses an email/password session');
   }
+  const access = await users[0].api.rpc('workspace_access',{p_org:org});
+  assert.ifError(access.error);
+  assert.equal(access.data.is_active,true);
+  assert.equal(access.data.role,'user');
+  assert.equal(access.data.can_view_tender_financials,false);
   const foreignOrg = randomUUID();
   sql(`insert into public.organizations(id,name,timezone,base_currency,financial_year_start_month) values ('${foreignOrg}','Synthetic other organization','Asia/Kolkata','INR',4);`);
   const crossOrg = await users[0].api.rpc('create_intake_record', {p_org: foreignOrg,p_key: randomUUID(),p_kind:'account',p_input:{name:'Synthetic Hospital',account_type:'Hospital'}});
@@ -158,6 +163,7 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   const expiredId = expiredClaims.data.claims.session_id;
   assert.match(expiredId, /^[0-9a-f-]{36}$/);
   sql(`update auth.sessions set not_after=now() - interval '1 day' where id='${expiredId}';`);
+  assert.equal((await expiredClient.rpc('workspace_access',{p_org:org})).error?.code,'42501');
   const callFile = (handle, {
     method = 'GET', stage = stageId, session = ownerSession.session, body = bytes, origin = allowedOrigin, mime = 'application/pdf',
   } = {}) => handle(new Request(url + '/functions/v1/private-files?stage=' + stage, {
@@ -313,6 +319,7 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   const direct = await users[0].api.from('accounts').update({name:'Unauthorized'}).eq('id', results[0].data);
   assert.ok(direct.error, 'direct table mutation must be denied');
   sql(`update public.memberships set status='Inactive' where organization_id='${org}' and user_id='${users[0].id}';`);
+  assert.equal((await users[0].api.rpc('workspace_access',{p_org:org})).error?.code,'42501');
   const stale = await users[0].api.from('accounts').select('id').eq('id', results[0].data);
   assert.ifError(stale.error); assert.deepEqual(stale.data, [], 'inactive membership must lose access with an existing token');
   const denied = await users[0].api.rpc('create_intake_record', {...args,p_key:randomUUID()});

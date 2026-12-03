@@ -102,6 +102,10 @@ export type Database = {
       }
       leads: {
         Row: {
+          department: string | null
+          website: string | null
+          hospital_address: string | null
+          pincode: string | null
           account_id: string | null
           contact_route: string | null
           display_number: number
@@ -149,6 +153,10 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          department?: string | null
+          website?: string | null
+          hospital_address?: string | null
+          pincode?: string | null
           account_id?: string | null
           contact_route?: string | null
           display_number?: never
@@ -196,6 +204,10 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          department?: string | null
+          website?: string | null
+          hospital_address?: string | null
+          pincode?: string | null
           account_id?: string | null
           contact_route?: string | null
           display_number?: never
@@ -676,6 +688,7 @@ export type Database = {
       }
       product_catalogue: { Args: { p_org: string; p_query?: Json; p_id?: string }; Returns: Json }
       workspace_queue_counts: { Args: { p_org: string }; Returns: Json }
+      field_record_gps: { Args: { p_org: string; p_record: string }; Returns: Json };
       field_review_map: { Args: { p_org: string; p_day: string; p_member?: string }; Returns: Json }
       product_command: { Args: { p_org: string; p_action: string; p_key: string; p_input: Json }; Returns: Json }
       product_share_contacts: { Args: { p_org: string; p_search?: string }; Returns: Json }

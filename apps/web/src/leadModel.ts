@@ -9,6 +9,7 @@ export type LeadRow = {
 };
 export type LeadData = {
   id: string; row_version: number; source_key: string; external_reference: string | null; prospect_name: string; customer_type: string | null;
+  department?: string | null; website?: string | null; hospital_address?: string | null; pincode?: string | null;
   contact_person: string | null; designation: string | null; mobile: string | null; alternate_mobile: string | null; email: string | null;
   contact_route: string | null; missing_contact_reason: string | null; city: string | null; state: string | null; country: string | null;
   account_id: string | null; priority: string; sales_stage: string; probability: number | null; budget: string | null;

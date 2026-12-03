@@ -85,7 +85,7 @@ const decimal = '(0|[1-9][0-9]{0,13})([.][0-9]{1,2})?';
 const distance = '(0|[1-9][0-9]{0,8})([.][0-9]{1,3})?';
 const code = '[A-Za-z][A-Za-z0-9_\\-]{0,30}';
 
-export function Expenses({ db, organization, membership }: { db: SupabaseClient<Database>; organization: string; membership: string }) {
+export function Expenses({ db, organization, membership, quick }: { db: SupabaseClient<Database>; organization: string; membership: string; quick?: number }) {
   const rpc = db as ExpenseClient;
   const [workspace, setWorkspace] = useState<Workspace>();
   const [visit] = useState(visitShortcut);
@@ -100,6 +100,10 @@ export function Expenses({ db, organization, membership }: { db: SupabaseClient<
   const [failure, setFailure] = useState('');
   const request = useRef<{ fingerprint: string; key: string } | null>(null);
   const pending = useRef(false);
+  useEffect(() => {
+    if (!quick) return;
+    setTab('entry');setCreating(true);setGrouping(false);setActive(undefined);
+  }, [quick]);
 
   useEffect(() => {
     let current = true;
@@ -514,7 +518,7 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
           geography: trips.find(trip => trip.id === draft.travel_id)?.draft.geography ?? blankLine.geography,
           travel_type: trips.find(trip => trip.id === draft.travel_id)?.draft.travel_type ?? blankLine.travel_type }] }))}>Add expense line</button>}
     </>}
-    <button disabled={busy}>Save draft</button>
+    <div className="lead-form-actions expense-save-actions"><button disabled={busy}>Save draft</button></div>
   </form>;
 }
 

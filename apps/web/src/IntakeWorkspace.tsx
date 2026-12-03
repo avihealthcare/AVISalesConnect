@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { StaffAdministration } from './StaffAdministration';
@@ -13,7 +13,8 @@ import { Dashboard } from './Dashboard';
 import { SalesField, type SalesFieldKind } from './SalesField';
 import { AviIcon } from './AviIcon';
 import type { LeadConsoleMetrics } from './leadModel';
-import {userManagementEnabled} from './workspaceFeatures';
+import { useAuth } from './AuthContext';
+import { MobileNavigation, MobileQuickActions, type QuickAction } from './MobileNavigation';
 import { FieldOperations } from './FieldOperations';
 import { Demonstrations } from './Demonstrations';
 import { ProductCatalogue } from './ProductCatalogue';
@@ -22,7 +23,6 @@ import { RecordSearch } from './RecordSearch';
 
 type Screen = 'home' | 'accounts' | 'leads' | 'opportunities' | 'administration' | 'settings' | 'distributors' | 'reports' | 'tenders' | 'expenses' | SalesFieldKind;
 type LeadView = 'all' | 'active' | 'overdue';
-type OrganizationMembership = { id: string; organization_id: string; organizations: { name: string } | null };
 
 const navigation: { id: Screen; label: string; permission?: string; salesField?: boolean }[] = [
   { id: 'home', label: 'Dashboard' }, { id: 'leads', label: 'Leads', permission: 'lead.read' },
@@ -68,10 +68,16 @@ function routePath(screen:Screen,name:string,destination:Screen) {
   return '/'+(routes[screen]??screen)+(detailScreens.has(screen)&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
 }
 
-export function IntakeWorkspace({ db, memberships, signOut, busy }: {
-  db: SupabaseClient<Database>; memberships: OrganizationMembership[]; signOut: () => void; busy: boolean;
+export function IntakeWorkspace({ db, signOut, busy }: {
+  db: SupabaseClient<Database>; signOut: () => void; busy: boolean;
 }) {
-  const [organization, selectOrganization] = useState(memberships[0].organization_id);
+  const { workspace, refreshAccess } = useAuth();
+  const memberships = workspace!.memberships;
+  const [preferredOrg, selectOrganization] = useState(memberships[0].organization_id);
+  const current = memberships.find(member => member.organization_id === preferredOrg) ?? memberships[0];
+  const organization = current.organization_id;
+  const [quick,setQuick] = useState<{ action: QuickAction; id: number }>();
+  const quickId = useRef(0);
   const [screen, setScreen] = useState<Screen>(()=>readRoute().screen);
   const [customerTab,setCustomerTab]=useState<'accounts'|'site'|'contact'>(()=>readRoute().customerTab);
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -88,12 +94,10 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
   const [initialName, setInitialName] = useState(()=>readRoute().name);
   const [initialView, setInitialView] = useState<LeadView>('all');
   const [dark, setDark] = useState(() => localStorage.getItem('salesconnect-color-mode') === 'dark');
-  const [access, setAccess] = useState<{ organization: string; permissions: Set<string>; modules:Set<string>; admin:boolean; userManagement:boolean }>();
-  const current = memberships.find(member => member.organization_id === organization);
-  const permissions = access?.organization === organization ? access.permissions : undefined;
-  const canViewSettings = access?.organization === organization && access.admin;
-  const canViewAdministration=canViewSettings;
-  const [accessRevision,refreshAccess]=useState(0);
+  const access = workspace!.access[organization];
+  const permissions = useMemo(() => new Set(access.permissions), [access.permissions]);
+  const canViewSettings = access.is_active && access.admin;
+  const canViewAdministration = canViewSettings;
   const canUseSearch = permissions?.has('account.read') || permissions?.has('lead.read');
   const [queues,setQueues]=useState<Partial<Record<Screen,number>>>({});
   useEffect(()=>{
@@ -109,41 +113,6 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
     window.addEventListener('focus',load);
     return ()=>{active=false;window.clearInterval(interval);window.removeEventListener('focus',load);};
   },[db,organization,screen]);
-  useEffect(() => {
-    let current = true;
-    async function loadAccess() {
-      const result=userManagementEnabled?await db.rpc('workspace_access',{p_org:organization}):undefined;
-      if(!current)return;
-      if(!result||result.error?.code==='PGRST202'){
-        const [grants,roles]=await Promise.all([
-          db.from('role_permissions').select('permission_code').eq('organization_id',organization),
-          db.from('roles').select('id').eq('organization_id',organization).eq('code','super_admin').limit(1),
-        ]);
-        if(!current)return;
-        const legacy=new Set((grants.data??[]).map(row=>row.permission_code));
-        const modules=new Set(['dashboard','tenders','expenses']);
-        for(const item of navigation){
-          const slug=moduleForScreen[item.id];
-          if(slug&&item.permission&&legacy.has(item.permission))modules.add(slug);
-        }
-        if(legacy.has('site.read')||legacy.has('contact.read'))modules.add('customers');
-        setAccess({organization,permissions:legacy,modules,admin:!roles.error&&Boolean(roles.data?.length),userManagement:false});
-        return;
-      }
-      if(result.error){setAccess({organization,permissions:new Set(),modules:new Set(),admin:false,userManagement:false});return;}
-      const data=result.data as unknown as {admin:boolean;modules:string[];permissions:string[]};
-      setAccess({organization,permissions:new Set(data.permissions),modules:new Set(data.modules),admin:data.admin,userManagement:true});
-    }
-    void loadAccess();
-    return () => { current = false; };
-  }, [db, organization,accessRevision]);
-
-  useEffect(()=>{
-    const check=()=>refreshAccess(value=>value+1);
-    window.addEventListener('focus',check);
-    return ()=>window.removeEventListener('focus',check);
-  },[]);
-
   useEffect(()=>{
     let current=true;
     void db.from('profiles').select('display_name').limit(1).maybeSingle().then(({data})=>{
@@ -181,7 +150,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
     setCustomerTab(destination==='contact'||destination==='site'?destination:'accounts');
     const path=routePath(next,name,destination);
     if(window.location.pathname!==path)window.history.pushState(null,'',path);
-    setScreen(next);setNotificationOpen(false);
+    setScreen(next);setNotificationOpen(false);setQuick(undefined);
     setSearchTerm('');
     setInitialName(name);
     setInitialView(view);
@@ -189,22 +158,49 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
   }
   useEffect(()=>{
     const restore=()=>{const route=readRoute();setScreen(route.screen);setCustomerTab(route.customerTab);
-      setInitialName(route.name);setInitialView('all');setSearchTerm('');setNavigationOpen(false);};
+      setInitialName(route.name);setInitialView('all');setQuick(undefined);setSearchTerm('');setNavigationOpen(false);};
     window.addEventListener('popstate',restore);
     return ()=>window.removeEventListener('popstate',restore);
   },[]);
   const selected = navigation.find(item => item.id === screen);
   const allowed=(item:typeof navigation[number])=>{
     if(item.id==='administration'||item.id==='settings')return Boolean(canViewSettings);
-    if(!access||access.organization!==organization)return item.id==='home';
+    if(!access.is_active)return false;
     if(access.admin)return true;
     const slug=moduleForScreen[item.id];
-    return Boolean(slug&&access.modules.has(slug));
+    return Boolean(slug&&(access.modules.includes(slug)||!access.userManagement&&
+      (item.permission&&permissions.has(item.permission)||item.id==='accounts'&&(permissions.has('site.read')||permissions.has('contact.read')))));
   };
-  const restricted=Boolean(selected&&permissions&&!allowed(selected));
+  const restricted=Boolean(selected&&!allowed(selected));
   const labelFor=(item:typeof navigation[number])=>item.id==='administration'&&!access?.userManagement?'Administration':item.label;
   const title = searchTerm ? 'Search' : selected ? labelFor(selected) : '';
+  const can = (id: Screen, grant?: string) => {
+    const item = navigation.find(entry => entry.id === id);
+    return !!item && allowed(item) && (!grant || permissions.has(grant));
+  };
+  const quickActions: QuickAction[] = [];
+  if (can('leads','lead.create')) quickActions.push('add-lead');
+  if (can('visit','visit.create')) quickActions.push('check-in');
+  if (can('visit','visit.read')) quickActions.push('record-visit');
+  if (can('accounts','account.create')) quickActions.push('add-hospital');
+  if (can('accounts','contact.create')) quickActions.push('add-contact');
+  if (can('expenses')) quickActions.push('expense');
+  if (can('task','task.create')) quickActions.push('follow-up');
+  function launch(action: QuickAction) {
+    const destination = { 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'check-in':'visit',
+      'record-visit':'visit', 'add-hospital':'accounts', 'add-contact':'contact',
+      'expense':'expenses', 'follow-up':'task' } as const;
+    go(destination[action]);
+    setQuick({ action, id: ++quickId.current });
+  }
+  const toggleTheme = () => {
+    setDark(!dark);
+    localStorage.setItem('salesconnect-color-mode',dark?'light':'dark');
+  };
   return <div className="sales-shell" data-theme={dark ? 'dark' : 'light'} data-nav-open={navigationOpen} data-collapsed={collapsed}>
+    <MobileNavigation screen={searchTerm ? '' : screen} items={navigation.filter(allowed).map(item=>({
+      id:item.id,label:labelFor(item),open:()=>go(item.id),count:queues[item.id],
+    }))} actions={quickActions} launch={launch} dark={dark} toggleTheme={toggleTheme} signOut={signOut} busy={busy}/>
     <a className="skip-link" href="#workspace-content">Skip to content</a>
     <aside className="sales-sidebar" id="sales-navigation">
       <div className="sales-brand"><span className="sales-mark" aria-hidden="true">AVI</span>
@@ -246,9 +242,7 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
               if(screen!=='leads'||searchTerm) {go('leads');setNotificationOpen(true);}
               else setNotificationOpen(value=>!value);
             }}><AviIcon name="bell" size={18}/>{Boolean(consoleMetrics?.unread)&&<span className="avi-unread"><span className="avi-sr-only">Unread notifications</span></span>}</button>}
-          <button className="secondary avi-icon-button" aria-label={dark?'Switch to light mode':'Switch to dark mode'} onClick={()=>{
-            setDark(!dark);localStorage.setItem('salesconnect-color-mode',dark?'light':'dark');
-          }}><AviIcon name={dark?'sun':'moon'} size={18}/></button>
+          <button className="secondary avi-icon-button" aria-label={dark?'Switch to light mode':'Switch to dark mode'} onClick={toggleTheme}><AviIcon name={dark?'sun':'moon'} size={18}/></button>
           <details className="avi-profile-menu">
             <summary aria-label="User profile"><span>{initials}</span><AviIcon name="chevron" size={13}/></summary>
             <div><strong>{profile||'Signed-in user'}</strong><small>{current?.organizations?.name}</small>
@@ -260,18 +254,19 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
         </div>
       </header>
       <main className="sales-content" id="workspace-content" tabIndex={-1}>
-        {!permissions&&screen!=='home' ? <p role="status">Checking module access…</p> : restricted&&!searchTerm ? <section className="panel"><h1>Access Restricted</h1><p>Contact your administrator for access to this module.</p>{access?.modules.has('dashboard')&&<button onClick={()=>go('home')}>Go to Dashboard</button>}</section> : searchTerm ? <RecordSearch key={organization + searchTerm} db={db} organization={organization} term={searchTerm} open={go} /> : <>
+        {restricted&&!searchTerm ? <section className="panel"><h1>Access Restricted</h1><p>Contact your administrator for access to this module.</p>{can('home')&&<button onClick={()=>go('home')}>Go to Dashboard</button>}</section> : searchTerm ? <RecordSearch key={organization + searchTerm} db={db} organization={organization} term={searchTerm} open={go} /> : <>
+        {screen === 'home' && <MobileQuickActions actions={quickActions} launch={launch}/> }
         {screen === 'home' && <Dashboard key={organization} db={db} organization={organization} permissions={permissions}
           openLeads={() => go('leads')} openActiveLeads={() => go('leads', '', 'active')}
           openOverdueLeads={() => go('leads', '', 'overdue')}
           openAccounts={() => go('accounts')} openOpportunities={() => go('opportunities')} openPlan={id=>go('visit',id)} />}
         {screen==='administration'&&canViewAdministration&&(access?.userManagement
-          ? <UserManagement key={organization} db={db} organization={organization} onChanged={()=>refreshAccess(value=>value+1)}/>
+          ? <UserManagement key={organization} db={db} organization={organization} onChanged={refreshAccess}/>
           : <StaffAdministration key={organization} db={db} organization={organization}/>)}
         {screen === 'settings' && canViewSettings && <PolicySettings key={organization} db={db} organization={organization} />}
         {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id}
           selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
-        {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} />}
+        {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} quick={quick?.action==='expense'?quick.id:undefined} />}
         {screen === 'product' && permissions?.has('product.read') && <ProductCatalogue key={organization} db={db} organization={organization}
           selectedId={initialName||undefined} navigate={id=>go('product',id??'')} />}
         {screen === 'demo' && permissions?.has('demo.read') && <Demonstrations key={organization} db={db} organization={organization}
@@ -282,11 +277,11 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
           <section className="panel"><h1>Reports</h1><p>Your lead and opportunity permissions determine which reports are available.</p></section>)}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
-            canLogExpense={!!access?.modules.has('expenses')} kind={screen as FieldKind} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
+            canLogExpense={can('expenses')} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
-          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} />}
+          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} />}
         {screen==='accounts'&&permissions&&<section aria-label="Customers">
           <nav className="lead-detail-tabs" aria-label="Customer workspace">
             {([['accounts','Accounts','account.read'],['site','Sites & Branches','site.read'],['contact','Contacts','contact.read']] as const)
@@ -298,8 +293,8 @@ export function IntakeWorkspace({ db, memberships, signOut, busy }: {
             <SalesField key={organization+'site'} db={db} organization={organization} kind="site"/>
           : customerTab==='contact'&&permissions.has('contact.read')||!permissions.has('account.read') ?
             <CustomerWorkspace key={organization+'contact'+initialName} db={db} organization={organization} initialName={initialName}
-              mode="contacts" openLead={reference=>go('leads',reference)}/>
-          : <CustomerWorkspace key={organization+initialName} db={db} organization={organization} initialName={initialName} mode="accounts"
+              mode="contacts" quick={quick?.action==='add-contact'?quick.id:undefined} openLead={reference=>go('leads',reference)}/>
+          : <CustomerWorkspace key={organization+initialName} db={db} organization={organization} initialName={initialName} mode="accounts" quick={quick?.action==='add-hospital'?quick.id:undefined}
               canAssign={permissions.has('lead.create')&&permissions.has('lead.read')} canManageLeads={permissions.has('lead.manage')}
               canAddSite={permissions.has('site.create')&&permissions.has('site.read')}
               membership={current?.id} openLead={reference=>go('leads',reference)}/>}

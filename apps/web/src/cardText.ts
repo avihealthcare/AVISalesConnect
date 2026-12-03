@@ -2,8 +2,8 @@ import type { CardField, CardFields } from './visitingCardModel';
 
 export type CardLine = { text: string; confidence: number };
 type Rating = NonNullable<CardFields[CardField]>['confidence'];
-const hospitalWords = /\b(hospitals?|clinics?|medical (?:cent(?:re|er)|college|institute)|health\s?care|nursing home|health (?:cent(?:re|er)|system)|diagnostic (?:cent(?:re|er)|services)|children'?s (?:care|cent(?:re|er)))\b/i;
-const roleWords = /\b(neonatologist|p(?:ae|e)diatrician|intensivist|an(?:ae|e)sthesiologist|biomedical engineer|purchase manager|consultant|surgeon|medical officer|director|head of|professor|administrator|procurement officer|nursing (?:in.?charge|superintendent))\b/i;
+const hospitalWords = /\b(hospitals?|clinics?|medical (?:cent(?:re|er)|college|institute)|health\s?care|distributors?|surgicals?|enterprises|(?:pvt|private)\.? (?:ltd|limited)|nursing home|health (?:cent(?:re|er)|system)|diagnostic (?:cent(?:re|er)|services)|children'?s (?:care|cent(?:re|er)))\b/i;
+const roleWords = /\b(neonatologist|p(?:ae|e)diatrician|intensivist|an(?:ae|e)sthesiologist|biomedical engineer|purchase manager|consultant|surgeon|medical officer|director|head of|professor|administrator|procurement officer|proprietor|owner|nursing (?:in.?charge|superintendent))\b/i;
 const addressWords = /\b(road|rd\.?|street|lane|avenue|floor|building|sector|plot|near|opposite|opp\.?|nagar|marg|colony|block)\b/i;
 const salutationPattern = /^(Dr|Prof|Mr|Mrs|Ms|Shri|Smt)\.?\s+/i;
 const degrees = /\b(?:MBBS|M\.B\.B\.S\.?|MD|M\.D\.?|MS|DCH|DNB|DM|MCh|FRCP|MRCP|Fellowship)\b/i;
@@ -45,7 +45,9 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   for (const {text, confidence} of lines) {
     const email = text.match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/i)?.[0];
     if (email) emails.push({value:email.toLowerCase(),confidence});
-    const website = text.replace(email ?? '\u0000', '').match(/(?:https?:\/\/|www\.|(?<=\bweb(?:site)?:\s))[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s]*)?/i)?.[0];
+    const withoutEmail = text.replace(email ?? '\u0000', '').trim();
+    const website = withoutEmail.match(/(?:https?:\/\/|www\.|(?<=\bweb(?:site)?:\s))[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s]*)?/i)?.[0] ??
+      withoutEmail.match(/^(?:[a-z0-9-]+\.)+(?:in|com|org|net|edu)(?:\/[^\s]*)?$/i)?.[0];
     if (website) websites.push({value:website.replace(/[,.]+$/, '').replace(/^(?!https?:\/\/)/i,'https://'),confidence});
     for (const match of text.matchAll(/(?<![\w@])(?:\+?\d[\d(). -]{7,}\d)(?!\w)/g)) {
       const phone = normalizeCardPhone(match[0]);
@@ -129,8 +131,12 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   }
   const locationSide = lines.find(line=>addressLabel.test(line.text)||addressWords.test(line.text))?.sideIndex ?? locations[0]?.sideIndex;
   if (locationSide!==undefined) {
-    const address = lines.filter(line=>line.sideIndex===locationSide && line.confidence >= 45 &&
-      (addressLabel.test(line.text) || addressWords.test(line.text) || locations.includes(line))&&!territoryLabel.test(line.text));
+    const start = lines.findIndex(line=>line.sideIndex===locationSide&&(addressLabel.test(line.text)||addressWords.test(line.text)));
+    const last = lines.reduce((latest,line,index)=>line.sideIndex===locationSide&&locations.includes(line)?index:latest,-1);
+    const address = lines.filter((line,index)=>line.sideIndex===locationSide && line.confidence >= 45 &&
+      (addressLabel.test(line.text) || addressWords.test(line.text) || locations.includes(line) ||
+        (start >= 0 && index > start && index < last && !/@|https?:|www\.|\b(?:mobile|phone|email|fax|whatsapp)\b/i.test(line.text)))
+      && !territoryLabel.test(line.text));
     if (address.length) set('hospital_address',address.map(line=>line.text.replace(addressLabel,'')).join(', '),
       Math.min(...address.map(line=>line.confidence)),true);
   }

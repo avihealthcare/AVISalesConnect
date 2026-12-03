@@ -208,7 +208,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
         <h2>Overview</h2>
         <Facts rows={[
           ['Lead source',label(workspace,'source',data.source_key)], ['External inquiry reference',data.external_reference],
-          ['Customer type',data.customer_type], ['Location',[data.city,data.state,data.country].filter(Boolean).join(', ') || null],
+          ['Customer type',data.customer_type], ['Address',data.hospital_address], ['Pincode',data.pincode], ['Website',data.website], ['Location',[data.city,data.state,data.country].filter(Boolean).join(', ') || null],
           ['Territory',workspace.territories.find(item => item.id === lead.territory)?.name], ['Created',dateTime(data.ingested_at)],
           ['Received',dateTime(data.received_at)], ['Created by',lead.created_name], ['Last updated',dateTime(data.updated_at)],
           ['Last updated by',lead.updated_name], ['Estimated budget',money(data.budget)], ['Expected order value',money(data.expected_value)],
@@ -240,7 +240,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab, setTab,
       </>}
       {tab === 'Products and Requirements' && <><h2>{tab}</h2><ProductRows rows={lead.products} />{data.requirement_text && <p className="requirement">{data.requirement_text}</p>}</>}
       {tab === 'Contacts' && <><h2>Contacts</h2><Facts rows={[
-        ['Contact person',data.contact_person],['Designation',data.designation],['Mobile',data.mobile],
+        ['Contact person',data.contact_person],['Designation',data.designation],['Department',data.department],['Mobile',data.mobile],
         ['Alternate mobile',data.alternate_mobile],['Email',data.email],['Original contact route',data.contact_route],
         ['Missing contact reason',data.missing_contact_reason],
       ]} /></>}

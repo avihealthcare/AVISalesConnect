@@ -246,6 +246,13 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal(row.details.end_evidence.raw,undefined);
     assert.equal((await db.query("select public.read_sales_field($1,'attendance_session') as data",[o1]))
       .rows[0].data.rows[0].details.end_evidence.raw,undefined);
+    const gpsRecord = (record,org=o1) => db.query(
+      'select public.field_record_gps($1,$2) as points',[org,record]).then(result=>result.rows[0].points);
+    assert.deepEqual(await gpsRecord(punch.id),[{event:'end',latitude:19.1,longitude:72.8,gps_accuracy_meters:12}]);
+    assert.deepEqual(await gpsRecord(punch.id,o2),[]);
+    const workspaceAccess=(await db.query('select public.workspace_access($1) as data',[o1])).rows[0].data;
+    assert.ok(workspaceAccess.is_active);
+    assert.equal(typeof workspaceAccess.can_view_tender_financials,'boolean');
     await assert.rejects(db.query('select private.expire_employee_gps()'),{code:'42501'});
     await assert.rejects(db.query('select * from private.employee_gps_evidence'),{code:'42501'});
     await db.exec('reset role');
@@ -259,6 +266,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await db.query('update private.employee_gps_evidence set expires_at=now() where record_id=$1',[punch.id]);
     assert.equal((await db.query('select private.expire_employee_gps() as count')).rows[0].count,1);
     await db.exec('set role authenticated');
+    assert.deepEqual(await gpsRecord(punch.id),[]);
     assert.equal((await fieldRead('attendance_session')).rows[0].details.end_evidence.accuracy_meters,12);
     await assert.rejects(fieldRead('attendance_session',{},o2),{code:'42501'});
     const settings=await fieldRead('settings');
@@ -276,6 +284,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal(workspace.catalog.filter(entry => entry.kind==='stage').length,16);
     const createInput = { fields:{ customer:'Synthetic lead workflow',source:'indiamart',contact:'Synthetic buyer',
       external_reference:'INQUIRY-001',mobile:'+91 90000 00001',email:'Pilot@Example.invalid',stage:'demo_requested',
+      department:'NICU',website:'https://example.invalid',hospital_address:'1 Synthetic Road',pincode:'400001',
       requirements:'Synthetic equipment',priority:'Hot',next_action:'Confirm demo',value:'4500.25',received_at:'2025-01-01T00:00:00Z' },
       products:[{category:'Test',model:'Synthetic warmer',quantity:'1',estimated_unit_price:'2500.25'},
         {category:'Test',model:'Synthetic monitor',quantity:'2',estimated_unit_price:'1000.00'}] };
@@ -285,6 +294,9 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.deepEqual(await leadCommand('create',createInput,newLeadKey),created);
     await assert.rejects(leadCommand('create',createInput),{code:'23505'});
     let record = await leadRead({},created.id);
+    assert.equal(record.data.department,'NICU');
+    assert.equal(record.data.website,'https://example.invalid');
+    assert.equal(record.data.pincode,'400001');
     assert.equal(record.products.length,2);
     assert.equal(record.data.sales_stage,'demo_requested');
     assert.equal(record.data.mobile,'+919000000001');
@@ -521,7 +533,9 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       purpose:'New Customer Introduction',provisional:true,exception:'Synthetic indoor exception'});
     const temporary=(await fieldRead('visit')).rows.find(row=>row.id===temporaryVisit.id);
     await assert.rejects(fieldAction('visit','verify_customer',{id:temporary.account_id}),{code:'42501'});
-    await fieldAction('visit','finish',{id:temporaryVisit.id,version:temporary.version,outcome:'No Decision',exception:'Synthetic checkout exception'});
+    await fieldAction('visit','finish',{id:temporaryVisit.id,version:temporary.version,outcome:'No Decision',exception:'Synthetic checkout exception',
+      gps:{lat:19.1,lon:72.8,accuracy:12,captured_at:new Date().toISOString()}});
+    assert.equal((await gpsRecord(temporaryVisit.id))[0].gps_accuracy_meters,12);
     await assert.rejects(fieldAction('visit','review_location',{id:temporaryVisit.id,version:2,status:'Approved',reason:'Self review'}),{code:'42501'});
     await assert.rejects(db.query("select public.reserve_file_stage($1,$2,$3,'Synthetic visit.pdf','business_document','application/pdf',50)",
       [o1,temporaryVisit.id,crypto.randomUUID()]),{code:'42501'});

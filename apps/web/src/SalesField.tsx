@@ -1,3 +1,4 @@
+import { getCurrentPositionRobust } from './geolocation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -49,23 +50,22 @@ const indiaTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeSt
 
 function LocationEvidence({ point, onLocation }: { point: Location | null; onLocation: (point: Location | null) => void }) {
   const [status, setStatus] = useState('');
-  function capture() {
-    onLocation(null);
-    if (!navigator.geolocation) {
-      setStatus('Location is unavailable on this device. Enter the reason below.');
-      return;
-    }
-    setStatus('Getting your location…');
-    navigator.geolocation.getCurrentPosition(position => {
-      const { latitude, longitude, accuracy } = position.coords;
-      onLocation({ lat: latitude, lon: longitude, accuracy });
-      setStatus(`Location captured with ${Math.round(accuracy)} m accuracy.`);
-    }, () => setStatus('Location could not be captured. Enter an exception reason.'), {
-      enableHighAccuracy: true, maximumAge: 0, timeout: 10000,
-    });
+  const controller=useRef<AbortController | undefined>(undefined);
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  async function capture() {
+    if(controller.current)return;
+    const reading=new AbortController();
+    controller.current=reading;
+    onLocation(null);setBusy(true);setStatus('Acquiring GPS lock…');
+    const result=await getCurrentPositionRobust(meters=>setStatus(`Acquiring GPS lock… ±${Math.round(meters)} m`),reading.signal);
+    if(reading.signal.aborted)return;
+    onLocation(result.gps??null);
+    setStatus(result.gps?`Location captured with ${Math.round(result.gps.accuracy)} m accuracy.`:result.message??'');
+    controller.current=undefined;setBusy(false);
   }
   return <>
-    <button type="button" className="secondary" onClick={capture}>Capture current location</button>
+    <button type="button" className="secondary" onClick={capture} disabled={busy}>Capture current location</button>
     {status && <p role="status">{status}</p>}
     <label>Location exception reason <input name="exception" maxLength={500} minLength={3} required={!point} /></label>
   </>;

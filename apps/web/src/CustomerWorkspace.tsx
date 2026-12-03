@@ -24,7 +24,7 @@ const auditLabels: Record<string,string> = {'account.create':'Customer created',
 const kindLabels: Record<string,string> = {visit:'Field visit',demo:'Demonstration',
   site:'Customer site'};
 
-type Props = { db:SupabaseClient<Database>; organization:string; mode:'accounts'|'distributors'|'contacts'; initialName?:string; openLead:(reference:string)=>void;canAssign?:boolean;canManageLeads?:boolean;canAddSite?:boolean;membership?:string };
+type Props = { db:SupabaseClient<Database>; organization:string; mode:'accounts'|'distributors'|'contacts'; initialName?:string;quick?:number; openLead:(reference:string)=>void;canAssign?:boolean;canManageLeads?:boolean;canAddSite?:boolean;membership?:string };
 type Destination = {kind:'accounts'|'contacts';id:string};
 type Modal = 'create'|'edit'|'contact_create'|'contact_edit'|'site'|'import';
 
@@ -45,7 +45,7 @@ function Facts({ entries }: { entries: [string,string|null|undefined][] }) {
   return <dl className="lead-facts">{entries.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'—'}</dd></div>)}</dl>;
 }
 
-export function CustomerWorkspace({ db, organization, mode, initialName='', openLead, canAssign=false,canManageLeads=false,canAddSite=false,membership }: Props) {
+export function CustomerWorkspace({ db, organization, mode, initialName='', quick, openLead, canAssign=false,canManageLeads=false,canAddSite=false,membership }: Props) {
   const [search,setSearch]=useState(initialName);
   const [category,setCategory]=useState('');
   const [status,setStatus]=useState('');
@@ -112,6 +112,13 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', open
   function back() {
     setTrail(previous=>previous.slice(0,-1));setTab('Overview');setRecord(undefined);setLoadingError('');setError('');setNotice('');
   }
+  const openedQuick = useRef<number>(0);
+  useEffect(() => {
+    if (!quick || !listing?.can_create || openedQuick.current === quick) return;
+    openedQuick.current = quick;
+    setModal(mode==='contacts'?'contact_create':'create');
+    setError('');setNotice('');
+  }, [quick, listing?.can_create, mode]);
   function edit(next:Modal) {setError('');setNotice('');setModal(next);}
   async function save(action:string,input:Json) {
     if(busy || !input || typeof input!=='object' || Array.isArray(input)) return false;

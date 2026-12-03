@@ -8,7 +8,7 @@ import { cardAccept, cardFileLimit, uploadCardImages, type CardFields, type Card
 
 type Side = 'front' | 'back';
 type Crop = Record<'left' | 'top' | 'right' | 'bottom', number>;
-type CardImage = { file: File; image: HTMLImageElement; turns: number; crop: Crop };
+type CardImage = { file: File; image: HTMLCanvasElement; turns: number; crop: Crop };
 const emptyCrop: Crop = { left:0,top:0,right:0,bottom:0 };
 const emptyMatch = { customer:'',mobile:'',alternate_mobile:'',email:'' };
 const sideTitle = { front:'Front side',back:'Back side' };
@@ -23,18 +23,40 @@ async function decode(file: File) {
       return image;
     } finally { URL.revokeObjectURL(url); }
   };
-  try { return await load(file); }
+  function rasterize(image: CanvasImageSource, width: number, height: number) {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 2000 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Image previews are unavailable in this browser.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  async function oriented(blob: Blob) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const image = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+        try { return rasterize(image, image.width, image.height); }
+        finally { image.close(); }
+      } catch { /* Native image decode is also EXIF-aware on iOS. */ }
+    }
+    const image = await load(blob);
+    return rasterize(image, image.naturalWidth, image.naturalHeight);
+  }
+  try { return await oriented(file); }
   catch (error) {
     if (!/hei[cf]/i.test(file.type) && !/\.hei[cf]$/i.test(file.name)) throw error;
     const { heicTo } = await import('heic-to/csp');
-    return load(await heicTo({ blob:file, type:'image/jpeg', quality:0.94 }));
+    return oriented(await heicTo({ blob:file, type:'image/jpeg', quality:0.94 }));
   }
 }
 
 function draw(canvas: HTMLCanvasElement, card: CardImage, limit = 1600) {
   const { image, turns, crop } = card;
-  const width = image.naturalWidth * (100 - crop.left - crop.right) / 100;
-  const height = image.naturalHeight * (100 - crop.top - crop.bottom) / 100;
+  const { width: naturalWidth, height: naturalHeight } = image;
+  const width = naturalWidth * (100 - crop.left - crop.right) / 100;
+  const height = naturalHeight * (100 - crop.top - crop.bottom) / 100;
   const scale = Math.min(1, limit / Math.max(width,height));
   const outputWidth = Math.max(1,Math.round(width*scale));
   const outputHeight = Math.max(1,Math.round(height*scale));
@@ -46,7 +68,7 @@ function draw(canvas: HTMLCanvasElement, card: CardImage, limit = 1600) {
   context.fillRect(0,0,canvas.width,canvas.height);
   context.translate(canvas.width/2, canvas.height/2);
   context.rotate(turns * Math.PI/2);
-  context.drawImage(image,image.naturalWidth*crop.left/100,image.naturalHeight*crop.top/100,width,height,
+  context.drawImage(image,naturalWidth*crop.left/100,naturalHeight*crop.top/100,width,height,
     -outputWidth/2,-outputHeight/2,outputWidth,outputHeight);
 }
 function jpeg(canvas: HTMLCanvasElement) {
@@ -56,7 +78,7 @@ function jpeg(canvas: HTMLCanvasElement) {
 function preparedImage(card: CardImage) {
   const canvas = document.createElement('canvas');
   draw(canvas,card);
-  return jpeg(canvas);
+  return canvas;
 }
 
 function CardPreview({ card, name, busy, zoom = 1 }: { card:CardImage;name:string;busy?:boolean;zoom?:number }) {
@@ -225,8 +247,8 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
     active.current=true;setWorking('extract');setError('');setNotice('');
     setOcrProgress('Preparing on-device text recognition…');
     try {
-      const front=await preparedImage(images.front);
-      const back=addBack&&images.back ? await preparedImage(images.back) : undefined;
+      const front=preparedImage(images.front);
+      const back=addBack&&images.back ? preparedImage(images.back) : undefined;
       const { extractCardFields } = await import('./cardOCR');
       const result=await extractCardFields(back?[front,back]:[front],(side,total)=>
         setOcrProgress(`Reading ${side===1?'front':'back'} side (${side} of ${total})…`));
@@ -306,7 +328,7 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
           }}>Rotate 90°</button>
         </div>
       </aside>
-      <LeadForm workspace={workspace} save={save} onClose={requestClose} busy={working==='save'} error={error}
+      <LeadForm db={db} organization={organization} workspace={workspace} save={save} onClose={requestClose} busy={working==='save'} error={error}
         card={{fields,matches,checking,matchError,onMatchInput:setInputs}}/>
     </div>}
   </LeadDialog>;

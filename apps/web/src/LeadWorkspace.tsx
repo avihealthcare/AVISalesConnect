@@ -1,3 +1,4 @@
+import type { QuickLaunch } from './MobileNavigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -51,9 +52,9 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
 }
 
-export function LeadWorkspace({ db, organization, membership, canEditOwn, canConvertOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView }: {
+export function LeadWorkspace({ db, organization, membership, canEditOwn, canConvertOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch }: {
   db: SupabaseClient<Database>; organization: string; membership:string; canEditOwn:boolean; canConvertOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
-  notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string;
+  notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string; quick?: QuickLaunch;
 }) {
   const preferenceKey=`avi-lead-views:${organization}:${membership}`;
   const [preferences,setPreferences]=useState(()=>getPreferences(preferenceKey));
@@ -253,6 +254,14 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   }
 
   useEffect(()=>{if(revision>0)refreshMetrics();},[revision,refreshMetrics]);
+  const openedQuick = useRef<number>(0);
+  useEffect(() => {
+    if (!quickLaunch || !listing?.can_create || openedQuick.current === quickLaunch.id) return;
+    if (quickLaunch.action !== 'manual' && quickLaunch.action !== 'scan') return;
+    openedQuick.current = quickLaunch.id;
+    setDialog(quickLaunch.action === 'scan' ? 'scan' : 'create');
+    setError('');
+  }, [quickLaunch, listing?.can_create]);
   const canImport=listing?.can_create&&listing.catalog.some(item=>item.kind==='source'&&item.code==='csv'&&item.active);
   const mainViews=views.filter(([code])=>['all','mine','hot_tenders'].includes(code));
   const currentView=views.find(([code])=>code===view)?.[1]??'Lead views';
@@ -432,7 +441,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
         if(!another){setDialog(undefined);open(result.id,documents?'Documents':'Overview');announce(`${result.number} saved.`);}
       }}/>}
     {listing && (dialog==='create' || (dialog==='edit'&&activeDetail?.can_edit)) &&
-      <LeadEditor key={dialog} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
+      <LeadEditor key={dialog} db={db} organization={organization} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
     {dialog==='stage'&&listing&&activeDetail?.can_edit && <StageChange workspace={listing} lead={activeDetail} initialStage={stageChoice} busy={busy} error={error} onClose={clearInFlight}
       save={async (action,input)=>{if(await mutate(action,input)) {if(movingCard) openLead(undefined);setMovingCard(false);setDialog(undefined);}}} />}
     {movingCard&&!activeDetail&&!detailError&&<p role="status">Loading selected lead…</p>}

@@ -185,3 +185,9 @@ The migration removes retired module slugs from membership permission arrays. It
 ### QA workflow migration
 
 `20261202164205_qa_workflow_repairs.sql` adds scoped visit-map and badge queries. Contact departments preserve the account-level foreign key and materialize a selected standard department only when needed. Demo date edits reuse the booking exclusion constraint and append to the audit timeline. Tender PO quantity stays within the awarded quantity and bounds total dispatches. The migration adds a baseline expense policy for existing organizations with an active admin and no published expense policy. Bank, payment, and approval history stay in their existing ledgers.
+
+### Mobile field capture and workspace bootstrap
+
+The existing attendance and visit commands validate numeric latitude, longitude and accuracy. The retained coordinate table remains private and expires at 90 days. The new per-record lookup pairs unexpired points with the event's existing accuracy summary, checks the live session and action grant, and applies the owner or authorized reviewer scope. No duplicate coordinate columns are introduced. The workspace access response adds role, activity status and tender financial capability; cached copies are a display preference only. Forward recovery can revoke the coordinate lookup and restore the previous workspace response, with no data rewrite or loss.
+
+Fast lead capture adds nullable department, website, address and PIN columns to the existing lead row. The same scoped lead command writes them during create or edit with explicit length limits, using its existing version and idempotency rules. An edit from an older client preserves omitted values. Visiting-card attachments retain their original immutable extraction snapshot. Forward recovery should preserve the added contact fields while restoring the earlier editor.

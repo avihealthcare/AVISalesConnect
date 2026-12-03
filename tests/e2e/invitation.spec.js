@@ -93,7 +93,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('button',{name:'Manual Entry'}).click();
   const editor=page.getByRole('dialog',{name:'Add New Lead'});
   await editor.getByLabel('Lead source').selectOption('synthetic_campaign');
-  await editor.getByLabel('Hospital or organisation name').fill('Synthetic close and reopen');
+  await editor.getByLabel('Hospital / Organization Name').fill('Synthetic close and reopen');
   await editor.getByLabel('Email address').fill('reopen@example.invalid');
   await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Synthetic close and reopen',exact:true})).toBeVisible();

@@ -29,9 +29,14 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   expect(persisted).toBe(info.project.name==='desktop');
   await expect(page.getByRole('heading', { name: 'Verify your identity' })).toHaveCount(0);
   async function open(name) {
-    const menu = page.getByRole('button', { name: 'Menu', exact: true });
-    if ((page.viewportSize()?.width ?? 0) <= 700) await menu.click();
-    await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name, exact: true }).click();
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      const navigation=page.getByRole('navigation',{name:'Mobile navigation'});
+      if (name==='Leads') await navigation.getByRole('button',{name,exact:true}).click();
+      else {
+        await navigation.getByRole('button',{name:'More',exact:true}).click();
+        await page.getByRole('dialog',{name:'More',exact:true}).getByRole('button',{name,exact:true}).click();
+      }
+    } else await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name, exact: true }).click();
   }
 
   await open('Customers');
@@ -58,34 +63,40 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   await page.locator('summary').filter({hasText:'Add New Lead'}).click();
   await page.getByRole('button',{name:'Manual Entry'}).click();
   const editor=page.getByRole('dialog',{name:'Add New Lead'});
-  await editor.getByLabel('Hospital or organisation name').fill('Synthetic Inquiry');
+  await editor.getByLabel('Hospital / Organization Name').fill('Synthetic Inquiry');
   await editor.getByLabel('Lead source').selectOption('indiamart');
-  await editor.getByLabel('External inquiry reference').fill('SYN-2026-0001');
-  const localReceiptTime = await page.evaluate(() => {
-    const earlier = new Date(Date.now() - 60_000);
-    return new Date(earlier.getTime() - earlier.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  });
-  await page.getByLabel('Received at').fill(localReceiptTime);
-  await editor.getByLabel('Email address').fill('inquiry@example.invalid');
-  await editor.getByLabel('Lead priority').selectOption('Hot');
+  await editor.getByLabel('Email Address').fill('inquiry@example.invalid');
+  await editor.getByLabel('Department').fill('NICU');
+  await editor.getByLabel('Website',{exact:true}).fill('https://hospital.example.invalid');
+  await editor.getByLabel('Notes').fill('Synthetic referral notes');
+  for (const name of ['External inquiry reference','Received at','Lead number','Next action','Probability of conversion']) {
+    await expect(editor.getByLabel(name)).toHaveCount(0);
+  }
+  await editor.getByRole('button', { name: 'Create Lead',exact:true }).click();
+  await expect(page.getByRole('heading',{name:'Synthetic Inquiry',exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Email',exact:true})).toHaveAttribute('href',/^mailto:inquiry@example\.invalid\?subject=/);
+  await page.getByRole('button',{name:'Edit Lead',exact:true}).click();
+  const edit=page.getByRole('dialog',{name:/Edit /});
+  await expect(edit.getByLabel('Department')).toHaveValue('NICU');
+  await expect(edit.getByLabel('Website',{exact:true})).toHaveValue('https://hospital.example.invalid');
+  await edit.getByLabel('Link a visible customer').selectOption({ label: 'Synthetic Hospital' });
+  await edit.getByLabel('Lead priority').selectOption('Hot');
   if (info.project.name === 'desktop') {
-    await editor.getByLabel('Current sales stage').selectOption('demo_requested');
-    await editor.getByLabel('Next action').fill('Confirm the demonstration date');
-    await editor.getByLabel('Expected order value (INR)').fill('1250000');
-    await editor.getByLabel('Product specifications or requirements').fill('Synthetic equipment requirement');
+    await edit.getByLabel('Current sales stage').selectOption('demo_requested');
+    await edit.getByLabel('Next action').fill('Confirm the demonstration date');
+    await edit.getByLabel('Expected order value (INR)').fill('1250000');
+    await edit.getByLabel('Product specifications or requirements').fill('Synthetic equipment requirement');
     for (const [model,quantity,price] of [['Synthetic warmer','2','2000.50'],['Synthetic monitor','3','500.00']]) {
-      await editor.getByRole('button',{name:'Add product',exact:true}).click();
-      const product=editor.getByRole('group',{name:model.includes('warmer')?'Product 1':'Product 2'});
+      await edit.getByRole('button',{name:'Add product',exact:true}).click();
+      const product=edit.getByRole('group',{name:model.includes('warmer')?'Product 1':'Product 2'});
       await product.getByLabel('Product category').fill('Synthetic category');
       await product.getByLabel('Product model').fill(model);
       await product.getByLabel('Required quantity').fill(quantity);
       await product.getByLabel('Estimated unit price (INR)').fill(price);
     }
   }
-  await page.getByLabel('Link a visible customer').selectOption({ label: 'Synthetic Hospital' });
-  await editor.getByRole('button', { name: 'Create Lead',exact:true }).click();
-  await expect(page.getByRole('heading',{name:'Synthetic Inquiry',exact:true})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Email',exact:true})).toHaveAttribute('href',/^mailto:inquiry@example\.invalid\?subject=/);
+  await edit.getByRole('button', { name: 'Save Lead',exact:true }).click();
+  await expect(edit).toHaveCount(0);
   expect(pageErrors).toEqual([]);
   if (info.project.name === 'desktop') {
     await page.getByRole('button',{name:'Products and Requirements',exact:true}).click();

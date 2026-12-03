@@ -111,4 +111,10 @@ Local evidence on 1 Dec 2026 includes 23 passing tests and a successful producti
 
 ### 2026-12-02 — Cross-module QA sign-off
 
-Local validation passed 23 unit and database tests and 24 browser cases on desktop, tablet and phone. The navigation checks reported zero console errors and no horizontal page overflow across ten QA screens. Browser evidence includes manager role assignment and restricted administration, two-sided card capture, batch reset, private receipt attachment, attendance correction, visit mapping and DSR, tender compliance and reminders, and Zoho reimbursement export. Hosted validation for this QA release awaits rollout authorization.
+Local validation passed 23 unit and database tests and 24 browser cases on desktop, tablet and phone. The navigation checks reported zero console errors and no horizontal page overflow across ten QA screens. Browser evidence includes manager role assignment and restricted administration, two-sided card capture, batch reset, private receipt attachment, attendance correction, visit mapping and DSR, tender compliance and reminders, and Zoho reimbursement export.
+
+2026-12-03 — QA release live on Netlify. Signed-in Safari verified dashboard controls, role choices, attendance correction, expense receipt controls and visiting card capture controls. Hosted checks verified function authentication and CORS, default expense and mileage rules, scoped Manager access, IST attendance correction and queue badges, multi-lead checkout and task creation, and awarded PO/NOA tracking. Synthetic database changes were rolled back. See the progress log for release identifiers and evidence boundaries.
+
+### 2026-12-03 — Mobile workspace, OCR and GPS local acceptance
+
+The 26 passing browser cases cover same-tab permission hydration, repeated sign-in and token refresh events, RBAC, mobile navigation and quick editors, portrait and rotated cards including EXIF, duplicate review and batch capture, weak-GPS recovery, coordinate persistence and mobile visit checkout. The ten-screen overflow and browser-error checks passed at desktop, tablet and phone widths. The real local Auth/API/Storage test confirmed expired-session and inactive-member denial. The local migration and security advisor passed. Physical device location accuracy and hosted deployment remain separate verification.

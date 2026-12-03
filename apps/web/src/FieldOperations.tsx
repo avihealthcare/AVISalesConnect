@@ -1,4 +1,6 @@
-import {useEffect,useState} from 'react';
+import type { QuickLaunch } from './MobileNavigation';
+import {FieldCoordinates} from './FieldCoordinates';
+import {useEffect,useRef,useState} from 'react';
 import {AviIcon} from './AviIcon';
 import {FieldEntryEditor,type FieldEdit} from './FieldEntryEditor';
 import {RecordFiles} from './RecordFiles';
@@ -93,6 +95,8 @@ function Entries({rows,workspace,kind,onEdit,onPlan,db,org,today}:{rows:Entry[];
           {entry.details.start_evidence.accuracy_meters!=null&&<small> ±{Math.round(entry.details.start_evidence.accuracy_meters)} m</small>}</p>}
         {kind==='visit'&&entry.details.end_evidence&&<p className="muted">Check-out <Tone value={entry.details.end_evidence.verdict}/>
           {entry.details.end_evidence.accuracy_meters!=null&&' ±'+Math.round(entry.details.end_evidence.accuracy_meters)+' m'}</p>}
+        {kind==='visit' && (entry.details.start_evidence?.accuracy_meters!=null||entry.details.end_evidence?.accuracy_meters!=null) &&
+          <FieldCoordinates db={db} org={org} record={entry.id} revision={entry.version} visit/>}
         {entry.details.location_review&&<p className="muted">{entry.details.location_review.decision} · {entry.details.location_review.reviewer} · {entry.details.location_review.reason}</p>}
         {(entry.details.priority||entry.details.task_type)&&<p className="muted">{[entry.details.priority,entry.details.task_type].filter(Boolean).join(' · ')}</p>}
         <EntryActions {...{entry,workspace,kind,onEdit,onPlan,today}}/>
@@ -115,7 +119,7 @@ function Calendar({days,rows,workspace,kind,onEdit,onPlan,today}:{days:string[];
   </div></div>;
 }
 
-function Attendance({data,view,day,today,onEdit,now}:{data:FieldSnapshot;view:string;day:string;today:string;onEdit:(edit:FieldEdit)=>void;now:number}) {
+function Attendance({db,org,data,view,day,today,onEdit,now}:{db:FieldDb;org:string;data:FieldSnapshot;view:string;day:string;today:string;onEdit:(edit:FieldEdit)=>void;now:number}) {
   const month=day.slice(0,7);
   const first=month+'-01';
   const year=Number(month.slice(0,4));
@@ -177,7 +181,9 @@ function Attendance({data,view,day,today,onEdit,now}:{data:FieldSnapshot;view:st
         <td>{timeOnly(item.amendment?.start_at??item.punch?.planned_at)}</td>
         <td>{timeOnly(item.amendment?.end_at??item.punch?.ended_at)}</td>
         <td>{item.amendment?'Approved correction':item.punch?.details.start_evidence?.verdict??'—'}{item.punch?.details.overnight&&' · Overnight'}
-          {item.punch&&['Pending Review','Rejected'].includes(item.punch.status)&&<> · <Tone value={item.punch.status}/></>}</td></tr>)}</tbody>
+          {item.punch&&['Pending Review','Rejected'].includes(item.punch.status)&&<> · <Tone value={item.punch.status}/></>}
+          {item.punch&&(item.punch.details.start_evidence?.accuracy_meters!=null||item.punch.details.end_evidence?.accuracy_meters!=null) &&
+            <FieldCoordinates db={db} org={org} record={item.punch.id} revision={item.punch.version}/>}</td></tr>)}</tbody>
     </table></section>}
     {['My Corrections','Team Corrections'].includes(view)&&<section className="avi-data-card" aria-label={view}>
       {!(view==='My Corrections'?myCorrections:team).length&&<p className="field-empty">No corrections for this month.</p>}
@@ -239,8 +245,8 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   </section>;
 }
 
-export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense}:{db:FieldDb;org:string;kind:FieldKind;
-  initialPlan?:string;canLogExpense?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void}) {
+export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense,quick}:{db:FieldDb;org:string;kind:FieldKind;
+  initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void}) {
   const [snapshot,setSnapshot]=useState<FieldSnapshot>();
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -293,6 +299,20 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
 
   const ownRows=snapshot?.rows.filter(row=>row.owner_id===snapshot.actor)??[];
   const active=ownRows.find(row=>row.status==='Open');
+  const openedQuick=useRef<number>(0);
+  useEffect(()=>{
+    if(!quick||!snapshot||loading||openedQuick.current===quick.id)return;
+    if(kind==='task'&&quick.action==='follow-up'&&snapshot.can_create) {
+      setEdit({action:'create',day:today});
+    } else if(kind==='visit'&&quick.action==='record-visit') {
+      if(active&&snapshot.can_update)setEdit({action:'finish',entry:active});
+      else setMessage('Check in to a hospital before recording the visit.');
+    } else if(kind==='visit'&&quick.action==='check-in'&&snapshot.can_create) {
+      if(active)setMessage('A visit is already open. Record that visit before checking in again.');
+      else setEdit({action:'start',day:today});
+    } else return;
+    openedQuick.current=quick.id;
+  },[quick,snapshot,loading,kind,active,today]);
   const now=useClock(Boolean(active)&&(kind==='attendance_session'||kind==='visit'));
   const overdue=ownRows.filter(row=>row.planned_at&&Date.parse(row.planned_at)<Date.now()&&!['Completed','Cancelled'].includes(row.status));
   let rows=(owner!=='me'?snapshot?.rows:ownRows)??[];
@@ -331,7 +351,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
     </section>
     {error?<p role="alert" className="error">{error}</p>:!snapshot?<p role="status">Loading field records…</p>:<>
       {loading&&<p className="muted" role="status">Refreshing…</p>}
-      {kind==='attendance_session'?<Attendance data={snapshot} {...{view,day,today,now}} onEdit={setEdit}/>:
+      {kind==='attendance_session'?<Attendance db={db} org={org} data={snapshot} {...{view,day,today,now}} onEdit={setEdit}/>:
         isReport?<Report {...{db,org,day,owner,revision}} data={snapshot} onEdit={setEdit}/>:<>
         {kind==='visit'&&active&&<section className="panel field-punch" aria-label="Active visit"><div><h2>Visit in progress</h2>
           <p>{active.account_name??active.title}</p></div><div className="field-clock" aria-label="Elapsed visit time">{interval(active.planned_at,now)}</div>

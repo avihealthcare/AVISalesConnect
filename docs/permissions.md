@@ -83,3 +83,7 @@ An active organization session and Products access are required. Admins manage p
 ### QA manager and map access
 
 User Management offers Standard User, Manager and Admin. The Manager role extends lead visibility through explicit reporting lines and keeps each module grant separate. Reporting Manager changes reuse the audited staff-scope command with active membership and cycle checks. Task and approval badges use scoped aggregate counts. Visit map coordinates are available to Managers for accessible reporting-team records and to Administrators for accessible organization records, with the server excluding expired GPS evidence.
+
+### Mobile workspace and location evidence
+
+The session-scoped access response supplies role, enabled modules, active membership and tender financial visibility to the root workspace. Tab-local caching only affects what navigation renders. Database commands continue to check current grants and live sessions. Mobile tabs, the More sheet and shortcuts use these grants, and each existing editor still checks its own server capabilities. The coordinate lookup requires an active signed-in employee with the relevant attendance or visit read permission. A point is visible to its owner or an authorized manager or admin within the record's existing scope. The lookup excludes archived records and expired points. Ordinary field lists still omit raw coordinates.

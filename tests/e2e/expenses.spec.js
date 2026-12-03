@@ -16,8 +16,10 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   async function openExpenses() {
-    if ((page.viewportSize()?.width ?? 0) <= 700) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'More',exact:true}).click();
+      await page.getByRole('dialog',{name:'More',exact:true}).getByRole('button',{name:'Travel & Expenses',exact:true}).click();
+    } else await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Travel & expenses', exact: true })).toBeVisible();
   }
   await openExpenses();

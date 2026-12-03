@@ -37,3 +37,5 @@ The CRM resolves `/customers`, `/customers/sites` and `/customers/contacts` to t
 `/products` opens the Catalogue grid or table and Product Details. `/literature/:token` opens the scoped, expiring recipient page. The four retired workspaces have no navigation or application routes. Tender PO/NOA, fulfillment and payment are managed at `/tenders`.
 
 The QA release adds Map View to `/field-visits` for authorized managers and admins and adds visit widgets to `/dashboard`. The Reporting Manager dialog opens from `/users`. Expense Rules & KM Rates remains inside `/expenses`.
+
+The root auth provider preserves the requested destination through `/login` and resolves module access in memory. Below 768 px, the workspace shows the Home, Leads, Visits, Tasks and More navigation subject to staff grants. Home and the mobile quick-action button open the existing create, check-in, check-out, receipt and follow-up editors directly. The current detail route and browser history continue to use the same paths on desktop and mobile.

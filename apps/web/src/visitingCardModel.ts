@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
 
+export const captureFields = [
+  ['department','Department',120], ['website','Website',200], ['hospital_address','Address',500], ['pincode','Pincode',20],
+] as const;
 export const cardExtras = [
-  ['salutation','Salutation',40], ['qualifications','Qualifications',150], ['department','Department',120],
-  ['website','Website',200], ['hospital_address','Hospital address',500], ['pincode','PIN code',20],
+  ['salutation','Salutation',40], ['qualifications','Qualifications',150], ...captureFields,
 ] as const;
 type ExtraField = typeof cardExtras[number][0];
 export type CardField = ExtraField | 'contact' | 'customer' | 'designation' | 'mobile' | 'alternate_mobile' | 'email' | 'city' | 'state' | 'territory';
