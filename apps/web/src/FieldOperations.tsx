@@ -309,7 +309,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
       else setMessage('Check in to a hospital before recording the visit.');
     } else if(kind==='visit'&&quick.action==='check-in'&&snapshot.can_create) {
       if(active)setMessage('A visit is already open. Record that visit before checking in again.');
-      else setEdit({action:'start',day:today});
+      else setEdit({action:'start',day:today,lead:quick.lead});
     } else return;
     openedQuick.current=quick.id;
   },[quick,snapshot,loading,kind,active,today]);

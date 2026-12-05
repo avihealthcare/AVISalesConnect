@@ -60,8 +60,9 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await expect(page.getByRole('button', { name: 'Attachments', exact: true })).toHaveCount(0);
   }
   await open('Leads');
-  await page.locator('summary').filter({hasText:'Add New Lead'}).click();
-  await page.getByRole('button',{name:'Manual Entry'}).click();
+  if(info.project.name==='phone')await page.getByRole('button',{name:'Add New Lead',exact:true}).click();
+  else await page.locator('summary').filter({hasText:'Add New Lead'}).click();
+  await page.getByRole('button',{name:'Manual Lead Entry'}).click();
   const editor=page.getByRole('dialog',{name:'Add New Lead'});
   await editor.getByLabel('Hospital / Organization Name').fill('Synthetic Inquiry');
   await editor.getByLabel('Lead source').selectOption('indiamart');
@@ -115,7 +116,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     expect(await page.getByRole('banner').evaluate(element=>element.getBoundingClientRect().height)).toBe(56);
     await page.keyboard.press('Control+k');
     await expect(page.getByLabel('Search hospitals and leads')).toBeFocused();
-    await expect(page.getByRole('region',{name:'Lead performance'})).toContainText('₹12.5 L');
+    await expect(page.getByRole('region',{name:'Lead performance'})).toContainText('₹12.5L');
     await page.getByRole('row',{name:/Synthetic Inquiry/}).hover();
     await page.getByRole('button',{name:'Schedule demo for Synthetic Inquiry'}).click();
     const demo=page.getByRole('dialog',{name:'Schedule Demo',exact:true});
@@ -192,12 +193,16 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await open('Reports');
     await expect(page.getByRole('row', { name: 'CSV import 1' })).toBeVisible();
   }
+  if(info.project.name!=='desktop')await open('Customers');
   await page.getByLabel('Search hospitals and leads').fill('Synthetic Hospital');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Search results' })).toBeVisible();
   await page.getByRole('button', { name: 'Synthetic Hospital', exact: true }).click();
   await expect(page.getByLabel('Search by name')).toHaveValue('Synthetic Hospital');
+  await page.getByLabel('User profile').click();
   await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await expect(page.locator('.sales-shell')).toHaveAttribute('data-theme','dark');
+  await page.getByLabel('User profile').click();
   await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
   const scrollsHorizontally = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(scrollsHorizontally).toBe(false);

@@ -52,3 +52,18 @@ test('visiting-card intake checks raw image signatures independently of filename
   assert.equal(cardImageType(sample('000000186674797061766966000000006d6966316d696166')), null);
   assert.equal(cardImageType(Buffer.from('<svg><script>')), null);
 });
+
+test('organisation prominence excludes taglines and address lines, and a name can follow a designation', () => {
+  const fields = readCardFields([[
+    {text:'Your Healthcare Partner',confidence:98,height:80},
+    {text:'12 Hospital Road, Mumbai 400001',confidence:98,height:60},
+    {text:'SYNTHETIC DIAGNOSTICS LLP',confidence:89,height:58},
+    {text:'Biomedical Engineer',confidence:90,height:18},
+    {text:'SUNDER LAL',confidence:92,height:22},
+    {text:'022 2345 6789',confidence:92,height:18},
+  ]]);
+  assert.equal(fields.customer.value,'SYNTHETIC DIAGNOSTICS LLP');
+  assert.equal(fields.contact.value,'SUNDER LAL');
+  assert.equal(fields.designation.value,'Biomedical Engineer');
+  assert.equal(fields.mobile.value,'+912223456789');
+});

@@ -73,6 +73,7 @@ test('catalogue imports products, shows priced slabs and prepares a revocable br
   const workbook=read(await readFile(await download.path()));
   const rows=utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1});
   expect(rows.find(row=>row[0]===sku)).toContain('00189099');
+  await page.getByLabel('User profile').click();
   await page.getByRole('button',{name:'Switch to dark mode',exact:true}).click();
   await expect(page.locator('.sales-shell')).toHaveAttribute('data-theme','dark');
 });

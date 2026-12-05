@@ -5,7 +5,8 @@ function recognitionScore(lines: CardLine[]) {
   const fields = readCardFields([lines]);
   return lines.reduce((score, line) => score + Math.max(0, line.confidence - 45) *
     Math.min(45, (line.text.match(/[a-z0-9]/gi) ?? []).length) / 100, 0) +
-    Object.values(fields).reduce((score, field) => score + (field.confidence === 'high' ? 18 : field.confidence === 'medium' ? 9 : 2), 0);
+    Object.values(fields).reduce((score, field) => score + (field.confidence === 'high' ? 18 : field.confidence === 'medium' ? 9 : 2), 0) +
+    (fields.contact ? 28 : 0) + (fields.customer ? 28 : 0);
 }
 
 async function readSide(worker: Worker, image: HTMLCanvasElement, isStopped: () => boolean) {
@@ -26,7 +27,7 @@ async function readSide(worker: Worker, image: HTMLCanvasElement, isStopped: () 
     context.drawImage(image, -image.width / 2, -image.height / 2);
     const { data } = await worker.recognize(canvas, {}, { blocks: true });
     const lines = (data.blocks ?? []).flatMap(block => block.paragraphs.flatMap(paragraph =>
-      paragraph.lines.map(line => ({ text: line.text, confidence: line.confidence }))));
+      paragraph.lines.map(line => ({ text: line.text, confidence: line.confidence, height: line.bbox.y1 - line.bbox.y0 }))));
     const score = recognitionScore(lines);
     if (score > bestScore) { bestScore = score; best = lines; }
     // A recognized name, organization and reply route are reliable evidence of orientation.
@@ -63,7 +64,7 @@ export async function extractCardFields(sides: HTMLCanvasElement[], onSide: (sid
       onSide(index + 1, sides.length);
       lines.push(await readSide(worker, side, () => stopped));
     }
-    return readCardFields(lines);
+    return { fields:readCardFields(lines), rawText:lines.map(side=>side.map(line=>line.text.trim()).join('\n')).join('\n\n') };
   };
   try {
     return await Promise.race([extract(), failed]);

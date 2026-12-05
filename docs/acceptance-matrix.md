@@ -118,3 +118,7 @@ Local validation passed 23 unit and database tests and 24 browser cases on deskt
 ### 2026-12-03 — Mobile workspace, OCR and GPS local acceptance
 
 The 26 passing browser cases cover same-tab permission hydration, repeated sign-in and token refresh events, RBAC, mobile navigation and quick editors, portrait and rotated cards including EXIF, duplicate review and batch capture, weak-GPS recovery, coordinate persistence and mobile visit checkout. The ten-screen overflow and browser-error checks passed at desktop, tablet and phone widths. The real local Auth/API/Storage test confirmed expired-session and inactive-member denial. The local migration and security advisor passed. Physical device location accuracy and hosted deployment remain separate verification.
+
+### 2026-12-05 — Mobile Leads local acceptance
+
+Local database coverage verifies both capture sources, equipment list projections, scoped visit check-in, rejection of unrelated lead IDs, safe replay, and reuse of a provisional hospital for a later visit. The Chrome suite exercises the Leads layout at 375, 390, 430 and 767 px and the desktop presentations from 768 px. It covers equipment search, filter controls, FAB clearance, QR gallery decoding, simulated rear-camera video with stream release, simulated native contact selection, vCard fallback, OCR review and linked visit check-in. Testing used synthetic data. Physical mobile camera and native contact access and the hosted rollout remain open.

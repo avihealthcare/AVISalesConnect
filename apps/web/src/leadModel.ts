@@ -3,6 +3,7 @@ export type Person = { id: string; name: string };
 export type Product = { category: string; model: string; quantity: string | number; estimated_unit_price: string | number | null; requirements: string | null };
 export type LeadRow = {
   id: string; version: number; number: string; customer: string; contact: string | null; designation: string | null; email: string | null;
+  account_id?: string | null; alternate_mobile?: string | null; equipment?: Pick<Product,'model'|'quantity'>[];
   mobile: string | null; city: string | null; state: string | null; city_tier?: string | null; demo_at?: string | null; source: string; stage: string; behavior: string;
   priority: string; owner: string | null; owner_name: string | null; territory_name: string | null; value: string | null;
   received_at: string; updated_at: string; follow_up: string | null; first_response_overdue: boolean; products: string | null;

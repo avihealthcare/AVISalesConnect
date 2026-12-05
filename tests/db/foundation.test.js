@@ -280,7 +280,10 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       db.query('select public.command_lead_management($1,$2,$3,$4) as result',[o1,action,key,input]).then(result => result.rows[0].result);
     await assert.rejects(leadRead({},null,o2),{code:'42501'});
     const workspace = await leadRead();
-    assert.equal(workspace.catalog.filter(entry => entry.kind==='source').length,17);
+    assert.deepEqual(workspace.catalog.filter(entry=>['qr_code_scan','phone_contacts'].includes(entry.code))
+      .map(({code,label,active})=>({code,label,active})),[
+      {code:'qr_code_scan',label:'QR Code Scan',active:true},{code:'phone_contacts',label:'Phone Contacts',active:true},
+    ]);
     assert.equal(workspace.catalog.filter(entry => entry.kind==='stage').length,16);
     const createInput = { fields:{ customer:'Synthetic lead workflow',source:'indiamart',contact:'Synthetic buyer',
       external_reference:'INQUIRY-001',mobile:'+91 90000 00001',email:'Pilot@Example.invalid',stage:'demo_requested',
@@ -298,6 +301,8 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal(record.data.website,'https://example.invalid');
     assert.equal(record.data.pincode,'400001');
     assert.equal(record.products.length,2);
+    assert.deepEqual((await leadRead({search:'Synthetic monitor'})).rows[0].equipment,
+      [{model:'Synthetic warmer',quantity:1},{model:'Synthetic monitor',quantity:2}]);
     assert.equal(record.data.sales_stage,'demo_requested');
     assert.equal(record.data.mobile,'+919000000001');
     assert.equal((await leadRead({view:'escalated',search:'Synthetic lead workflow'})).total,1);
@@ -579,6 +584,25 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await assert.rejects(leadCommand('stage',changedFollowup),/reschedule reason/i);
     await leadCommand('stage',{...changedFollowup,reschedule_reason:'Hospital requested a later call'});
     assert.ok((await leadRead({},metricsLead.id)).timeline.some(entry=>entry.details?.summary==='Hospital requested a later call'));
+    const qrLead=await leadCommand('create',{fields:{customer:'Synthetic QR prospect',source:'qr_code_scan',
+      mobile:'+919000000002',routing:'self'}});
+    const phoneLead=await leadCommand('create',{fields:{customer:'Synthetic phone prospect',source:'phone_contacts',
+      email:'contact@example.invalid',routing:'self'}});
+    assert.equal((await leadRead({},phoneLead.id)).data.source_key,'phone_contacts');
+    const qrVisit={related:qrLead.id,provisional:true,title:'Untrusted client name',purpose:'Lead Follow-up',
+      exception:'Synthetic GPS exception'};
+    const qrKey=crypto.randomUUID();
+    await assert.rejects(fieldAction('visit','start',{...qrVisit,related:relatedLeads[0].id}),/choose a lead/i);
+    await assert.rejects(fieldAction('visit','start',{...qrVisit,related:crypto.randomUUID()}),/choose a lead/i);
+    const firstQrVisit=await fieldAction('visit','start',qrVisit,qrKey);
+    assert.deepEqual(await fieldAction('visit','start',qrVisit,qrKey),firstQrVisit);
+    const qrVisitRow=(await fieldRead('visit')).rows.find(row=>row.id===firstQrVisit.id);
+    assert.equal(qrVisitRow.account_name,'Synthetic QR prospect');
+    assert.deepEqual(qrVisitRow.lead_ids,[qrLead.id]);
+    assert.equal((await leadRead({},qrLead.id)).data.account_id,null);
+    await fieldAction('visit','finish',{id:firstQrVisit.id,version:qrVisitRow.version,outcome:'No Decision',exception:'Synthetic checkout exception'});
+    const nextQrVisit=await fieldAction('visit','start',qrVisit);
+    assert.equal((await fieldRead('visit')).rows.find(row=>row.id===nextQrVisit.id).account_id,qrVisitRow.account_id);
     const readPolicy = organization => db.query('select public.read_operating_policy_settings($1) as settings', [organization]);
     assert.equal((await readPolicy(o1)).rows[0].settings.expense, null, 'a live email/password session can read admin settings');
     await assert.rejects(readPolicy(o2), {code:'42501'});

@@ -126,6 +126,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await page.goto('/tasks');
   const shell=page.locator('.sales-shell');
   if(await shell.getAttribute('data-theme')==='light'){
+    await page.getByLabel('User profile').click();
     await page.getByRole('button',{name:'Switch to dark mode'}).click();
   }
   await expect(shell).toHaveAttribute('data-theme','dark');

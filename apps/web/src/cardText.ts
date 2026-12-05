@@ -1,11 +1,11 @@
 import type { CardField, CardFields } from './visitingCardModel';
 
-export type CardLine = { text: string; confidence: number };
+export type CardLine = { text: string; confidence: number; height?: number };
 type Rating = NonNullable<CardFields[CardField]>['confidence'];
-const hospitalWords = /\b(hospitals?|clinics?|medical (?:cent(?:re|er)|college|institute)|health\s?care|distributors?|surgicals?|enterprises|(?:pvt|private)\.? (?:ltd|limited)|nursing home|health (?:cent(?:re|er)|system)|diagnostic (?:cent(?:re|er)|services)|children'?s (?:care|cent(?:re|er)))\b/i;
-const roleWords = /\b(neonatologist|p(?:ae|e)diatrician|intensivist|an(?:ae|e)sthesiologist|biomedical engineer|purchase manager|consultant|surgeon|medical officer|director|head of|professor|administrator|procurement officer|proprietor|owner|nursing (?:in.?charge|superintendent))\b/i;
+const hospitalWords = /\b(hospitals?|clinics?|medical (?:cent(?:re|er)|college|institute)|health\s?care|distributors?|surgicals?|medicals?|diagnostics?|trusts?|institutes?|pvt|ltd|llp|enterprises|(?:pvt|private)\.? (?:ltd|limited)|nursing home|health (?:cent(?:re|er)|system)|diagnostic (?:cent(?:re|er)|services)|children'?s (?:care|cent(?:re|er)))\b/i;
+const roleWords = /\b(neonatologist|p(?:ae|e)diatrician|intensivist|an(?:ae|e)sthesiologist|biomedical engineer|purchase manager|consultant|surgeon|medical officer|director|head of|professor|administrator|procurement officer|proprietor|partner|hod|ceo|gm|owner|nursing (?:in.?charge|superintendent))\b/i;
 const addressWords = /\b(road|rd\.?|street|lane|avenue|floor|building|sector|plot|near|opposite|opp\.?|nagar|marg|colony|block)\b/i;
-const salutationPattern = /^(Dr|Prof|Mr|Mrs|Ms|Shri|Smt)\.?\s+/i;
+const salutationPattern = /^(Dr|Prof|Mr|Mrs|Ms|Er|Shri|Smt)\.?\s+/i;
 const degrees = /\b(?:MBBS|M\.B\.B\.S\.?|MD|M\.D\.?|MS|DCH|DNB|DM|MCh|FRCP|MRCP|Fellowship)\b/i;
 const states = /\b(?:Andaman and Nicobar Islands|Andhra Pradesh|Arunachal Pradesh|Assam|Bihar|Chandigarh|Chhattisgarh|Dadra and Nagar Haveli and Daman and Diu|Delhi|Goa|Gujarat|Haryana|Himachal Pradesh|Jammu and Kashmir|Jharkhand|Karnataka|Kerala|Ladakh|Lakshadweep|Madhya Pradesh|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Puducherry|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura|Uttar Pradesh|Uttarakhand|West Bengal)\b/i;
 const explicitDepartment = /\b(?:NICU|PICU|ICU|Neonatology|Pediatrics|Paediatrics|Biomedical|Procurement|Anaesthesia|Anesthesia|Critical Care|Cardiology|Obstetrics|Gynaecology|Gynecology)\b/i;
@@ -23,7 +23,7 @@ export function normalizeCardPhone(value: string) {
 export function readCardFields(sides: CardLine[][]): CardFields {
   const lines = sides.flatMap((side, sideIndex) => side.map(line => ({
     text: line.text.replace(/[|•]+/g, ' ').replace(/\s+/g, ' ').trim(),
-    confidence: line.confidence, sideIndex,
+    confidence: line.confidence, height:line.height ?? 0, sideIndex,
   })).filter(line => line.text && line.confidence >= 25));
   const fields: CardFields = {};
   function set(field: CardField, value: string | undefined, score: number, inferred = false) {
@@ -65,20 +65,43 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   const nameLabel=/^(?:(?:contact|full)\s+)?name\s*[:–-]\s*/i;
   const designationLabel=/^(?:designation|role|position)\s*[:–-]\s*/i;
   const addressLabel=/^(?:(?:hospital|office)\s+)?address\s*[:–-]\s*/i;
-  const hospitals = lines.filter(line => organizationLabel.test(line.text) || hospitalWords.test(line.text) &&
-    !addressWords.test(line.text) && !addressLabel.test(line.text) && !nameLabel.test(line.text) &&
-    !designationLabel.test(line.text) && !/@|www\.|\b(?:dr|consultant)\./i.test(line.text))
-    .sort((left,right)=>Number(organizationLabel.test(right.text))-Number(organizationLabel.test(left.text)));
-  pick('customer', hospitals.map(line=>({value:line.text.replace(organizationLabel,''),confidence:line.confidence})));
-  const explicitName = lines.find(line => salutationPattern.test(line.text) || nameLabel.test(line.text));
-  const nameCandidate = lines.find((line,index) => {
-    const next = lines[index+1];
-    return next?.sideIndex===line.sideIndex && (roleWords.test(next.text) || degrees.test(next.text)) &&
-      /^[A-Z][A-Za-z.'’-]+(?: [A-Z][A-Za-z.'’-]+){1,4}$/.test(line.text) &&
-      !hospitalWords.test(line.text) && !roleWords.test(line.text) && !states.test(line.text) &&
-      !addressWords.test(line.text) && !explicitDepartment.test(line.text) && !degrees.test(line.text);
+  const tagline = /^(?:your|we|providing|committed to|a unit of|a division of|quality|excellence in)\b/i;
+  const isAddress = (text:string) => addressLabel.test(text) || addressWords.test(text) || /\b[1-9]\d{5}\b/.test(text);
+  const nameShape = /^(?:[\p{L}][\p{L}.'’-]*)(?: [\p{L}][\p{L}.'’-]*){1,5}$/u;
+  const isPerson = (text:string) => nameShape.test(text) && !hospitalWords.test(text) && !roleWords.test(text)
+    && !states.test(text) && !isAddress(text) && !explicitDepartment.test(text) && !degrees.test(text) && !tagline.test(text);
+  const heights = sides.map(side => {
+    const sorted = side.flatMap(line => line.height ? [line.height] : []).sort((a,b) => a-b);
+    return sorted[Math.floor(sorted.length/2)] || 1;
   });
+  const hospitals = lines.flatMap((line, index) => {
+    const {text} = line;
+    const labeled = organizationLabel.test(text);
+    if (!labeled && (!hospitalWords.test(text) || isAddress(text) || tagline.test(text) ||
+      nameLabel.test(text) || designationLabel.test(text) || salutationPattern.test(text) ||
+      roleWords.test(text) || /@|www\.|https?:/i.test(text))) return [];
+    const prominence = Math.min(3, line.height / heights[line.sideIndex]);
+    return [{line, score:(labeled ? 100 : 0) + prominence * 15 + line.confidence / 10 - index / 2}];
+  }).sort((a,b) => b.score-a.score);
+  pick('customer', hospitals.map(({line})=>({value:line.text.replace(organizationLabel,''),confidence:line.confidence})));
+  const explicitName = lines.find(line => nameLabel.test(line.text)) ??
+    lines.find(line => salutationPattern.test(line.text) && !isAddress(line.text));
+  const nameCandidate = lines.map((line,index) => {
+    const [next,previous] = [lines[index+1],lines[index-1]];
+    const adjacent = (item:typeof line|undefined) => item?.sideIndex===line.sideIndex &&
+      (roleWords.test(item.text) || designationLabel.test(item.text) || degrees.test(item.text));
+    const score = (adjacent(next) ? 30 : adjacent(previous) ? 15 : 0) + line.confidence / 10;
+    return {line, score, valid:isPerson(line.text) && (adjacent(next) || adjacent(previous))};
+  }).filter(candidate=>candidate.valid).sort((a,b)=>b.score-a.score)[0]?.line;
   const named = explicitName ?? nameCandidate;
+  if (!fields.customer && named && (phones.size || emails.length || websites.length)) {
+    const header = lines.filter(line => line !== named && line.sideIndex === named.sideIndex
+      && line.height >= heights[line.sideIndex] * 1.35 && nameShape.test(line.text)
+      && !isAddress(line.text) && !tagline.test(line.text) && !states.test(line.text)
+      && !roleWords.test(line.text) && !degrees.test(line.text) && !explicitDepartment.test(line.text))
+      .sort((left,right)=>right.height-left.height)[0];
+    if (header) set('customer',header.text,header.confidence,true);
+  }
   if (named) {
     const person = named.text.replace(nameLabel,'');
     const title = person.match(salutationPattern)?.[1];
@@ -94,7 +117,12 @@ export function readCardFields(sides: CardLine[][]): CardFields {
   }
   const qualification = lines.find(line=>degrees.test(line.text) && !hospitalWords.test(line.text));
   if (qualification) set('qualifications',qualification.text.slice(qualification.text.search(degrees)),qualification.confidence);
-  const title = lines.find(line=>designationLabel.test(line.text)) ?? lines.find(line=>roleWords.test(line.text) && line!==named && !addressWords.test(line.text) && !organizationLabel.test(line.text));
+  const nameIndex = named ? lines.indexOf(named) : -1;
+  const isTitle = (line:typeof lines[number]) => roleWords.test(line.text) && line!==named
+    && !isAddress(line.text) && !organizationLabel.test(line.text) && !hospitalWords.test(line.text);
+  const title = lines.find(line=>designationLabel.test(line.text)) ??
+    (named ? [lines[nameIndex+1],lines[nameIndex-1]].find(line=>line?.sideIndex===named.sideIndex && isTitle(line)) : undefined)
+    ?? lines.find(isTitle);
   if (title) set('designation',title.text.replace(designationLabel,''),title.confidence, hospitalWords.test(title.text));
 
   const printedDepartment = lines.find(line=>/^(?:dept\.?|department)\s*(?:of\s+|[:–-]\s*)/i.test(line.text));
@@ -136,7 +164,7 @@ export function readCardFields(sides: CardLine[][]): CardFields {
     const address = lines.filter((line,index)=>line.sideIndex===locationSide && line.confidence >= 45 &&
       (addressLabel.test(line.text) || addressWords.test(line.text) || locations.includes(line) ||
         (start >= 0 && index > start && index < last && !/@|https?:|www\.|\b(?:mobile|phone|email|fax|whatsapp)\b/i.test(line.text)))
-      && !territoryLabel.test(line.text));
+      && line!==named && line!==title && !hospitals.some(candidate=>candidate.line===line) && !territoryLabel.test(line.text));
     if (address.length) set('hospital_address',address.map(line=>line.text.replace(addressLabel,'')).join(', '),
       Math.min(...address.map(line=>line.confidence)),true);
   }

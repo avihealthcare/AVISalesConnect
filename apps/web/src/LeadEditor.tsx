@@ -23,6 +23,7 @@ type CardReview = {
   onMatchInput: (fields: MatchInputs) => void;
 };
 type EditorProps = {
+  capture?: { fields: CardFields; source: 'qr_code_scan' | 'phone_contacts'; message: string };
   db?: SupabaseClient<Database>; organization?: string; workspace: Workspace; lead?: LeadDetail; save: (payload: Json, scanAnother?: boolean) => Promise<void>;
   onClose: () => void; busy: boolean; error: string; card?: CardReview;
 };
@@ -32,7 +33,7 @@ export function LeadEditor(props: EditorProps) {
   </LeadDialog>;
 }
 
-export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db, organization }: EditorProps) {
+export function LeadForm({ workspace, lead, save, onClose, busy, error, card, capture, db, organization }: EditorProps) {
   const data = lead?.data;
   const [catalogue,setCatalogue]=useState<ProductLibrary['rows']>([]);
   const [modelSearch,setModelSearch]=useState('');
@@ -55,9 +56,10 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
   const closed = data && (['won','lost','closed'].includes(previousBehavior ?? ''));
   const oldRoute = data && !data.mobile && !data.alternate_mobile && !data.email ? data.contact_route ?? '' : '';
   const [localError, setLocalError] = useState('');
+  const hospitalInput=useRef<HTMLInputElement>(null);
   const [account, setAccount] = useState('');
   const [contactMatch, setContactMatch] = useState('');
-  const value = (field: CardField, previous?: string | null) => card?.fields[field]?.value ?? previous ?? '';
+  const value = (field: CardField, previous?: string | null) => (card?.fields ?? capture?.fields)?.[field]?.value ?? previous ?? '';
   const exactTerritory=(field:CardField)=>workspace.territories.filter(item=>
     item.name.trim().toLowerCase()===value(field).trim().toLowerCase());
   const territoryCandidates=card?.fields.territory?exactTerritory('territory'):
@@ -74,8 +76,8 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
   const linkedContact = card?.matches?.contacts.find(person => person.id === contactMatch &&
     (!account || person.accounts.some(branch => branch.id === account)));
   const cardContact=[value('salutation'),value('contact')].filter(Boolean).join(' ');
-  const visitingCardSource = card && workspace.catalog.some(item => item.kind === 'source' && item.code === 'visiting_card' && item.active)
-    ? 'visiting_card' : '';
+  const preferredSource = capture?.source ?? (card ? 'visiting_card' : '');
+  const captureSource = options(workspace,'source').some(item=>item.code===preferredSource) ? preferredSource : '';
 
   function updateProduct(id: string, field: keyof Product, value: string) {
     const editingModel=!lead&&field==='model';
@@ -89,9 +91,9 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
     event.preventDefault();
     setLocalError('');
     const values = readFields(event.currentTarget);
-    if (card) {
-      values.linked_contact_id = linkedContact?.id ?? '';
-      values.salutation = values.contact?.match(/^(Dr|Prof|Mr|Mrs|Ms|Shri|Smt)\.?\s/i)?.[1] ?? '';
+    if (card || capture) {
+      if (card) values.linked_contact_id = linkedContact?.id ?? '';
+      values.salutation = values.contact?.match(/^(Dr|Prof|Mr|Mrs|Ms|Er|Shri|Smt)\.?\s/i)?.[1] ?? '';
       values.qualifications = value('qualifications');
     }
     if (!data && !values.mobile && !values.alternate_mobile && !values.email) {
@@ -123,6 +125,8 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
       const {customer,mobile,alternate_mobile='',email} = readFields(event.currentTarget);
       card.onMatchInput({customer,mobile,alternate_mobile,email});
     } : undefined}>
+      {capture && <p className="lead-feedback" role="status">{capture.message}</p>}
+      {capture && !captureSource && <p className="muted">The capture source is unavailable. Choose an active source before saving.</p>}
       {card && <>
         <p className="muted" id="card-confidence-note">Check every detail against the card. Amber fields need a closer look.</p>
         <div aria-live="polite">
@@ -140,17 +144,21 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
         <div className="lead-form-grid">
           {lead && <><label>Lead number<input value={lead?.number ?? 'Assigned when saved'} readOnly /></label>
           <label>Creation date and time<input value={data ? dateTime(data.ingested_at) : 'Recorded when saved'} readOnly /></label></>}
-          <label>Lead source<select name="source" defaultValue={data?.source_key ?? visitingCardSource} required>
+          <label>Lead source<select name="source" defaultValue={data?.source_key ?? captureSource} required>
             <option value="" disabled>Select a source</option>
             {options(workspace,'source',data?.source_key).map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
           </select></label>
           {lead && <label>External inquiry reference<input name="external_reference" defaultValue={data?.external_reference ?? ''} maxLength={150} /></label>}
-          <label>Hospital / Organization Name<input name="customer" defaultValue={value('customer',data?.prospect_name)} {...confidence('customer')} required maxLength={200} autoFocus={!card} /></label>
+          <label>Hospital / Organization Name<input ref={hospitalInput} name="customer" defaultValue={value('customer',data?.prospect_name)} {...confidence('customer')} required maxLength={200} autoFocus={!card} /></label>
           {lead&&<label>Customer type<select name="customer_type" defaultValue={data?.customer_type ?? ''}>
             <option value="">Select type</option>{['Hospital','Clinic','Institution','Government','Distributor','Other'].map(type => <option key={type}>{type}</option>)}
           </select></label>}
-          {(lead||!!card?.matches?.customers.length)&&<label>Link a visible customer<select name="account" value={card ? account : undefined} defaultValue={card ? undefined : data?.account_id ?? ''}
-            onChange={card ? event=>{setAccount(event.target.value);setContactMatch('');} : undefined}>
+          {(lead||!!card?.matches?.customers.length||capture?.source==='phone_contacts'&&workspace.accounts.length>0)&&<label>Link a visible customer<select name="account" value={card ? account : undefined} defaultValue={card ? undefined : data?.account_id ?? ''}
+            onChange={card || capture ? event=>{
+              setAccount(event.target.value);setContactMatch('');
+              const selected=workspace.accounts.find(item=>item.id===event.target.value);
+              if(capture&&selected&&hospitalInput.current)hospitalInput.current.value=selected.name;
+            } : undefined}>
             <option value="">No linked customer</option>
             {data?.account_id && !workspace.accounts.some(account => account.id === data.account_id) &&
               <option value={data.account_id}>Existing link</option>}
@@ -178,10 +186,10 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, db
               <option key={person.id} value={person.id}>{person.name}{person.accounts.length ? ` · ${person.accounts.map(item=>item.name).join(', ')}` : ''}</option>)}
           </select>
         </label>}
-        <label>Contact Full Name<input name="contact" defaultValue={card ? cardContact : data?.contact_person ?? ''} {...confidence('contact')} maxLength={200} /></label>
+        <label>Contact Full Name<input name="contact" defaultValue={card || capture ? cardContact : data?.contact_person ?? ''} {...confidence('contact')} maxLength={200} /></label>
         <label>Designation<input name="designation" defaultValue={value('designation',data?.designation)} {...confidence('designation')} maxLength={150} /></label>
         <label>Mobile Number<input name="mobile" type="tel" inputMode="tel" defaultValue={value('mobile',data?.mobile ?? (oldRoute.includes('@') ? '' : oldRoute))} {...confidence('mobile')} maxLength={30} /></label>
-        {(lead||!!value('alternate_mobile'))&&<label>{card?'Secondary / Landline Number':'Alternate mobile number'}<input name="alternate_mobile" type="tel" defaultValue={value('alternate_mobile',data?.alternate_mobile)} {...confidence('alternate_mobile')} maxLength={30} /></label>}
+        {(lead||!!value('alternate_mobile'))&&<label>{card||capture?'Secondary / Landline Number':'Alternate mobile number'}<input name="alternate_mobile" type="tel" defaultValue={value('alternate_mobile',data?.alternate_mobile)} {...confidence('alternate_mobile')} maxLength={30} /></label>}
         <label>Email Address<input type="email" name="email" defaultValue={value('email',data?.email ?? (oldRoute.includes('@') ? oldRoute : ''))} {...confidence('email')} maxLength={254} /></label>
         {captureFields.map(([field,title,limit])=><label key={field} className={field==='hospital_address'?'lead-span':undefined}>{title}
           {field==='hospital_address'

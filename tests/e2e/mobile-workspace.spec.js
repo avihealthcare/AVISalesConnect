@@ -22,7 +22,7 @@ test('route changes and repeated auth events preserve workspace state and hydrat
   expect(accessRequests).toBe(1);
   const nav=page.getByRole('navigation',{name:'SalesConnect',exact:true});
   await nav.getByRole('button',{name:'Leads',exact:true}).click();
-  const search=page.getByPlaceholder('Search by Lead ID, hospital, contact, or equipment…');
+  const search=page.getByPlaceholder('Search hospitals, leads, equipment...');
   await search.fill('Synthetic retained draft');
   await page.evaluate(()=>{
     const storageKey=Object.keys(sessionStorage).find(key=>key.endsWith('-auth-token'));
@@ -62,9 +62,10 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   for(const name of ['Customers','Attendance','Visit Planner','Tenders','Travel & Expenses','Demonstrations','Product Catalogue','User Management']) {
     await expect(more.getByRole('button',{name,exact:true})).toBeVisible();
   }
-  await more.getByRole('button',{name:'Dark mode'}).click();
-  await expect(page.locator('.sales-shell')).toHaveAttribute('data-theme','dark');
   await more.getByRole('button',{name:'Close menu'}).click();
+  await page.getByLabel('User profile').click();
+  await page.getByRole('button',{name:'Switch to dark mode'}).click();
+  await expect(page.locator('.sales-shell')).toHaveAttribute('data-theme','dark');
   const actions=page.getByRole('region',{name:'Quick actions'});
   await actions.getByRole('button',{name:'Add Lead',exact:true}).click();
   await page.getByRole('dialog',{name:'Add Lead',exact:true}).getByRole('button',{name:'Manual Entry'}).click();
@@ -74,6 +75,7 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   expect(await hospital.evaluate(control=>getComputedStyle(control).fontSize)).toBe('16px');
   expect(await hospital.evaluate(control=>control.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   await lead.getByRole('button',{name:'Cancel',exact:true}).click();
+  await nav.getByRole('button',{name:'Home',exact:true}).click();
   for(const [action,title] of [['Check In','Check In to Visit'],['Add Hospital','Add Customer'],['Add Contact','Add Contact'],['Schedule Follow-up','Create Task']]) {
     await page.getByRole('button',{name:'Open quick actions'}).click();
     await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:action,exact:true}).click();
@@ -85,4 +87,157 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Submit Expense',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Log expense',exact:true})).toBeVisible();
   await expect(page.getByLabel('Camera Photo')).toHaveAttribute('capture','environment');
+});
+
+test('Leads uses stacked cards, live search, capture review and linked visit check-in on phones', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'BarcodeDetector', { value: undefined, configurable: true });
+  });
+  await page.setViewportSize({width:375,height:812});
+  await signIn(page);
+  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'Leads',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Hospital & Institutional Leads'})).toBeVisible();
+  const search=page.getByPlaceholder('Search hospitals, leads, equipment...');
+  const fab=page.getByRole('button',{name:'Add New Lead',exact:true});
+  await expect(page.getByRole('button',{name:'AVI Healthcare home'})).toBeVisible();
+  await expect(page.getByRole('searchbox')).toHaveCount(1);
+  await expect(page.getByRole('banner').getByRole('button',{name:'Switch to dark mode'})).toBeHidden();
+  await fab.click();
+  const actions=page.getByRole('dialog',{name:'Add New Lead',exact:true});
+  for (const name of ['Scan Visiting Card','Scan QR Code','Import from Phone Contacts','Manual Lead Entry']) {
+    await expect(actions.getByRole('button',{name,exact:true})).toBeVisible();
+  }
+  await actions.getByRole('button',{name:'Scan QR Code',exact:true}).click();
+  await page.getByLabel('Upload QR image').setInputFiles('tests/e2e/fixtures/synthetic-lead-qr.png');
+  const editor=page.getByRole('dialog',{name:'Add New Lead',exact:true});
+  await expect(editor.getByRole('status')).toContainText('QR code scanned');
+  await expect(editor.getByLabel('Lead source')).toHaveValue('qr_code_scan');
+  await expect(editor.getByLabel('Contact Full Name')).toHaveValue('Sunder Lal');
+  await expect(editor.getByLabel('Mobile Number')).toHaveValue('+919000000001');
+  await expect(editor.getByLabel('Hospital / Organization Name')).toHaveValue('Synthetic QR Hospital');
+  await editor.getByRole('button',{name:'Add product',exact:true}).click();
+  await editor.getByLabel('Product model').fill('Synthetic Radiant Warmer');
+  await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
+  await page.getByRole('button',{name:/Back to leads/}).click();
+
+  const card=page.getByRole('article').filter({hasText:'Synthetic QR Hospital'});
+  await expect(card).toContainText('Synthetic Radiant Warmer × 1');
+  await expect(card).toContainText('QR Code Scan');
+  await expect(card.getByRole('link',{name:'Call',exact:true})).toHaveAttribute('href','tel:+919000000001');
+  await expect(card.getByRole('link',{name:'WhatsApp',exact:true})).toHaveAttribute('href',/^https:\/\/wa\.me\/919000000001\?text=.*AVI%20Healthcare/);
+  for (const width of [375,390,430,767]) {
+    await page.setViewportSize({width,height:812});
+    await expect(card).toBeVisible();
+    await expect(page.locator('.lead-mobile-card')).toHaveCount(1);
+    expect(await card.boundingBox()).toMatchObject({x:12});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    if(width<=430) expect(await page.locator('.avi-kpis').evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+    const pageButtons=await page.locator('.lead-pagination').boundingBox();
+    const action=await fab.boundingBox();
+    expect(pageButtons.x+pageButtons.width).toBeLessThan(action.x);
+  }
+  await search.fill('no results for this phrase');
+  await expect(page.getByText('No leads match this view')).toBeVisible();
+  await search.fill('Synthetic Radiant Warmer');
+  await expect(card).toBeVisible();
+  await page.getByRole('button',{name:'Filters & Views'}).click();
+  const filters=page.getByRole('dialog',{name:'Filters & Views',exact:true});
+  await filters.getByRole('combobox',{name:'Stage',exact:true}).selectOption('qualified');
+  await filters.getByRole('button',{name:'Kanban',exact:true}).click();
+  await filters.getByRole('button',{name:'Show Leads',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Filters & Views 1'})).toBeVisible();
+  await expect(page.getByText('No leads match this view')).toBeVisible();
+  await page.getByRole('button',{name:'Filters & Views 1'}).click();
+  await filters.getByRole('button',{name:'Clear Filters',exact:true}).click();
+  await filters.getByRole('button',{name:'Show Leads',exact:true}).click();
+  await expect(card).toBeVisible();
+
+  await page.setViewportSize({width:768,height:900});
+  await expect(page.getByRole('button',{name:'Kanban',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('region',{name:'New Inquiry'})).toContainText('Synthetic QR Hospital');
+  await page.getByRole('button',{name:'Table',exact:true}).click();
+  await expect(page.getByRole('row',{name:/Synthetic QR Hospital/})).toBeVisible();
+  await page.getByRole('button',{name:'Split',exact:true}).click();
+  await expect(page.getByRole('navigation',{name:'Leads in this view'})).toContainText('Synthetic QR Hospital');
+  await page.setViewportSize({width:390,height:844});
+
+  await card.getByRole('button',{name:'Log Visit',exact:true}).click();
+  const visit=page.getByRole('dialog',{name:'Check In to Visit',exact:true});
+  await expect(visit).toContainText('Synthetic QR Hospital');
+  await expect(visit).toContainText(/Related lead.*LD-/);
+  await expect(visit.getByLabel('Visit purpose')).toHaveValue('Lead Follow-up');
+  await visit.getByLabel('Log Location Exception').check();
+  await visit.getByLabel('Location exception reason').fill('Synthetic indoor check-in');
+  await visit.getByRole('button',{name:'Check In to Visit',exact:true}).click();
+  await expect(visit).toBeHidden();
+  await expect(page.locator('.sales-content')).toContainText('Synthetic QR Hospital');
+});
+
+test('Phone Contacts supports native selection and the vCard fallback', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await signIn(page);
+  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'Leads',exact:true}).click();
+  const add=page.getByRole('button',{name:'Add New Lead',exact:true});
+  async function contacts() {
+    await add.click();
+    await page.getByRole('button',{name:'Import from Phone Contacts',exact:true}).click();
+  }
+  const dialog=page.getByRole('dialog',{name:'Import from Phone Contacts',exact:true});
+  const editor=page.getByRole('dialog',{name:'Add New Lead',exact:true});
+  await page.evaluate(()=>Object.defineProperty(navigator,'contacts',{
+    value:undefined, configurable:true,
+  }));
+  await contacts();
+  await dialog.getByLabel('Upload Contact Card (.vcf)').setInputFiles({
+    name:'synthetic.vcf',mimeType:'text/vcard',buffer:Buffer.from(
+      'BEGIN:VCARD\nVERSION:3.0\nFN:Synthetic Person\nTEL:9000000001\nADR:;;1 Test Road;Palwal;Haryana;121102;India\nEND:VCARD'),
+  });
+  await expect(editor.getByLabel('Lead source')).toHaveValue('phone_contacts');
+  await expect(editor.getByLabel('Contact Full Name')).toHaveValue('Synthetic Person');
+  await expect(editor.getByLabel('City')).toHaveValue('Palwal');
+  await expect(editor.getByLabel('Hospital / Organization Name')).toHaveValue('');
+  await editor.getByRole('button',{name:'Close dialog'}).click();
+  await page.evaluate(()=>Object.defineProperty(navigator,'contacts',{
+    configurable:true,value:{
+      select:(properties,options)=> {
+        if(properties.join()!=='name,tel,email,address'||options.multiple!==false) throw new Error('Unexpected picker options');
+        return Promise.resolve([{name:['Synthetic Selected Contact'],tel:['9000000002'],email:['selected@example.invalid']}]);
+      },
+    },
+  }));
+  await contacts();
+  await dialog.getByRole('button',{name:'Choose a phone contact'}).click();
+  await expect(editor.getByLabel('Contact Full Name')).toHaveValue('Synthetic Selected Contact');
+  await expect(editor.getByLabel('Email Address')).toHaveValue('selected@example.invalid');
+});
+
+test('QR viewfinder requests the rear camera and releases its stream after decoding', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await signIn(page);
+  const { readFileSync }=await import('node:fs');
+  const qr=readFileSync('tests/e2e/fixtures/synthetic-lead-qr.png').toString('base64');
+  await page.evaluate(qrImage=>{
+    Object.defineProperty(window,'BarcodeDetector',{value:undefined,configurable:true});
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async options=>{
+      if(options.video.facingMode.ideal!=='environment'||options.audio!==false)throw new Error('Expected the rear camera');
+      const image=new Image();
+      image.src='data:image/png;base64,'+qrImage;
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=image.width;
+      canvas.height=image.height;
+      const stream=canvas.captureStream(10);
+      canvas.getContext('2d').drawImage(image,0,0);
+      window.syntheticCameraTrack=stream.getVideoTracks()[0];
+      return stream;
+    }});
+  },qr);
+  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'Leads',exact:true}).click();
+  await page.getByRole('button',{name:'Add New Lead',exact:true}).click();
+  await page.getByRole('button',{name:'Scan QR Code',exact:true}).click();
+  await page.getByRole('button',{name:'Open camera',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Add New Lead',exact:true});
+  await expect(editor.getByLabel('Contact Full Name')).toHaveValue('Sunder Lal');
+  expect(await page.evaluate(()=>window.syntheticCameraTrack.readyState)).toBe('ended');
 });

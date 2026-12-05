@@ -14,7 +14,7 @@ import { SalesField, type SalesFieldKind } from './SalesField';
 import { AviIcon } from './AviIcon';
 import type { LeadConsoleMetrics } from './leadModel';
 import { useAuth } from './AuthContext';
-import { MobileNavigation, MobileQuickActions, type QuickAction } from './MobileNavigation';
+import { MobileNavigation, MobileQuickActions, type QuickAction, type QuickLaunch } from './MobileNavigation';
 import { FieldOperations } from './FieldOperations';
 import { Demonstrations } from './Demonstrations';
 import { ProductCatalogue } from './ProductCatalogue';
@@ -76,7 +76,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const [preferredOrg, selectOrganization] = useState(memberships[0].organization_id);
   const current = memberships.find(member => member.organization_id === preferredOrg) ?? memberships[0];
   const organization = current.organization_id;
-  const [quick,setQuick] = useState<{ action: QuickAction; id: number }>();
+  const [quick,setQuick] = useState<QuickLaunch>();
   const quickId = useRef(0);
   const [screen, setScreen] = useState<Screen>(()=>readRoute().screen);
   const [customerTab,setCustomerTab]=useState<'accounts'|'site'|'contact'>(()=>readRoute().customerTab);
@@ -89,6 +89,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const [summaryError,setSummaryError]=useState(false);
   const [summaryRevision,setSummaryRevision]=useState(0);
   const refreshSummary=useCallback(()=>setSummaryRevision(value=>value+1),[]);
+  const [leadSearch,setLeadSearch] = useState('');
   const [searchText, setSearchText] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [initialName, setInitialName] = useState(()=>readRoute().name);
@@ -152,13 +153,14 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     if(window.location.pathname!==path)window.history.pushState(null,'',path);
     setScreen(next);setNotificationOpen(false);setQuick(undefined);
     setSearchTerm('');
+    setLeadSearch(next==='leads'&&!/^[0-9a-f-]{36}$/i.test(name)?name:'');
     setInitialName(name);
     setInitialView(view);
     setNavigationOpen(false);
   }
   useEffect(()=>{
     const restore=()=>{const route=readRoute();setScreen(route.screen);setCustomerTab(route.customerTab);
-      setInitialName(route.name);setInitialView('all');setQuick(undefined);setSearchTerm('');setNavigationOpen(false);};
+      setInitialName(route.name);setInitialView('all');setQuick(undefined);setSearchTerm('');setLeadSearch('');setNavigationOpen(false);};
     window.addEventListener('popstate',restore);
     return ()=>window.removeEventListener('popstate',restore);
   },[]);
@@ -186,21 +188,22 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   if (can('accounts','contact.create')) quickActions.push('add-contact');
   if (can('expenses')) quickActions.push('expense');
   if (can('task','task.create')) quickActions.push('follow-up');
-  function launch(action: QuickAction) {
-    const destination = { 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'check-in':'visit',
+  function launch(action: QuickAction, lead?: QuickLaunch['lead']) {
+    const destination = { 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'qr':'leads', 'contacts':'leads', 'check-in':'visit',
       'record-visit':'visit', 'add-hospital':'accounts', 'add-contact':'contact',
       'expense':'expenses', 'follow-up':'task' } as const;
     go(destination[action]);
-    setQuick({ action, id: ++quickId.current });
+    setQuick({ action, id: ++quickId.current, lead });
   }
   const toggleTheme = () => {
     setDark(!dark);
     localStorage.setItem('salesconnect-color-mode',dark?'light':'dark');
   };
-  return <div className="sales-shell" data-theme={dark ? 'dark' : 'light'} data-nav-open={navigationOpen} data-collapsed={collapsed}>
+  const contextualSearch=screen==='leads'&&!restricted&&permissions.has('lead.read');
+  return <div className="sales-shell" data-leads={contextualSearch} data-theme={dark ? 'dark' : 'light'} data-nav-open={navigationOpen} data-collapsed={collapsed}>
     <MobileNavigation screen={searchTerm ? '' : screen} items={navigation.filter(allowed).map(item=>({
       id:item.id,label:labelFor(item),open:()=>go(item.id),count:queues[item.id],
-    }))} actions={quickActions} launch={launch} dark={dark} toggleTheme={toggleTheme} signOut={signOut} busy={busy}/>
+    }))} actions={quickActions} launch={launch} signOut={signOut} busy={busy}/>
     <a className="skip-link" href="#workspace-content">Skip to content</a>
     <aside className="sales-sidebar" id="sales-navigation">
       <div className="sales-brand"><span className="sales-mark" aria-hidden="true">AVI</span>
@@ -222,6 +225,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     </aside>
     <div className="sales-main">
       <header className="sales-header avi-global-bar">
+        {contextualSearch&&<button type="button" className="avi-leads-brand link" aria-label="AVI Healthcare home" onClick={()=>go('home')}><AviIcon name="pulse" size={20}/>AVI</button>}
         <button className="secondary sales-toggle avi-icon-button" type="button" aria-label="Menu" aria-expanded={navigationOpen} aria-controls="sales-navigation"
           onClick={()=>setNavigationOpen(value=>!value)}><AviIcon name="sidebar" size={18}/></button>
         <button className="secondary desktop-nav-toggle avi-icon-button" type="button" aria-label={collapsed?'Show navigation':'Hide navigation'}
@@ -229,11 +233,12 @@ export function IntakeWorkspace({ db, signOut, busy }: {
         <div className="breadcrumb"><button type="button" className="link" onClick={()=>go('home')}>AVI SalesConnect</button>
           <span aria-hidden="true">›</span><strong>{title}</strong></div>
         {canUseSearch&&<form className="global-search avi-global-search" onSubmit={event=>{
-          event.preventDefault();setSearchTerm(searchText.trim());setNavigationOpen(false);setNotificationOpen(false);
+          event.preventDefault();if(!contextualSearch)setSearchTerm(searchText.trim());setNavigationOpen(false);setNotificationOpen(false);
         }}>
-          <button type="submit" className="secondary avi-icon-button" aria-label="Search" disabled={!searchText.trim()}><AviIcon name="search"/></button>
-          <input ref={searchInput} type="search" aria-label="Search hospitals and leads" maxLength={140} placeholder="Search hospitals, leads…"
-            value={searchText} onChange={event=>setSearchText(event.target.value)}/>
+          {contextualSearch?<span className="avi-context-search-icon"><AviIcon name="search"/></span>:
+            <button type="submit" className="secondary avi-icon-button" aria-label="Search" disabled={!searchText.trim()}><AviIcon name="search"/></button>}
+          <input ref={searchInput} type="search" aria-label="Search hospitals and leads" maxLength={140} placeholder={contextualSearch?'Search hospitals, leads, equipment...':'Search hospitals, leads…'}
+            value={contextualSearch?leadSearch:searchText} onChange={event=>(contextualSearch?setLeadSearch:setSearchText)(event.target.value)}/>
           <kbd title="Focus search with Command+K or Control+K">⌘K</kbd>
         </form>}
         <div className="sales-actions">
@@ -242,13 +247,17 @@ export function IntakeWorkspace({ db, signOut, busy }: {
               if(screen!=='leads'||searchTerm) {go('leads');setNotificationOpen(true);}
               else setNotificationOpen(value=>!value);
             }}><AviIcon name="bell" size={18}/>{Boolean(consoleMetrics?.unread)&&<span className="avi-unread"><span className="avi-sr-only">Unread notifications</span></span>}</button>}
-          <button className="secondary avi-icon-button" aria-label={dark?'Switch to light mode':'Switch to dark mode'} onClick={toggleTheme}><AviIcon name={dark?'sun':'moon'} size={18}/></button>
           <details className="avi-profile-menu">
             <summary aria-label="User profile"><span>{initials}</span><AviIcon name="chevron" size={13}/></summary>
             <div><strong>{profile||'Signed-in user'}</strong><small>{current?.organizations?.name}</small>
           {memberships.length>1&&<select aria-label="Organization" value={organization} onChange={event=>{selectOrganization(event.target.value);go('home');}}>
             {memberships.map(member=><option key={member.id} value={member.organization_id}>{member.organizations?.name ?? 'Organization'}</option>)}
           </select>}
+              <button className="secondary avi-with-icon" aria-label={dark?'Switch to light mode':'Switch to dark mode'} onClick={event=>{
+                toggleTheme();
+                const menu=event.currentTarget.closest('details');
+                if(menu){menu.open=false;menu.querySelector('summary')?.focus();}
+              }}><AviIcon name={dark?'sun':'moon'}/>{dark?'Light mode':'Dark mode'}</button>
               <button className="secondary" onClick={signOut} disabled={busy}>Sign out</button></div>
           </details>
         </div>
@@ -281,7 +290,8 @@ export function IntakeWorkspace({ db, signOut, busy }: {
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
-          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} />}
+          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} clearSearch={()=>setLeadSearch('')}
+          logVisit={can('visit','visit.read')&&can('visit','visit.create') ? lead=>launch('check-in',lead) : undefined} />}
         {screen==='accounts'&&permissions&&<section aria-label="Customers">
           <nav className="lead-detail-tabs" aria-label="Customer workspace">
             {([['accounts','Accounts','account.read'],['site','Sites & Branches','site.read'],['contact','Contacts','contact.read']] as const)

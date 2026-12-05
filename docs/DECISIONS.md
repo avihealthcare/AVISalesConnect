@@ -88,3 +88,9 @@ Default expense rules use the requested mileage rates and apply when no effectiv
 ### 2026-12-03 — Mobile field workflows and fast lead capture
 
 Use one workspace auth provider to hydrate the current session's UI grants from short-lived tab storage and revalidate against Supabase. The server keeps final authorization for every record and command. Module navigation and repeat auth events preserve the mounted workspace. Fast lead create uses server receipt time and the default new stage, with forecasting, follow-up and ownership management available after creation. A missing contact route is recorded as unavailable at intake. Keep the approved key-free, on-device Tesseract extraction and rotate pixels automatically instead of introducing a hosted Vision provider. Store original card images through the existing private attachment flow. GPS warm-up runs only after an explicit capture action and precise coordinates retain the approved 90-day expiry.
+
+### 2026-12-05 — Mobile Leads and assisted capture
+
+The Leads list uses stacked cards below 768px. The presentation selector in the mobile sheet sets the desktop view preference. One contextual header search filters scoped Leads records as the user types. Mobile pagination keeps the count and buttons centered away from the add action.
+
+QR decoding and phone-contact imports run on-device. Visiting card OCR continues to run on-device and adds layout-aware contact and organisation selection and a review-only text view. All four capture actions open a review or entry form before a save. Users initiate calls and WhatsApp drafts from the card. Lead visit check-in uses the existing Field Visits command and opens the lead's linked account or a provisional hospital for an unlinked prospect.

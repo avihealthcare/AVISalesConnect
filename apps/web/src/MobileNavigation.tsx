@@ -3,6 +3,8 @@ import { AviIcon } from './AviIcon';
 
 const actionDetails = {
   'add-lead': ['Add Lead', 'users'],
+  qr: ['Scan QR Code', 'qr'],
+  contacts: ['Import from Phone Contacts', 'users'],
   'check-in': ['Check In', 'pin'],
   'record-visit': ['Record Visit', 'tasks'],
   'add-hospital': ['Add Hospital', 'building'],
@@ -14,7 +16,7 @@ const actionDetails = {
 } as const;
 
 export type QuickAction = keyof typeof actionDetails;
-export type QuickLaunch = { action: QuickAction; id: number };
+export type QuickLaunch = { action: QuickAction; id: number; lead?: { id: string; name: string; number: string; account: string | null } };
 const tabs = [
   ['home', 'Home', 'home'], ['leads', 'Leads', 'users'], ['visit', 'Visits', 'pin'], ['task', 'Tasks', 'tasks'],
 ] as const;
@@ -46,7 +48,7 @@ function ActionGrid({ actions, launch }: ActionProps) {
   })}</div>;
 }
 
-function MobileSheet({ title, close, children }: {
+export function MobileSheet({ title, close, children }: {
   title: string; close: () => void; children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -65,8 +67,8 @@ function MobileSheet({ title, close, children }: {
   </dialog>;
 }
 
-export function MobileNavigation({ screen, items, actions, launch, dark, toggleTheme, signOut, busy }: ActionProps & {
-  screen: string; items: Item[]; dark: boolean; toggleTheme: () => void; signOut: () => void; busy: boolean;
+export function MobileNavigation({ screen, items, actions, launch, signOut, busy }: ActionProps & {
+  screen: string; items: Item[]; signOut: () => void; busy: boolean;
 }) {
   const [menu, setMenu] = useState<Menu>();
   const close = () => setMenu(undefined);
@@ -90,7 +92,7 @@ export function MobileNavigation({ screen, items, actions, launch, dark, toggleT
         <AviIcon name="more" size={21}/><span>More</span>
       </button>
     </nav>
-    {!!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
+    {screen!=='leads' && !!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
       <AviIcon name="add" size={27}/>
     </button>}
     {menu && <MobileSheet title={menu === 'more' ? 'More' : menu === 'lead' ? 'Add Lead' : 'Quick actions'} close={close}>
@@ -98,7 +100,6 @@ export function MobileNavigation({ screen, items, actions, launch, dark, toggleT
         {more.map(item => <button type="button" className="secondary" key={item.id} onClick={() => { close(); item.open(); }}>
           {item.label}{!!item.count && <span className="avi-queue-count">{item.count}</span>}
         </button>)}
-        <button type="button" className="secondary" onClick={toggleTheme}><AviIcon name={dark?'sun':'moon'}/>{dark?'Light mode':'Dark mode'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={signOut}>Sign out</button>
       </div> : <ActionGrid actions={menu==='lead'?['manual','scan']:actions} launch={action => {
         if (action === 'add-lead') setMenu('lead');

@@ -67,3 +67,7 @@ Product Catalogue supersedes the lightweight product register. The four retired 
 ### Phase 1 QA repairs
 
 The cross-module QA release is verified in the disposable environment before hosted rollout. Review browser and database evidence before updating the live pilot.
+
+### Mobile Leads refactor
+
+The responsive Leads workspace and assisted capture extend M2.2. Linked visit check-in reuses M3.2. Physical-device camera and phone-contact acceptance, and any hosted release, remain separate from local acceptance.

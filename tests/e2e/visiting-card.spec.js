@@ -66,7 +66,8 @@ test('scanned leads support review, duplicate linking, batch capture and manual 
     if (url.pathname.endsWith('/functions/v1/scan-visiting-card') && request.method()==='POST') cardRequests.push(request);
     if (url.protocol.startsWith('http') && !knownOrigins.has(url.origin)) external.push(url.origin);
   });
-  await page.locator('summary').filter({hasText:'Add New Lead'}).click();
+  if(info.project.name==='phone')await page.getByRole('button',{name:'Add New Lead',exact:true}).click();
+  else await page.locator('summary').filter({hasText:'Add New Lead'}).click();
   await page.getByRole('button',{name:/Scan Visiting Card/}).click();
   const scanner=page.getByRole('dialog',{name:'Scan Visiting Card'});
   await expect(scanner.getByRole('button',{name:'Extract Details',exact:true})).toBeDisabled();
@@ -80,6 +81,11 @@ test('scanned leads support review, duplicate linking, batch capture and manual 
   await scanner.getByLabel('Choose back side image').setInputFiles(back);
   await scanner.getByRole('button',{name:'Extract Details',exact:true}).click();
   await expect(scanner.getByRole('heading',{name:/Verify details/})).toBeFocused({timeout:20000});
+  await scanner.getByText('Raw OCR text',{exact:true}).click();
+  await expect(scanner.locator('.lead-raw-text pre')).toContainText('Synthetic Doctor');
+  await scanner.getByText('Card preview',{exact:true}).click();
+  await expect(scanner.getByRole('img',{name:'Front side reference'})).toBeHidden();
+  await scanner.getByText('Card preview',{exact:true}).click();
   await expect(scanner.getByLabel('Lead source')).toHaveValue('visiting_card');
   await expect(scanner.getByLabel('Contact Full Name')).toHaveValue('Dr. Synthetic Doctor');
   await expect(scanner.getByLabel('Hospital / Organization Name')).toHaveValue('Synthetic Scan Hospital');

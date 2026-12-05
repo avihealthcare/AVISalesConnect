@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
+import { decodeCaptureImage } from './captureImage';
 import { AviIcon } from './AviIcon';
 import { LeadDialog, LeadForm } from './LeadEditor';
 import { commandError, type Workspace } from './leadModel';
@@ -12,45 +13,6 @@ type CardImage = { file: File; image: HTMLCanvasElement; turns: number; crop: Cr
 const emptyCrop: Crop = { left:0,top:0,right:0,bottom:0 };
 const emptyMatch = { customer:'',mobile:'',alternate_mobile:'',email:'' };
 const sideTitle = { front:'Front side',back:'Back side' };
-
-async function decode(file: File) {
-  const load = async (blob: Blob) => {
-    const url = URL.createObjectURL(blob);
-    try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      return image;
-    } finally { URL.revokeObjectURL(url); }
-  };
-  function rasterize(image: CanvasImageSource, width: number, height: number) {
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 2000 / Math.max(width, height));
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Image previews are unavailable in this browser.');
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  }
-  async function oriented(blob: Blob) {
-    if (typeof createImageBitmap === 'function') {
-      try {
-        const image = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-        try { return rasterize(image, image.width, image.height); }
-        finally { image.close(); }
-      } catch { /* Native image decode is also EXIF-aware on iOS. */ }
-    }
-    const image = await load(blob);
-    return rasterize(image, image.naturalWidth, image.naturalHeight);
-  }
-  try { return await oriented(file); }
-  catch (error) {
-    if (!/hei[cf]/i.test(file.type) && !/\.hei[cf]$/i.test(file.name)) throw error;
-    const { heicTo } = await import('heic-to/csp');
-    return oriented(await heicTo({ blob:file, type:'image/jpeg', quality:0.94 }));
-  }
-}
 
 function draw(canvas: HTMLCanvasElement, card: CardImage, limit = 1600) {
   const { image, turns, crop } = card;
@@ -192,6 +154,7 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
   const [matches,setMatches] = useState<CardMatches>();
   const [checking,setChecking] = useState(false);
   const [matchError,setMatchError] = useState(false);
+  const [rawText,setRawText] = useState('');
   const [preview,setPreview] = useState<Side>('front');
   const [zoom,setZoom] = useState(1);
   const active = useRef(false);
@@ -227,16 +190,16 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
     }
     active.current=true;setWorking('decode');
     try {
-      const image=await decode(file);
+      const image=await decodeCaptureImage(file);
       setImages(previous=>({...previous,[side]:{file,image,turns:0,crop:emptyCrop}}));
       upload.current=undefined;
     } catch {setError('This image could not be opened. Retake the photo or choose a different image.');}
     finally {active.current=false;setWorking(undefined);}
   }
 
-  function startReview(result:CardFields) {
+  function startReview(result:CardFields, text='') {
     setError('');
-    setFields(result);
+    setFields(result);setRawText(text);
     setInputs({customer:result.customer?.value??'',mobile:result.mobile?.value??'',
       alternate_mobile:result.alternate_mobile?.value??'',email:result.email?.value??''});
     setPreview('front');setZoom(1);
@@ -252,11 +215,11 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
       const { extractCardFields } = await import('./cardOCR');
       const result=await extractCardFields(back?[front,back]:[front],(side,total)=>
         setOcrProgress(`Reading ${side===1?'front':'back'} side (${side} of ${total})…`));
-      if (!Object.keys(result).length) {
+      if (!Object.keys(result.fields).length) {
         setError('No readable card details found. Try a clearer photo or enter the details manually.');
         return;
       }
-      startReview(result);
+      startReview(result.fields,result.rawText);
     } catch {
       setError('Text recognition could not finish. Retry with a clearer photo or enter the details manually.');
     }
@@ -318,6 +281,7 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
           <button type="button" className="link" disabled={!!working} onClick={()=>{
             setFields(undefined);setError('');setNotice('');
           }}>Change images</button></div>
+        <details className="lead-card-reference-toggle" open><summary>Card preview</summary>
         {addBack&&images.back&&<div className="avi-card-tools">{(['front','back'] as const).map(side=>
           <button key={side} type="button" className="secondary" aria-pressed={preview===side} onClick={()=>setPreview(side)}>{sideTitle[side]}</button>)}</div>}
         {images[preview]&&<CardPreview card={images[preview]} name={`${sideTitle[preview]} reference`} zoom={zoom}/>}
@@ -327,6 +291,8 @@ export function VisitingCardScanner({ db, organization, workspace, close, saved 
             const card=images[preview];if(card)update(preview,{...card,turns:(card.turns+1)%4});
           }}>Rotate 90°</button>
         </div>
+        </details>
+        {rawText&&<details className="lead-raw-text"><summary>Raw OCR text</summary><pre>{rawText}</pre></details>}
       </aside>
       <LeadForm db={db} organization={organization} workspace={workspace} save={save} onClose={requestClose} busy={working==='save'} error={error}
         card={{fields,matches,checking,matchError,onMatchInput:setInputs}}/>
