@@ -91,3 +91,7 @@ The session-scoped access response supplies role, enabled modules, active member
 ### Mobile Leads capture and field shortcuts
 
 The Leads capture menu follows the scoped `lead.create` result. QR and phone imports pass reviewed fields through existing lead creation, source validation, auditing and idempotency. Raw QR and contact input stay on the device. The existing private visiting card upload path applies to saved card images. The Log Visit shortcut requires Field Visits module access, `visit.read` and `visit.create`. The existing command revalidates the lead and customer scope and requires GPS evidence or a documented location exception. For unlinked prospects, the provisional hospital name comes from the visible lead. An active actor's existing provisional account for that lead may be reused for a repeat visit.
+
+### Check-in target picker
+
+Visit target discovery requires an active member with `visit.read` and `visit.create`. Account and lead choices also pass the existing record visibility rules. Coordinates used to suggest nearby hospitals belong to permitted sites. Phone numbers are matched without exposing them in the search result. Inline contact creation still requires the existing contact and customer permissions, and check-in still validates its related records and GPS evidence on the server.

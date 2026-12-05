@@ -6,11 +6,12 @@ import type { Database, Json } from '../../../packages/domain/database.types';
 import { dateTime, inputTime, label, options, priorities, readFields, readTime,
   type LeadDetail, type Product, type Workspace } from './leadModel';
 
-export function LeadDialog({ title, children, onClose, className = '' }: { title: string; children: ReactNode; onClose: () => void; className?: string }) {
+export function LeadDialog({ title, children, onClose, className = '', subtitle }: { title: string; children: ReactNode; onClose: () => void; className?: string; subtitle?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => { const current = dialog.current; current?.showModal(); return () => current?.close(); }, []);
-  return <dialog ref={dialog} className={`lead-dialog ${className}`} aria-labelledby="lead-dialog-title" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <div className="lead-dialog-header"><h2 id="lead-dialog-title">{title}</h2>
+  return <dialog ref={dialog} className={`lead-dialog ${className}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className="lead-dialog-header"><div><h2 id={titleId}>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div>
       <button className="secondary lead-close" type="button" aria-label="Close dialog" onClick={onClose}>×</button>
     </div>
     {children}

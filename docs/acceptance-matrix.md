@@ -122,3 +122,11 @@ The 26 passing browser cases cover same-tab permission hydration, repeated sign-
 ### 2026-12-05 — Mobile Leads local acceptance
 
 Local database coverage verifies both capture sources, equipment list projections, scoped visit check-in, rejection of unrelated lead IDs, safe replay, and reuse of a provisional hospital for a later visit. The Chrome suite exercises the Leads layout at 375, 390, 430 and 767 px and the desktop presentations from 768 px. It covers equipment search, filter controls, FAB clearance, QR gallery decoding, simulated rear-camera video with stream release, simulated native contact selection, vCard fallback, OCR review and linked visit check-in. Testing used synthetic data. Physical mobile camera and native contact access and the hosted rollout remain open.
+
+### 2026-12-05 — Live Leads smoke
+
+Signed-in Safari verified desktop Table, Kanban and Split, the desktop capture dropdown, and the 390 × 844 mobile list, search, filters and FAB. A synthetic QR image, a vCard, pasted contact details and a synthetic visiting card opened the review forms with the expected sources and parsed fields. Log Visit opened the linked check-in form. A rolled-back database test verified persistence, isolation and replay without retaining fixtures. Physical-phone camera capture and the Android native contacts picker remain open.
+
+### 2026-12-05 — Visit check-in local acceptance
+
+The database suite verifies scoped account and lead search, phone matching without returning phone numbers, recent visit and contact-role projections, and server-verified geofence distance from customer coordinates when no site is selected. Browser coverage includes a dropdown-free responsive dialog with visible footer, planned and lead-linked check-in, phone lookup, inline contact creation, a simulated site mismatch, permission recovery, watch cleanup, and provisional exception check-in. Physical GPS behavior on iOS and Android remains open.

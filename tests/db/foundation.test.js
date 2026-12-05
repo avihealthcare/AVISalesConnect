@@ -554,7 +554,10 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await fieldAction('visit','review_location',{id:temporaryVisit.id,version:2,status:'Approved',reason:'Synthetic review confirmed'});
     assert.equal((await fieldRead('visit')).rows.find(item=>item.id===temporaryVisit.id).details.location_review.reason,'Synthetic review confirmed');
     const adminVisit=await fieldAction('visit','start',{title:'Synthetic visit for attachments',purpose:'Other',
-      account:west.id,exception:'Indoor example'});
+      account:west.id,gps:{lat:19.075,lon:72.8777,accuracy:14,captured_at:new Date().toISOString()}});
+    const accountGeofence=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id).details.start_evidence;
+    assert.equal(accountGeofence.verdict,'Verified On-Site');
+    assert.equal(accountGeofence.distance_meters,0);
     assert.ok((await db.query("select public.reserve_file_stage($1,$2,$3,'Synthetic visit.pdf','business_document','application/pdf',50) as id",
       [o1,adminVisit.id,crypto.randomUUID()])).rows[0].id);
     assert.equal((await db.query('select status from public.crm_record_files($1,$2,0)',[o1,adminVisit.id])).rows[0].status,'Pending upload');
@@ -589,6 +592,21 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const phoneLead=await leadCommand('create',{fields:{customer:'Synthetic phone prospect',source:'phone_contacts',
       email:'contact@example.invalid',routing:'self'}});
     assert.equal((await leadRead({},phoneLead.id)).data.source_key,'phone_contacts');
+    const checkInTargets = (mode, search, org=o1) => db.query(
+      'select public.visit_check_in_targets($1,$2,$3) as options',[org,mode,search]
+    ).then(result=>result.rows[0].options);
+    const activeTargets=await checkInTargets('lead','9000000002');
+    assert.deepEqual(activeTargets.map(item=>item.id),[qrLead.id]);
+    assert.equal(activeTargets[0].account_id,null);
+    assert.equal(activeTargets[0].mobile,undefined);
+    const customersByPhone=await checkInTargets('account','(22222) 22222');
+    assert.deepEqual(new Set(customersByPhone.map(item=>item.id)),new Set([west.id,east.id]));
+    assert.ok(customersByPhone.every(item=>item.phone===undefined));
+    assert.ok(customersByPhone.find(item=>item.id===west.id).last_visit);
+    assert.equal(customersByPhone.find(item=>item.id===west.id).lat,19.075);
+    assert.ok((await db.query("select public.field_reference_data($1,'visit',$2,'') as refs",[o1,west.id]))
+      .rows[0].refs.contacts.some(item=>item.role==='Neonatologist'));
+    await assert.rejects(checkInTargets('account','',o2),{code:'42501'});
     const qrVisit={related:qrLead.id,provisional:true,title:'Untrusted client name',purpose:'Lead Follow-up',
       exception:'Synthetic GPS exception'};
     const qrKey=crypto.randomUUID();

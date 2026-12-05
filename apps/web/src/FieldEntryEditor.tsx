@@ -67,8 +67,8 @@ function LocationCheck({site,visit,radius,onChange}:{site?:Site;visit:boolean;ra
 
 export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:FieldDb;org:string;kind:FieldKind;edit:FieldEdit;
   workspace:FieldSnapshot;close:()=>void;onSaved:(result:{id:string|null;lead?:{id:string;number:string}|null})=>void}) {
-  const {action,entry,plan,correction,lead}=edit;
-  const [account,setAccount]=useState(entry?.account_id??plan?.account_id??lead?.account??'');
+  const {action,entry,plan,correction}=edit;
+  const [account,setAccount]=useState(entry?.account_id??plan?.account_id??'');
   const [site,setSite]=useState(entry?.parent_id??plan?.parent_id??'');
   const [leadQuery,setLeadQuery]=useState('');
   const [correctionDay,setCorrectionDay]=useState(edit.day??indiaDay());
@@ -77,7 +77,6 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
   const [leadChoice,setLeadChoice]=useState('');
   const [search,setSearch]=useState('');
   const [refs,setRefs]=useState<References>(emptyReferences);
-  const [provisional,setProvisional]=useState(Boolean(lead&&!lead.account));
   const [quickContact,setQuickContact]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -122,9 +121,9 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     const input:Json={
       ...values,
       id:entry?.id??correction?.id??null,version:entry?.version??null,plan:plan?.id??null,
-      title:provisional?lead?.name??values.provisional_name:values.title??purpose??null,
-      provisional,account:provisional?null:account||null,site:provisional?null:site||null,
-      related:lead?.id??(values.related||null),owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
+      title:values.title??purpose??null,
+      account:account||null,site:site||null,
+      related:values.related||null,owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
       starts_at:localInstant(startsAt),ends_at:localInstant(endsAt),follow_up:localInstant(values.follow_up),
       ...(punch?{gps:point.gps??null,permission:point.permission}:{}),
       contacts:list('contacts'),products:list('products'),leads:list('leads'),new_lead:values.new_lead==='on',
@@ -161,16 +160,7 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
       <form hidden={quickContact} onSubmit={submit}>
         <div className="lead-form-grid">
           {kind==='attendance_session'&&action==='start'&&<Enum name="work_mode" label="Work mode" values={workModes}/>}
-          {core&&(kind==='visit_plan'||kind==='visit')&&!plan&&<>
-            {kind==='visit'&&!lead&&<label className="lead-check lead-span"><input type="checkbox" checked={provisional}
-              onChange={event=>setProvisional(event.target.checked)}/>Create Provisional Customer / Hospital</label>}
-            {lead?<div className="lead-span lead-linked-visit">
-              <strong>{lead.name}</strong><p className="muted">Related lead · {lead.number}</p>
-              {provisional?<p className="muted">Check in using a provisional hospital record.</p>:<>
-                <Choice label="Site / Branch" name="site_display" choices={refs.sites} value={site} onChange={setSite}/>
-                <Choice label="Contact person" name="contact" choices={refs.contacts} value={contactChoice} onChange={setContactChoice}/>
-              </>}
-            </div>:provisional?<label>Provisional customer name<input name="provisional_name" required maxLength={150}/></label>:<>
+          {core&&kind==='visit_plan'&&!plan&&<>
               <label>Find customer<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
               <Choice label="Customer / Account" name="customer_display" value={account} required
                 choices={refs.accounts.map(item=>({...item,name:item.name+(item.city?' · '+item.city:'')}))}
@@ -179,8 +169,7 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
               <Choice label="Contact person" name="contact" choices={refs.contacts} value={contactChoice} onChange={setContactChoice}/>
               <label>Find related lead<input type="search" value={leadQuery} onChange={event=>setLeadQuery(event.target.value)}/></label>
               <Choice label="Related lead" name="related" choices={leadOptions} value={leadChoice} onChange={setLeadChoice}/>
-            </>}
-            <Enum name="purpose" label="Visit purpose" values={visitPurposes} initial={lead?'Lead Follow-up':undefined}/>
+            <Enum name="purpose" label="Visit purpose" values={visitPurposes}/>
             <Enum name="priority" label="Priority" values={priorities} initial="Medium"/>
             <label className="lead-span">Preparation notes / checklist<textarea name="notes" maxLength={1500}/></label>
           </>}

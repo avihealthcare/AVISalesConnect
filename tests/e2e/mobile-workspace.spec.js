@@ -162,14 +162,23 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
   await expect(page.getByRole('navigation',{name:'Leads in this view'})).toContainText('Synthetic QR Hospital');
   await page.setViewportSize({width:390,height:844});
 
-  await card.getByRole('button',{name:'Log Visit',exact:true}).click();
+  const mobileNav=page.getByRole('navigation',{name:'Mobile navigation'});
+  await mobileNav.getByRole('button',{name:'Visits',exact:true}).click();
+  await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
   const visit=page.getByRole('dialog',{name:'Check In to Visit',exact:true});
+  await visit.getByRole('button',{name:'Active Lead',exact:true}).click();
+  await visit.getByRole('combobox',{name:'Find an active lead',exact:true}).fill('Synthetic QR Hospital');
+  await visit.getByRole('option',{name:/Synthetic QR Hospital/}).click();
+  await expect(visit).toContainText(/Related lead.*LD-/);
+  await visit.getByRole('button',{name:'Cancel',exact:true}).click();
+  await mobileNav.getByRole('button',{name:'Leads',exact:true}).click();
+  await card.getByRole('button',{name:'Log Visit',exact:true}).click();
   await expect(visit).toContainText('Synthetic QR Hospital');
   await expect(visit).toContainText(/Related lead.*LD-/);
-  await expect(visit.getByLabel('Visit purpose')).toHaveValue('Lead Follow-up');
+  await expect(visit.getByRole('button',{name:'Lead Follow-up',exact:true})).toHaveAttribute('aria-pressed','true');
   await visit.getByLabel('Log Location Exception').check();
   await visit.getByLabel('Location exception reason').fill('Synthetic indoor check-in');
-  await visit.getByRole('button',{name:'Check In to Visit',exact:true}).click();
+  await visit.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
   await expect(visit).toBeHidden();
   await expect(page.locator('.sales-content')).toContainText('Synthetic QR Hospital');
 });
@@ -240,4 +249,53 @@ test('QR viewfinder requests the rear camera and releases its stream after decod
   const editor=page.getByRole('dialog',{name:'Add New Lead',exact:true});
   await expect(editor.getByLabel('Contact Full Name')).toHaveValue('Sunder Lal');
   expect(await page.evaluate(()=>window.syntheticCameraTrack.readyState)).toBe('ended');
+});
+
+test('visit check-in resumes after permission changes and supports provisional exceptions', async ({page},info) => {
+  test.skip(info.project.name!=='phone');
+  await page.addInitScript(()=>{
+    const permission=Object.assign(new EventTarget(),{state:'denied'});
+    window.visitPermission=permission;
+    window.visitCleared=[];
+    window.visitWatchCalls=0;
+    Object.defineProperty(navigator.permissions,'query',{value:async()=>permission,configurable:true});
+    navigator.geolocation.getCurrentPosition=(success,error,options)=>{
+      if(options.enableHighAccuracy)throw new Error('Expected a coarse request');
+      success({timestamp:Date.now(),coords:{latitude:19.08,longitude:72.83,accuracy:85}});
+    };
+    navigator.geolocation.watchPosition=(success,error,options)=>{
+      if(!options.enableHighAccuracy)throw new Error('Expected a refining request');
+      window.visitWatchCalls++;
+      window.emitVisitFix=(accuracy)=>success({timestamp:Date.now(),coords:{latitude:19.08,longitude:72.83,accuracy}});
+      return window.visitWatchCalls;
+    };
+    navigator.geolocation.clearWatch=id=>window.visitCleared.push(id);
+  });
+  await signIn(page);
+  await page.goto('/field-visits');
+  await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
+  const visit=page.getByRole('dialog',{name:'Check In to Visit',exact:true});
+  const gps=visit.getByRole('region',{name:'Location evidence',exact:true});
+  await expect(gps.getByRole('status')).toContainText('Location permission blocked');
+  expect(await page.evaluate(()=>window.visitWatchCalls)).toBe(0);
+  await page.evaluate(()=>{window.visitPermission.state='granted';window.visitPermission.dispatchEvent(new Event('change'));});
+  await expect(gps.getByRole('status')).toContainText('Refining accuracy (±85m)');
+  await page.evaluate(()=>window.emitVisitFix(14));
+  await expect(gps.getByRole('status')).toContainText('GPS Locked · ±14m accuracy');
+  await expect(gps.getByRole('status')).toContainText('No site coordinates');
+  expect(await page.evaluate(()=>window.visitCleared)).toEqual([1]);
+  await visit.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(gps.getByRole('status')).toContainText('Refining accuracy');
+  await visit.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await page.evaluate(()=>window.visitCleared)).toEqual([1,2]);
+
+  await page.evaluate(()=>{window.visitPermission.state='denied';});
+  await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
+  await visit.getByRole('button',{name:'+ New Provisional',exact:true}).click();
+  await visit.getByLabel('Hospital / Organisation Name').fill('Synthetic Basement Hospital');
+  await expect(gps.getByRole('status')).toContainText('Location permission blocked');
+  await visit.getByLabel('Log Location Exception').check();
+  await expect(visit.getByLabel('Location exception reason (optional)')).toHaveValue('');
+  await visit.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Active visit'})).toContainText('Synthetic Basement Hospital');
 });

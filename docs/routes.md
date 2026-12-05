@@ -39,3 +39,5 @@ The CRM resolves `/customers`, `/customers/sites` and `/customers/contacts` to t
 The QA release adds Map View to `/field-visits` for authorized managers and admins and adds visit widgets to `/dashboard`. The Reporting Manager dialog opens from `/users`. Expense Rules & KM Rates remains inside `/expenses`.
 
 The root auth provider preserves the requested destination through `/login` and resolves module access in memory. Below 768 px, the workspace shows the Home, Leads, Visits, Tasks and More navigation subject to staff grants. Home and the mobile quick-action button open the existing create, check-in, check-out, receipt and follow-up editors directly. The current detail route and browser history continue to use the same paths on desktop and mobile.
+
+The `/field-visits` check-in opens the same responsive dialog from the visit list, planned visits, Home shortcuts and Leads. It supports existing customers, active leads and provisional hospitals. The visit plan and checkout routes keep their existing forms.

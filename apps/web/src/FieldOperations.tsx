@@ -2,6 +2,7 @@ import type { QuickLaunch } from './MobileNavigation';
 import {FieldCoordinates} from './FieldCoordinates';
 import {useEffect,useRef,useState} from 'react';
 import {AviIcon} from './AviIcon';
+import {VisitCheckIn} from './VisitCheckIn';
 import {FieldEntryEditor,type FieldEdit} from './FieldEntryEditor';
 import {RecordFiles} from './RecordFiles';
 import {VisitMap} from './VisitMap';
@@ -363,12 +364,17 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
             <Entries {...{rows,kind,onPlan,db,org,today}} workspace={snapshot} onEdit={setEdit}/>}
         </section>
       </>}
-      {edit&&<FieldEntryEditor key={edit.action+(edit.entry?.id??edit.plan?.id??'')} db={db} org={org} kind={kind} edit={edit} workspace={snapshot}
-        close={()=>setEdit(undefined)} onSaved={result=>{
+      {edit&&(()=>{
+        const props={db,org,edit,workspace:snapshot,close:()=>setEdit(undefined),onSaved:(result:{id:string|null;lead?:{id:string;number:string}|null})=>{
           setEdit(undefined);setMessage(edit.action==='finish'&&kind==='visit'?'Visit report saved.':'Saved.');
           setCheckedOutVisit(edit.action==='finish'&&kind==='visit'?edit.entry?.id:undefined);
           setCreatedLead(result.lead??undefined);refresh(value=>value+1);
-        }}/>}
+        }};
+        const editorKey=edit.action+(edit.entry?.id??edit.plan?.id??edit.lead?.id??'');
+        return kind==='visit'&&edit.action==='start'
+          ? <VisitCheckIn key={editorKey} {...props}/>
+          : <FieldEntryEditor key={editorKey} {...props} kind={kind}/>;
+      })()}
     </>}
   </div>;
 }

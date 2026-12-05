@@ -143,3 +143,7 @@ Apply the mobile workspace migration before publishing the app. It extends the e
 ### Mobile Leads capture release checks
 
 Apply the mobile Leads capture migration before a frontend rollout. In a disposable environment, run the foundation database test and the mobile workspace, intake and visiting card browser suites. Check the camera and gallery with a synthetic QR, native phone contacts on Android, the `.vcf` and Quick Paste fallbacks on iOS, and the scan review on both. Verify list search and filters, the desktop view preference, permission-gated field actions, and check-in for a linked and an unlinked lead. The recovery path is to restore the preceding app and private functions while retaining the new source labels and any committed visit links.
+
+### Mobile visit check-in
+
+Apply the visit target search migration before publishing the check-in frontend. In a disposable browser session, test Existing Customer, Active Lead, New Provisional, and an existing visit plan. Verify early lock, weaker indoor readings, timeout, permission changes, retry, cancellation, and a selected site outside its configured radius. Rehearse on physical iOS and Android devices before relying on indoor acquisition. A front-end rollback can retain the additive search RPC and all previously saved visit evidence.

@@ -94,3 +94,9 @@ Use one workspace auth provider to hydrate the current session's UI grants from 
 The Leads list uses stacked cards below 768px. The presentation selector in the mobile sheet sets the desktop view preference. One contextual header search filters scoped Leads records as the user types. Mobile pagination keeps the count and buttons centered away from the add action.
 
 QR decoding and phone-contact imports run on-device. Visiting card OCR continues to run on-device and adds layout-aware contact and organisation selection and a review-only text view. All four capture actions open a review or entry form before a save. Users initiate calls and WhatsApp drafts from the card. Lead visit check-in uses the existing Field Visits command and opens the lead's linked account or a provisional hospital for an unlinked prospect.
+
+### 2026-12-05 — Visit check-in and progressive GPS
+
+Opening Check In to Visit intentionally starts location acquisition for that event. Attendance and checkout still require the user to request capture. Check-in requests a coarse fix and a high-accuracy stream in parallel, keeps the best reading, and stops the stream on a fresh watch fix at or below 35 m, after ten seconds, on retry, or on close. Network and GNSS labels refer to the browser request path.
+
+The modal uses the organization's existing geofence radius (500 m by default) and the server's existing 100 m maximum accuracy for verifying a visit. A position without site coordinates is displayed as locked and saved as a site-verification exception. The free-text explanation is optional. When it is blank, the form submits the applicable diagnostic to satisfy the existing evidence rule. Precise coordinates retain the existing private access and 90-day expiry. Nearby suggestions use visible site locations in the browser, where the employee's position stays until check-in is submitted.

@@ -23,7 +23,7 @@ export type Correction={
 };
 export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;can_map?:boolean;
   can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean};
-export type References={accounts:(Option&{city?:string|null})[];sites:Site[];contacts:Option[];leads:Option[];
+export type References={accounts:(Option&{city?:string|null;lat?:number|null;lon?:number|null})[];sites:Site[];contacts:(Option&{role?:string|null})[];leads:Option[];
   products:Option[];related:(Option&{kind:string})[]};
 export const emptyReferences:References={accounts:[],sites:[],contacts:[],leads:[],products:[],related:[]};
 
@@ -62,10 +62,13 @@ export function gpsCondition(gps:Gps|undefined,visit:boolean,site:Site|undefined
   if(gps.accuracy>100)return 'Poor GPS accuracy';
   if(!visit)return 'GPS captured';
   if(site?.lat==null||site.lon==null)return 'Site coordinates unavailable';
-  const rad=(degree:number)=>degree*Math.PI/180;
-  const a=Math.sin(rad(gps.lat-site.lat)/2)**2+
-    Math.cos(rad(site.lat))*Math.cos(rad(gps.lat))*Math.sin(rad(gps.lon-site.lon)/2)**2;
-  return 12_742_000*Math.asin(Math.min(1,Math.sqrt(a)))>radius?'Outside check-in radius':'Verified On-Site';
+  return distanceInMeters(gps.lat,gps.lon,site.lat,site.lon)>radius?'Outside check-in radius':'Verified On-Site';
+}
+export function distanceInMeters(latitude:number,longitude:number,targetLatitude:number,targetLongitude:number) {
+  const radians=(degrees:number)=>degrees*Math.PI/180;
+  const a=Math.sin(radians(latitude-targetLatitude)/2)**2+
+    Math.cos(radians(targetLatitude))*Math.cos(radians(latitude))*Math.sin(radians(longitude-targetLongitude)/2)**2;
+  return 12_742_000*Math.asin(Math.min(1,Math.sqrt(a)));
 }
 export function saveField(db:FieldDb,org:string,kind:FieldKind|'settings',action:string,key:string,body:Json) {
   return db.rpc('field_command',{p_org:org,p_kind:kind,p_action:action,p_key:key,p_body:body});
