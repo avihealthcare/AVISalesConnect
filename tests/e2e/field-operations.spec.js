@@ -1,6 +1,53 @@
 import {execFileSync} from 'node:child_process';
 import {expect,test} from '@playwright/test';
 
+test('task and visit dialogs keep inputs and actions on screen',async({page})=>{
+  const account=execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable','--pilot-admin'],{
+    encoding:'utf8',stdio:['ignore','pipe','pipe'],
+  });
+  await page.goto('/tasks');
+  await page.getByLabel('Email',{exact:true}).fill(/^Email: (.+)$/m.exec(account)[1]);
+  await page.getByLabel('Password',{exact:true}).fill(/^Password: (.+)$/m.exec(account)[1]);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Follow-ups and Tasks',exact:true})).toBeVisible();
+
+  const viewport=page.viewportSize();
+  for(const [route,title,firstControl,notes] of [
+    ['/tasks','Create Task','Task Title','Notes / Description'],
+    ['/field-visits','Check In to Visit','Find a customer','Preparation Notes / Checklist'],
+    ['/visit-planner','Plan Visit','Find a customer','Preparation Notes / Checklist'],
+  ]) {
+    await page.goto(route);
+    await page.getByRole('button',{name:title,exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:title,exact:true});
+    const close=dialog.getByRole('button',{name:'Close dialog'});
+    const submit=dialog.locator('button[type="submit"]');
+    await expect(dialog.getByLabel(firstControl,{exact:true})).toBeInViewport({ratio:0.9});
+    await expect(submit).toBeInViewport({ratio:0.9});
+    await page.setViewportSize({...viewport,height:520});
+    await expect(dialog).toHaveJSProperty('open',true);
+    await dialog.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+    const notesField=dialog.getByRole('textbox',{name:notes,exact:true});
+    await expect(notesField).toBeInViewport({ratio:0.9});
+    await expect(close).toBeInViewport({ratio:0.9});
+    await expect(submit).toBeInViewport({ratio:0.9});
+    const position=await notesField.evaluate(element=>{
+      const notes=element.getBoundingClientRect();
+      const dialog=element.closest('dialog');
+      return {
+        notesTop:notes.top,
+        notesBottom:notes.bottom,
+        headerBottom:dialog.querySelector('.lead-dialog-header').getBoundingClientRect().bottom,
+        footerTop:dialog.querySelector('.visit-check-footer').getBoundingClientRect().top,
+      };
+    });
+    expect(position.notesTop).toBeGreaterThanOrEqual(position.headerBottom);
+    expect(position.notesBottom).toBeLessThanOrEqual(position.footerTop);
+    await close.click();
+    await page.setViewportSize(viewport);
+  }
+});
+
 test('field team completes attendance, planned visit, DSR and follow-up with event-only GPS',async({page,context},info)=>{
   test.setTimeout(90_000);
   page.setDefaultTimeout(10_000);
