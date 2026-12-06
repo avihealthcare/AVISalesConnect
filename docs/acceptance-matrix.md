@@ -130,3 +130,11 @@ Signed-in Safari verified desktop Table, Kanban and Split, the desktop capture d
 ### 2026-12-05 — Visit check-in local acceptance
 
 The database suite verifies scoped account and lead search, phone matching without returning phone numbers, recent visit and contact-role projections, and server-verified geofence distance from customer coordinates when no site is selected. Browser coverage includes a dropdown-free responsive dialog with visible footer, planned and lead-linked check-in, phone lookup, inline contact creation, a simulated site mismatch, permission recovery, watch cleanup, and provisional exception check-in. Physical GPS behavior on iOS and Android remains open.
+
+### 2026-12-05 — Live Field Visits check-in smoke
+
+Signed-in Safari at 390 × 844 verified the mobile dialog, automatic acquisition, weak-signal timeout and retry affordance, and the provisional exception path with and without an optional note. The live frontend showed coarse-to-accurate refinement and Refresh with temporary synthetic coordinates. The rolled-back production transaction verified account-level geofence evidence, idempotency, coordinate retention and exception persistence. The smoke left no fixture organizations and submitted no browser visit. Physical smartphone GPS verification remains open.
+
+2026-12-06 — Task and field workspace redesign. The local database suite verifies task record matching and scoped display, provisional plan replay and the planned check-in link, IST duration, denial without planning access and cross-user task isolation. Focused desktop, tablet and phone workflows verify the dropdown-free forms, IST scheduling including midnight rollover, plan-to-check-in routing, task search and transitions, location permission recovery, private coordinates and the preserved field reporting paths. Physical-device and hosted release verification are open.
+
+The final planned-contact workflow passed at all three viewport sizes, including a contact that travels from the schedule into check-in. The tender-reminder regression passed on all three widths after updating the Upcoming selector. The local migration tests cover both registered and historical free-text contacts, and the local security advisor returned no warnings.

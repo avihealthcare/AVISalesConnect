@@ -90,7 +90,7 @@ test('registers a tender with catalogue lines, compliance, pricing and task remi
   expect(overflow).toEqual([]);
 
   await page.goto('/tasks');
-  await page.getByRole('button',{name:'Upcoming Tasks'}).click();
+  await page.getByRole('button',{name:'Upcoming',exact:true}).click();
   await expect(page.getByText('Bid submission · '+bidReference,{exact:true})).toHaveCount(2);
   await expect(page.getByText('Pre-bid meeting · '+bidReference,{exact:true})).toHaveCount(2);
 });

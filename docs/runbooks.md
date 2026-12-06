@@ -147,3 +147,7 @@ Apply the mobile Leads capture migration before a frontend rollout. In a disposa
 ### Mobile visit check-in
 
 Apply the visit target search migration before publishing the check-in frontend. In a disposable browser session, test Existing Customer, Active Lead, New Provisional, and an existing visit plan. Verify early lock, weaker indoor readings, timeout, permission changes, retry, cancellation, and a selected site outside its configured radius. Rehearse on physical iOS and Android devices before relying on indoor acquisition. A front-end rollback can retain the additive search RPC and all previously saved visit evidence.
+
+### Task and visit workspace redesign
+
+Apply the field workspace redesign function migration in the authorized target before publishing the matching frontend. Run the Field Operations, QA navigation and mobile workspace browser suites against a disposable database. Verify that task link, assignee, start, reasoned completion and reschedule work with a scoped account. Open a planned check-in from the same IST day and verify the linked site, lead and contact. Exercise both a provisional plan and an existing customer on the planner. The local GPS simulations cover permission changes, the coarse fix, scheduled high-accuracy refinement, timeout and disposal. Recheck physical indoor and outdoor capture on iOS and Android before relying on location accuracy. Recover by restoring the previous frontend bundle. Any database correction should retain committed records, GPS evidence and audit history.

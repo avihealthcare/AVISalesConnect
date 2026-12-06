@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { Json } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
+import { AutoNotes, PriorityPicker, ScheduleFields } from './FieldControls';
 import { LeadDialog } from './LeadEditor';
+import type { LeadDetail } from './leadModel';
 import type { FieldEdit } from './FieldEntryEditor';
-import { distanceInMeters, emptyReferences, saveField, visitPurposes, type FieldDb, type FieldSnapshot, type Option, type References } from './fieldModel';
+import { distanceInMeters, emptyReferences, indiaDay, localInstant, saveField, visitPurposes, type FieldDb, type FieldSnapshot, type Option, type References } from './fieldModel';
 import { useResilientGeolocation, type VisitLocation } from './useResilientGeolocation';
 
 type Mode = 'account' | 'lead' | 'provisional';
@@ -22,6 +24,7 @@ const purposes=[
   ...visitPurposes.filter(value=>!['New Customer Introduction','Product Demonstration','Lead Follow-up','Tender Follow-up',
     'Service Coordination','Payment Collection'].includes(value)).map(value=>[value,value,'tasks'] as const),
 ] as const;
+const leadValueFormat=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',notation:'compact',maximumFractionDigits:1});
 const notesInserts=['Brochure','Demo Unit','Quotation'];
 type SaveResult={id:string|null;lead?:{id:string;number:string}|null};
 
@@ -29,31 +32,32 @@ function locationMessage(point:VisitLocation,radius:number) {
   if(point.status==='permission_denied')return 'Location permission blocked in browser';
   if(point.status==='timeout')return 'Indoor GPS signal weak — timed out';
   if(point.status==='unavailable')return 'Location unavailable on this device or connection';
-  if(point.status==='outside_geofence')return `${Math.round(point.distanceToSiteMeters!)}m from hospital (${radius}m limit)`;
+  if(point.status==='outside_geofence')return `Outside ${radius}m geofence · ${Math.round(point.distanceToSiteMeters!)}m from hospital (${radius}m limit)`;
   if(point.accuracyMeters!=null&&point.accuracyMeters>100)return `GPS accuracy too low · ±${Math.round(point.accuracyMeters)}m`;
   return '';
 }
-function LocationCard({point,radius,retry,exception,change,reason,changeReason,sitePending}:{
-  point:VisitLocation;radius:number;retry:()=>void;exception:boolean;change:(value:boolean)=>void;reason:string;changeReason:(value:string)=>void;sitePending:boolean;
+function LocationCard({point,radius,retry,exception,change,reason,changeReason,sitePending,targetReady}:{
+  point:VisitLocation;radius:number;retry:()=>void;exception:boolean;change:(value:boolean)=>void;reason:string;changeReason:(value:string)=>void;sitePending:boolean;targetReady:boolean;
 }) {
-  const acquiring=point.status==='acquiring';
+  const awaiting=point.status==='awaiting_permission';
+  const acquiring=point.status==='acquiring'||awaiting;
   const warning=acquiring?'':locationMessage(point,radius);
   const hint=point.status==='permission_denied'?'Allow Location in this site’s browser settings.':
     point.status==='unavailable'?'Check Location Services and use a secure HTTPS connection.':'';
   const coordinates=(value:number,positive:string,negative:string)=>Math.abs(value).toFixed(4)+'° '+(value<0?negative:positive);
   const position=point.latitude!=null&&point.longitude!=null
-    ? [point.distanceToSiteMeters==null?(sitePending?'Checking site coordinates':'No site coordinates'):`${Math.round(point.distanceToSiteMeters)}m from hospital site`,
+    ? [point.distanceToSiteMeters==null?(!targetReady?'Choose a hospital to check distance':sitePending?'Checking site coordinates':'No site coordinates'):`${Math.round(point.distanceToSiteMeters)}m from hospital site`,
       coordinates(point.latitude,'N','S')+', '+coordinates(point.longitude,'E','W')].join(' · ') : '';
-  const noSite=!sitePending&&!acquiring&&!warning&&point.distanceToSiteMeters===null;
-  const title=acquiring?(point.accuracyMeters!=null?`Refining accuracy (±${Math.round(point.accuracyMeters)}m)…`:'Acquiring GPS lock…'):
+  const noSite=targetReady&&!sitePending&&!acquiring&&!warning&&point.distanceToSiteMeters===null;
+  const title=awaiting?'Allow location access to continue':acquiring?(point.accuracyMeters!=null?`Refining accuracy (±${Math.round(point.accuracyMeters)}m)…`:'Acquiring high-accuracy GPS lock…'):
     warning||`GPS Locked · ±${Math.round(point.accuracyMeters!)}m accuracy`;
   return <section className="visit-gps" data-tone={acquiring?'acquiring':warning?'warning':'locked'} aria-label="Location evidence">
     <div className="visit-gps-main">
-      <span className="visit-gps-icon"><AviIcon name="pin" size={22}/></span>
-      <div role="status"><strong>{title}</strong>{position&&<p>{position}</p>}{hint&&<p>{hint}</p>}
+      <span className="visit-gps-icon"><AviIcon name="satellite" size={23}/></span>
+      <div role="status"><strong>{title}{!acquiring&&!warning&&<span className="visit-gps-lock-dot" aria-hidden="true"/>}</strong>{position&&<p>{position}</p>}{hint&&<p>{hint}</p>}
         {noSite&&<p>GPS will be saved with a location exception because the site could not be verified.</p>}
       </div>
-      <button type="button" className="secondary" onClick={retry}>{warning?'Retry GPS':'Refresh'}</button>
+      <button type="button" className="secondary" onClick={retry}><AviIcon name="refresh" size={14}/>{warning||awaiting?'Retry GPS':'Refresh'}</button>
     </div>
     {(warning||exception||acquiring)&&<label className="visit-exception">
       <input type="checkbox" checked={exception} onChange={event=>change(event.target.checked)}/> Log Location Exception
@@ -68,13 +72,13 @@ function OptionChips({label,items,value,change,children}:{
 }) {
   return <fieldset className="visit-chips"><legend>{label}</legend><div>
     {items.map(item=><button type="button" className="secondary" key={item.id} aria-pressed={value===item.id}
-      onClick={()=>change(value===item.id?'':item.id)}>{item.name}{value===item.id&&<span aria-hidden="true"> ×</span>}</button>)}
+      onClick={()=>change(value===item.id?'':item.id)}>{value===item.id&&<AviIcon name="check-circle" size={13}/>}<span>{item.name}</span></button>)}
     {children}
   </div></fieldset>;
 }
 
-export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
-  db:FieldDb;org:string;edit:FieldEdit;workspace:FieldSnapshot;close:()=>void;onSaved:(result:SaveResult)=>void;
+export function VisitCheckIn({db,org,edit,workspace,close,onSaved,planning=false}:{
+  db:FieldDb;org:string;edit:FieldEdit;workspace:FieldSnapshot;close:()=>void;onSaved:(result:SaveResult)=>void;planning?:boolean;
 }) {
   const {plan,lead}=edit;
   const [mode,setMode]=useState<Mode>(lead?'lead':'account');
@@ -91,8 +95,16 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
   const [revision,reload]=useState(0);
   const [site,setSite]=useState<string|undefined>(plan?.parent_id??undefined);
   const [contact,setContact]=useState(plan?.details.contact??'');
-  const [related,setRelated]=useState(plan?.details.lead??'');
+  const [related,setRelated]=useState(plan?.details.lead??lead?.id??'');
+  const [leadDetail,setLeadDetail]=useState<LeadDetail>();
+  const [choosingLead,setChoosingLead]=useState(false);
   const [provisionalName,setProvisionalName]=useState('');
+  const [provisionalCity,setProvisionalCity]=useState('');
+  const [provisionalContact,setProvisionalContact]=useState('');
+  const [scheduleDay,setScheduleDay]=useState(edit.day??indiaDay());
+  const [scheduleTime,setScheduleTime]=useState('10:00');
+  const [duration,setDuration]=useState(30);
+  const [linkedQuery,setLinkedQuery]=useState('');
   const [purpose,setPurpose]=useState(plan?.details.purpose??(lead?'Lead Follow-up':'New Customer Introduction'));
   const [priority,setPriority]=useState(plan?.details.priority??'Medium');
   const [notes,setNotes]=useState(plan?.details.notes??'');
@@ -105,7 +117,6 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
   const [newContact,setNewContact]=useState({name:'',phone:'',email:''});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const notesInput=useRef<HTMLTextAreaElement>(null);
   const searchInput=useRef<HTMLInputElement>(null);
   const resultsId=useId();
   const checkInRequest=useRef<{key:string;body:string}|undefined>(undefined);
@@ -120,55 +131,65 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
     selectedAccount?.lat!=null&&selectedAccount.lon!=null?
       {id:selectedAccount.id,name:selectedAccount.name,lat:selectedAccount.lat,lon:selectedAccount.lon}:undefined;
   const radius=workspace.radius||500;
-  const {telemetry:point,retry}=useResilientGeolocation(activeSite,radius);
+  const {telemetry:point,retry}=useResilientGeolocation(activeSite,radius,!planning);
   const warning=locationMessage(point,radius);
   const sitePending=Boolean(account&&(refAccount!==account||refError));
   const implicitException=point.status==='locked'&&!warning&&point.distanceToSiteMeters===null&&!sitePending;
   const canCapture=exception||point.status==='locked'&&!warning&&(point.distanceToSiteMeters!==null||implicitException);
   const hasTarget=Boolean(plan||(mode==='provisional'?provisionalName.trim():target));
-  const canSubmit=hasTarget&&canCapture&&!addingContact&&!busy;
+  const canSubmit=hasTarget&&(planning||canCapture)&&!addingContact&&!busy;
   const activePurpose=purposes.find(([value])=>value===purpose);
   const shownPurposes=extraPurposes?purposes:purposes.slice(0,6);
   const accountTitle=selectedAccount?.name??target?.name??plan?.account_name??plan?.title;
-  const targetLocation=[target?.city,target?.state].filter(Boolean).join(', ');
+  const targetLocation=[selectedAccount?.city??target?.city,target?.state].filter(Boolean).join(', ');
+  const linkedOption=selectedRefs.leads.find(item=>item.id===related)
+    ?? (target?.id===related&&target?.number?{id:related,name:`${target.number} · ${target.name}`}:undefined);
+  const currentLead=leadDetail?.data.id===related?leadDetail:undefined;
+  const equipment=currentLead?.products[0]?.model;
+  const linkedLabel=equipment||linkedOption?.name||currentLead?.number||'Linked lead';
+  const expectedValue=Number(currentLead?.data.expected_value??0);
+  const linkedValue=Number.isFinite(expectedValue)&&expectedValue>0?leadValueFormat.format(expectedValue):'';
+  const canUnlink=Boolean(account&&!plan);
 
   useEffect(()=>{
     if(plan||target||mode==='provisional')return;
     let active=true;
     setChoices([]);setHighlight(-1);setResultsState('loading');
     const timer=window.setTimeout(()=>{
-      void db.rpc('visit_check_in_targets',{p_org:org,p_mode:mode,p_search:query.trim()}).then(result=>{
+      void db.rpc('visit_check_in_targets',{p_org:org,p_mode:planning?'plan_'+mode:mode,p_search:query.trim()}).then(result=>{
         if(!active)return;
         if(result.error){setResultsState('error');return;}
         setChoices(result.data as unknown as Target[]);setResultsState('success');
       },()=>{if(active)setResultsState('error');});
     },query.trim()?150:0);
     return ()=>{active=false;window.clearTimeout(timer);};
-  },[db,org,plan,mode,target,query,revision]);
+  },[db,org,plan,planning,mode,target,query,revision]);
   useEffect(()=>{
     if(!account)return;
     let active=true;
     setRefError(false);
-    void db.rpc('field_reference_data',{p_org:org,p_mode:'visit',p_account:account}).then(result=>{
+    void db.rpc('field_reference_data',{p_org:org,p_mode:planning?'visit_plan':'visit',p_account:account}).then(result=>{
       if(!active)return;
       if(result.error)setRefError(true);
       else {setRefs(result.data as unknown as References);setRefAccount(account);}
     },()=>{if(active)setRefError(true);});
     return ()=>{active=false;};
-  },[db,org,account,revision]);
-  useLayoutEffect(()=>{
-    if(!notesInput.current)return;
-    notesInput.current.style.height='auto';
-    notesInput.current.style.height=Math.min(notesInput.current.scrollHeight+2,176)+'px';
-  },[notes]);
-
+  },[db,org,account,revision,planning]);
+  useEffect(()=>{
+    if(!related)return;
+    let active=true;
+    void db.rpc('read_lead_management',{p_org:org,p_id:related}).then(result=>{
+      if(active&&!result.error)setLeadDetail(result.data as unknown as LeadDetail);
+    });
+    return ()=>{active=false;};
+  },[db,org,related]);
   function clearTarget() {
-    setTarget(undefined);setQuery('');setSite(undefined);setContact('');setRelated('');
+    setTarget(undefined);setQuery('');setSite(undefined);setContact('');setRelated('');setChoosingLead(false);setLinkedQuery('');
     setRefs(emptyReferences);setRefAccount('');setRefError(false);
     setAddingContact(false);setContactError('');setChoices([]);setResultsState('loading');
   }
   function selectTarget(item:Target) {
-    setTarget(item);setQuery('');setSite(undefined);setContact('');setRelated('');
+    setTarget(item);setQuery('');setSite(undefined);setContact('');setRelated(mode==='lead'?item.id:'');setChoosingLead(false);setLinkedQuery('');
     if(mode==='lead')setPurpose('Lead Follow-up');
   }
   async function submit(event:FormEvent<HTMLFormElement>) {
@@ -176,31 +197,36 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
     if(!canSubmit||pending.current)return;
     const validPoint=point.latitude!=null&&point.longitude!=null&&point.accuracyMeters!=null&&point.capturedAt &&
       Date.now()-Date.parse(point.capturedAt)<180_000;
-    if(!validPoint&&!exception){setError('Location expired. Refresh GPS or log a location exception.');return;}
+    if(!planning&&!validPoint&&!exception){setError('Location expired. Refresh GPS or log a location exception.');return;}
     const provisional=mode==='provisional'||mode==='lead'&&!account;
     const writtenReason=reason.trim();
     const exceptionReason=exception||implicitException
       ? writtenReason.length>=3 ? writtenReason : writtenReason ? 'Note: '+writtenReason :
         warning || (implicitException?'Site coordinates unavailable':'Location exception requested during check-in')
       : null;
+    const start=localInstant(scheduleDay+'T'+scheduleTime);
+    const startMs=Date.parse(start);
+    if(planning&&!Number.isFinite(startMs)){setError('Enter a valid visit schedule.');return;}
     const input:Json={
       plan:plan?.id??null,account:account||null,site:selectedSite||null,
-      related:(mode==='lead'?target?.id:related)||null,contact:contact||null,
+      related:related||null,contact:contact||null,
       provisional,title:provisional?(target?.name??provisionalName.trim()):purpose,purpose,priority,notes:notes.trim(),
-      gps:validPoint?{lat:point.latitude!,lon:point.longitude!,accuracy:point.accuracyMeters!,captured_at:point.capturedAt!}:null,
+      provisional_city:provisional?(target?.city??provisionalCity.trim()):null,
+      provisional_contact:provisional?provisionalContact.trim():null,
+      ...(planning?{starts_at:start,ends_at:new Date(startMs+duration*60_000).toISOString()}:{gps:validPoint?{lat:point.latitude!,lon:point.longitude!,accuracy:point.accuracyMeters!,captured_at:point.capturedAt!}:null,
       permission:validPoint?'granted':point.status==='permission_denied'?'denied':'unavailable',
       exception:exceptionReason,latitude:validPoint?point.latitude!:null,longitude:validPoint?point.longitude!:null,
       gps_accuracy_m:validPoint?point.accuracyMeters!:null,distance_from_site_m:validPoint?point.distanceToSiteMeters:null,
-      location_exception:Boolean(exceptionReason),location_exception_reason:exceptionReason,
+      location_exception:Boolean(exceptionReason),location_exception_reason:exceptionReason}),
     };
     const body=JSON.stringify(input);
     if(checkInRequest.current?.body!==body)checkInRequest.current={key:crypto.randomUUID(),body};
     pending.current=true;setBusy(true);setError('');
     try {
-      const result=await saveField(db,org,'visit','start',checkInRequest.current.key,input);
+      const result=await saveField(db,org,planning?'visit_plan':'visit',planning?'create':'start',checkInRequest.current.key,input);
       if(result.error)setError(result.error.message);
       else onSaved(result.data as SaveResult);
-    } catch {setError('The check-in could not be confirmed. Retry with the same details.');}
+    } catch {setError('The save could not be confirmed. Retry with the same details.');}
     finally {pending.current=false;setBusy(false);}
   }
   async function addContact() {
@@ -225,15 +251,22 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
   const recent=!query.trim()&&mode==='account'?choices.filter(item=>item.last_visit&&!nearby.some(entry=>entry.id===item.id)).slice(0,3):[];
   const cancel=()=>{if(!pending.current&&!contactPending.current)close();};
 
-  return <LeadDialog title="Check In to Visit" subtitle="Record hospital visit & verify on-site presence" className="visit-check-in" onClose={cancel}>
+  return <LeadDialog title={planning?"Plan Visit":"Check In to Visit"} subtitle={planning?"Schedule an upcoming hospital or institutional visit":"Record hospital visit & verify on-site presence"} className="visit-check-in" onClose={cancel}>
     <form className="visit-check-form" onSubmit={submit}>
       <div className="visit-check-body">
         {!plan&&<div className="visit-segments" role="group" aria-label="Visit target">
           {modes.map(([value,label])=><button type="button" className="secondary" key={value} aria-pressed={mode===value}
-            disabled={busy||contactBusy} onClick={()=>{if(mode!==value){clearTarget();setMode(value);}}}>{label}</button>)}
+            disabled={busy||contactBusy} onClick={()=>{if(mode!==value){clearTarget();setMode(value);}}}>
+            {mode===value&&<AviIcon name="check-circle" size={13}/>}<span>{label}</span></button>)}
         </div>}
-        {mode==='provisional' ? <label>Hospital / Organisation Name<input maxLength={150} required value={provisionalName}
-          onChange={event=>setProvisionalName(event.target.value)} placeholder="Enter hospital or clinic name"/></label> :
+        {mode==='provisional' ? <section className="visit-provisional">
+          <label>Hospital / Organisation Name<input maxLength={150} required value={provisionalName}
+            onChange={event=>setProvisionalName(event.target.value)} placeholder="Enter hospital or clinic name"/></label>
+          <div>
+            <label>City / Locality<input maxLength={120} value={provisionalCity} onChange={event=>setProvisionalCity(event.target.value)}/></label>
+            <label>Contact Name<input maxLength={150} value={provisionalContact} onChange={event=>setProvisionalContact(event.target.value)}/></label>
+          </div>
+        </section> :
           !target&&!plan ? <section className="visit-search">
             <label>{mode==='lead'?'Find an active lead':'Find a customer'}
               <input type="search" role="combobox" autoComplete="off" ref={searchInput} value={query} maxLength={120}
@@ -264,17 +297,15 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
             </div>
           </section> :
           <section className="visit-account" aria-label="Selected Account">
-            <div className="visit-account-heading"><AviIcon name="building" size={20}/><div><strong>{accountTitle}</strong>
-              {targetLocation&&<small>{targetLocation}</small>}
+            <div className="visit-account-heading"><AviIcon name="building" size={20}/><div><strong>{accountTitle}{targetLocation&&<span> · {targetLocation}</span>}</strong>
               {plan&&<small>Planned visit</small>}
             </div>{!plan&&<button type="button" className="link" disabled={busy||contactBusy} onClick={()=>{clearTarget();requestAnimationFrame(()=>searchInput.current?.focus());}}>Change</button>}</div>
             <div className="visit-account-details">
-              {mode==='lead'&&target?.number&&<p className="muted">Related lead · {target.number}</p>}
-              {!account&&mode==='lead'&&<p className="muted">This lead has no linked customer. Check-in uses a provisional hospital.</p>}
+              {!account&&mode==='lead'&&<p className="muted">This lead has no linked customer. This visit uses a provisional hospital.</p>}
               {refError&&<p role="alert">Site and contact choices could not load. <button type="button" className="link" onClick={()=>reload(value=>value+1)}>Retry</button></p>}
               {account&&refAccount!==account&&!refError&&<p role="status">Loading sites and contacts…</p>}
               {account&&refAccount===account&&<>
-                {plan ? plan.site_name&&<p>Site / Branch · {plan.site_name}</p> :
+                {plan ? plan.site_name&&<OptionChips label="Site / Branch" items={[]} value="" change={()=>{}}><span className="field-tag">{plan.site_name}</span></OptionChips> :
                   <OptionChips label="Site / Branch" items={selectedRefs.sites} value={selectedSite} change={setSite}>
                     {!selectedRefs.sites.length&&<small className="muted">No registered sites</small>}
                   </OptionChips>}
@@ -295,36 +326,61 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved}:{
                   <div><button type="button" className="secondary" disabled={contactBusy} onClick={()=>setAddingContact(false)}>Cancel contact</button>
                     <button type="button" disabled={contactBusy||!newContact.name.trim()} onClick={()=>void addContact()}>Save Contact</button></div>
                 </fieldset>}
-                {mode==='account'&&!plan&&<OptionChips label="Linked Lead" items={selectedRefs.leads} value={related} change={setRelated}>
-                  {!selectedRefs.leads.length&&<small className="muted">No active leads for this customer</small>}
-                </OptionChips>}
               </>}
+              {plan?.details.provisional_contact&&<p>Contact · {plan.details.provisional_contact}</p>}
+              {(related||account&&!plan&&refAccount===account)&&<fieldset className="visit-chips visit-linked-lead">
+                <legend>Linked Lead</legend>
+                {related?<div className="visit-linked-tag">
+                  <AviIcon name="attach" size={13}/>
+                  <span title={linkedOption?.name??currentLead?.number}>
+                    {linkedLabel}{linkedValue&&` · ${linkedValue}`}
+                    {equipment&&<span className="avi-sr-only"> · {currentLead?.number}</span>}
+                  </span>
+                  {canUnlink&&<button type="button" className="secondary" aria-label="Remove linked lead"
+                    onClick={()=>{setRelated('');setChoosingLead(true);}}>×</button>}
+                </div> : selectedRefs.leads.length ? <>
+                  <button type="button" className="secondary" aria-expanded={choosingLead}
+                    onClick={()=>setChoosingLead(value=>!value)}>+ Link Lead</button>
+                  {choosingLead&&<div className="visit-lead-choices" role="group" aria-label="Active leads for this customer">
+                    <label>Search linked leads<input type="search" value={linkedQuery} onChange={event=>setLinkedQuery(event.target.value)}/></label>
+                    {selectedRefs.leads.filter(item=>item.name.toLowerCase().includes(linkedQuery.trim().toLowerCase())).map(item=>
+                      <button type="button" className="secondary" key={item.id}
+                        onClick={()=>{setRelated(item.id);setChoosingLead(false);setLinkedQuery('');}}>{item.name}</button>)}
+                  </div>}
+                </> : <small className="muted">No active leads for this customer</small>}
+              </fieldset>}
             </div>
           </section>}
         {plan?<p className="muted">{[plan.details.purpose,plan.details.priority&&plan.details.priority+' priority'].filter(Boolean).join(' · ')}</p>:<>
-          <fieldset className="visit-chips"><legend>Visit Purpose</legend><div>
+          <fieldset className="visit-chips visit-purpose"><legend>Visit Purpose</legend>
+            <button className="link visit-more-purposes" type="button" aria-expanded={extraPurposes} onClick={()=>setExtraPurposes(!extraPurposes)}>
+              {extraPurposes?'Fewer purposes':'More purposes'}</button><div>
             {shownPurposes.map(([value,label,icon])=><button className="secondary" type="button" key={value}
               aria-pressed={purpose===value} onClick={()=>setPurpose(value)}><AviIcon name={icon}/>{label}</button>)}
             {!extraPurposes&&!shownPurposes.some(([value])=>value===purpose)&&<button className="secondary" type="button" aria-pressed={true}
               onClick={()=>setExtraPurposes(true)}>{activePurpose?.[1]??purpose}</button>}
-            <button className="link" type="button" aria-expanded={extraPurposes} onClick={()=>setExtraPurposes(!extraPurposes)}>
-              {extraPurposes?'Fewer purposes':'More purposes'}</button>
           </div></fieldset>
-          <fieldset className="visit-priority"><legend>Priority</legend><div className="visit-segments">
-            {['Low','Medium','High'].map(value=><button className="secondary" type="button" key={value}
-              aria-pressed={priority===value} data-priority={value} onClick={()=>setPriority(value)}><span aria-hidden="true"/>{value}</button>)}
-          </div></fieldset>
-          <div className="visit-notes"><label>Preparation Notes<textarea rows={2} ref={notesInput} value={notes} maxLength={1500}
-            onChange={event=>setNotes(event.target.value)} placeholder="Add a checklist or details for the visit"/></label>
-            <div>{notesInserts.map(item=><button className="secondary" type="button" key={item}
-              disabled={notes.length+item.length+3>1500} onClick={()=>setNotes(current=>current.trim()?current+'\n• '+item:'• '+item)}>+ {item}</button>)}</div>
+          <PriorityPicker value={priority} onChange={setPriority}/>
+          {planning&&<ScheduleFields day={scheduleDay} time={scheduleTime} onDay={setScheduleDay} onTime={setScheduleTime}
+            duration={duration} onDuration={setDuration}/>}
+          <div className="visit-notes">
+            <AutoNotes label="Preparation Notes / Checklist" id="visit-preparation-notes" value={notes} onChange={setNotes}
+              maxLength={1500} placeholder="Add visit details or a preparation checklist"/>
+            <div className="visit-chips"><div aria-label="Insert checklist item" role="group">
+              {notesInserts.map(item=><button className="secondary" type="button" key={item}
+                disabled={notes.length+item.length+3>1500} onClick={()=>{
+                  setNotes(current=>current.trim()?current+'\n• '+item:'• '+item);
+                  document.getElementById('visit-preparation-notes')?.focus();
+                }}>+ {item}</button>)}
+            </div></div>
           </div>
         </>}
-        <LocationCard point={point} radius={radius} retry={retry} sitePending={sitePending} exception={exception} change={setException} reason={reason} changeReason={setReason}/>
+        {!planning&&<LocationCard point={point} radius={radius} retry={retry} sitePending={sitePending} targetReady={hasTarget}
+          exception={exception} change={setException} reason={reason} changeReason={setReason}/>}
         {error&&<p role="alert" className="error">{error}</p>}
       </div>
       <footer className="visit-check-footer"><button className="secondary" type="button" onClick={cancel} disabled={busy||contactBusy}>Cancel</button>
-        <button type="submit" disabled={!canSubmit}>{busy?'Checking in…':'Confirm Check-In'}</button></footer>
+        <button type="submit" disabled={!canSubmit}><AviIcon name={planning?"calendar":"check"} size={15}/>{planning?(busy?"Scheduling…":"Schedule Visit"):(busy?"Checking in…":"Confirm Check-In")}</button></footer>
     </form>
   </LeadDialog>;
 }

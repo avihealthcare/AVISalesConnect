@@ -100,3 +100,7 @@ QR decoding and phone-contact imports run on-device. Visiting card OCR continues
 Opening Check In to Visit intentionally starts location acquisition for that event. Attendance and checkout still require the user to request capture. Check-in requests a coarse fix and a high-accuracy stream in parallel, keeps the best reading, and stops the stream on a fresh watch fix at or below 35 m, after ten seconds, on retry, or on close. Network and GNSS labels refer to the browser request path.
 
 The modal uses the organization's existing geofence radius (500 m by default) and the server's existing 100 m maximum accuracy for verifying a visit. A position without site coordinates is displayed as locked and saved as a site-verification exception. The free-text explanation is optional. When it is blank, the form submits the applicable diagnostic to satisfy the existing evidence rule. Precise coordinates retain the existing private access and 90-day expiry. Nearby suggestions use visible site locations in the browser, where the employee's position stays until check-in is submitted.
+
+### Follow-ups and field workspaces (6 December 2026)
+
+The supplied AVI screenshots guide the visual design. Retain required completion notes and reschedule/cancellation reasons, today-only planned check-in, scoped team views, DSR and the authorized map. Task labels map to the existing task codes. Next Working Day means the next Monday–Friday date in IST, without a holiday calendar.

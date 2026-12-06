@@ -27,9 +27,9 @@ The CRM resolves `/customers`, `/customers/sites` and `/customers/contacts` to t
 ### Field Operations
 
 - `/attendance` shows the current working day, monthly history and correction requests.
-- `/visit-planner` shows day, week and list views. Today's plans can open `/field-visits/:planId` for check-in.
-- `/field-visits` shows visits, meeting reports and Daily Sales Reports.
-- `/tasks` shows personal and scoped team follow-ups.
+- `/visit-planner` shows Day, Week and Agenda with an IST scheduler. Today's own plans can open `/field-visits/:planId` with their visit context for check-in.
+- `/field-visits` shows searchable visit records, active check-ins, completed visits, meeting reports and Daily Sales Reports.
+- `/tasks` shows Today, Upcoming, Overdue, Completed, scoped Team Tasks and Calendar View. Create Task uses searchable record links and the scoped assignee list.
 - `/settings` includes the Field Operations policy. Customer 360° and lead detail show scoped linked field records.
 
 ## Product Catalogue and retired routes
@@ -40,4 +40,4 @@ The QA release adds Map View to `/field-visits` for authorized managers and admi
 
 The root auth provider preserves the requested destination through `/login` and resolves module access in memory. Below 768 px, the workspace shows the Home, Leads, Visits, Tasks and More navigation subject to staff grants. Home and the mobile quick-action button open the existing create, check-in, check-out, receipt and follow-up editors directly. The current detail route and browser history continue to use the same paths on desktop and mobile.
 
-The `/field-visits` check-in opens the same responsive dialog from the visit list, planned visits, Home shortcuts and Leads. It supports existing customers, active leads and provisional hospitals. The visit plan and checkout routes keep their existing forms.
+The `/field-visits` check-in opens the same responsive dialog from the visit list, planned visits, Home shortcuts and Leads. It supports existing customers, active leads and provisional hospitals. Plan Visit shares the target, branch, contact, lead, purpose and priority controls. Checkout still requires the existing meeting report and location evidence.

@@ -100,20 +100,22 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const canViewSettings = access.is_active && access.admin;
   const canViewAdministration = canViewSettings;
   const canUseSearch = permissions?.has('account.read') || permissions?.has('lead.read');
-  const [queues,setQueues]=useState<Partial<Record<Screen,number>>>({});
+  const [queueSnapshot,setQueues]=useState<{organization:string;counts:Partial<Record<Screen,number>>}>();
+  const queues=queueSnapshot?.organization===organization?queueSnapshot.counts:{};
+  const [queueRevision,refreshQueues]=useState(0);
   useEffect(()=>{
     let active=true;
     const load=()=>{
       if(document.hidden)return;
       void db.rpc('workspace_queue_counts',{p_org:organization}).then(result=>{
-        if(active)setQueues(result.error?{}:result.data as Partial<Record<Screen,number>>);
+        if(active)setQueues({organization,counts:result.error?{}:result.data as Partial<Record<Screen,number>>});
       });
     };
-    setQueues({});load();
+    load();
     const interval=window.setInterval(load,15000);
     window.addEventListener('focus',load);
     return ()=>{active=false;window.clearInterval(interval);window.removeEventListener('focus',load);};
-  },[db,organization,screen]);
+  },[db,organization,screen,queueRevision]);
   useEffect(()=>{
     let current=true;
     void db.from('profiles').select('display_name').limit(1).maybeSingle().then(({data})=>{
@@ -286,7 +288,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           <section className="panel"><h1>Reports</h1><p>Your lead and opportunity permissions determine which reports are available.</p></section>)}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
-            canLogExpense={can('expenses')} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
+            canLogExpense={can('expenses')} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace

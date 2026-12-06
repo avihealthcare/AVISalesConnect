@@ -4,61 +4,60 @@ import { distanceInMeters, type Site } from './fieldModel.ts';
 type Fix = {
   latitude: number; longitude: number; accuracyMeters: number; capturedAt: string; source: 'gnss' | 'network';
 };
-type Acquisition = { status: 'acquiring' | 'locked' | 'permission_denied' | 'timeout' | 'unavailable'; fix?: Fix };
+type Acquisition = { status: 'awaiting_permission' | 'acquiring' | 'locked' | 'permission_denied' | 'timeout' | 'unavailable'; fix?: Fix };
 export type VisitLocation = Omit<Acquisition, 'status' | 'fix'> & Partial<Fix> & {
   status: Acquisition['status'] | 'outside_geofence'; distanceToSiteMeters: number | null;
 };
 
-export function observeVisitPosition(geo: Geolocation, publish: (value: Acquisition) => void) {
+export function observeVisitPosition(geo: Geolocation, publish: (value: Acquisition) => void, waitForPermission=false) {
   let running = true;
   let best: Fix | undefined;
   let watch: number | undefined;
   let coarseDone = false;
   let watchUnavailable = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let coarseDeadline: ReturnType<typeof setTimeout> | undefined;
+  let refinement: ReturnType<typeof setTimeout> | undefined;
+  const startedAt=Date.now();
+
   function stop() {
     if(!running)return;
-    running = false;
+    running=false;
     clearTimeout(deadline);
     clearTimeout(coarseDeadline);
-    if (watch !== undefined) geo.clearWatch(watch);
+    clearTimeout(refinement);
+    if(watch!==undefined)geo.clearWatch(watch);
   }
   function finish(status: Acquisition['status']) {
-    if (!running) return;
+    if(!running)return;
     stop();
-    publish({ status: status === 'permission_denied' ? status : best ? 'locked' : status,
-      fix: status === 'permission_denied' ? undefined : best });
+    publish({ status:status==='permission_denied'?status:best?'locked':status,
+      fix:status==='permission_denied'?undefined:best });
   }
   function receive(position: GeolocationPosition, source: Fix['source']) {
-    if (!running) return;
-    const { latitude, longitude, accuracy } = position.coords;
-    const age = Date.now() - position.timestamp;
-    if (![latitude,longitude,accuracy,age].every(Number.isFinite) || Math.abs(latitude)>90 ||
-      Math.abs(longitude)>180 || accuracy<0.01 || accuracy>100_000 || age>30_000 || age < -15_000) return;
+    if(!running)return;
+    startTimers();
+    const {latitude,longitude,accuracy}=position.coords;
+    const age=Date.now()-position.timestamp;
+    if(![latitude,longitude,accuracy,age].every(Number.isFinite)||Math.abs(latitude)>90||
+      Math.abs(longitude)>180||accuracy<0.01||accuracy>100_000||age>30_000||age < -15_000)return;
     const fix={latitude,longitude,accuracyMeters:accuracy,capturedAt:new Date(position.timestamp).toISOString(),source};
-    if(source==='gnss'&&accuracy<=35){
-      // A coarse position can come from the browser cache, even when it reports good accuracy.
-      if(!best||best.source==='network'||accuracy<best.accuracyMeters)best=fix;
-      finish('locked');
-    } else if(!best||accuracy<best.accuracyMeters||
-      (accuracy===best.accuracyMeters&&source==='gnss'&&best.source==='network')){
+    const cached=source==='network'&&position.timestamp<startedAt-1500;
+    const bestCached=best?.source==='network'&&Date.parse(best.capturedAt)<startedAt-1500;
+    // Keep cached network coordinates as a fallback until a fresh fix is available.
+    if(!best||(bestCached&&!cached)||(bestCached===cached&&(
+      accuracy<best.accuracyMeters||accuracy===best.accuracyMeters&&source==='gnss'&&best.source==='network'))){
       best=fix;
       publish({status:'acquiring',fix:best});
     }
+    if(source==='gnss'&&accuracy<=35)finish('locked');
   }
   function endCoarse() {
-    coarseDone = true;
-    if (watchUnavailable) finish('unavailable');
+    coarseDone=true;
+    if(watchUnavailable)finish('unavailable');
   }
-  const deadline=setTimeout(()=>finish('timeout'),10_000);
-  const coarseDeadline=setTimeout(endCoarse,4_000);
-  publish({status:'acquiring'});
-  try {
-    geo.getCurrentPosition(position=>{receive(position,'network');endCoarse();},error=>{
-      if(error.code===1)finish('permission_denied');
-      else endCoarse();
-    },{enableHighAccuracy:false,timeout:4_000,maximumAge:30_000});
-  } catch { endCoarse(); }
-  if (running) {
+  function startWatch() {
+    if(!running)return;
     try {
       watch=geo.watchPosition(position=>receive(position,'gnss'),error=>{
         if(error.code===1)finish('permission_denied');
@@ -70,26 +69,42 @@ export function observeVisitPosition(geo: Geolocation, publish: (value: Acquisit
       if(coarseDone)finish('unavailable');
     }
   }
-  return stop;
+  function startTimers() {
+    if(!running||deadline!==undefined)return;
+    deadline=setTimeout(()=>finish('timeout'),10_000);
+    refinement=setTimeout(startWatch,1500);
+    if(!coarseDone)coarseDeadline=setTimeout(endCoarse,4_000);
+    publish({status:'acquiring',fix:best});
+  }
+  if(waitForPermission)publish({status:'awaiting_permission'});
+  else startTimers();
+  try {
+    geo.getCurrentPosition(position=>{receive(position,'network');endCoarse();},error=>{
+      if(error.code===1)finish('permission_denied');
+      else {startTimers();endCoarse();}
+    },{enableHighAccuracy:false,timeout:4_000,maximumAge:30_000});
+  } catch {startTimers();endCoarse();}
+  return Object.assign(stop,{startTimers});
 }
 
-export function useResilientGeolocation(site: Site | undefined, radius: number) {
+export function useResilientGeolocation(site: Site | undefined, radius: number, enabled=true) {
   const [reading,setReading]=useState<Acquisition>({status:'acquiring'});
   const [attempt,restart]=useState(0);
   useEffect(()=>{
+    if(!enabled)return;
     const geo=window.isSecureContext && 'geolocation' in navigator && navigator.geolocation;
     if(!geo){setReading({status:'unavailable'});return;}
     let active=true;
-    let stop: (()=>void) | undefined;
+    let stop: ReturnType<typeof observeVisitPosition> | undefined;
     let permission: PermissionStatus | undefined;
     let deniedDuringCapture=false;
-    function begin() {
+    function begin(waitForPermission=false) {
       if(!active||stop)return;
       deniedDuringCapture=false;
       stop=observeVisitPosition(geo as Geolocation,value=>{
         deniedDuringCapture=value.status==='permission_denied';
         setReading(value);
-      });
+      },waitForPermission);
     }
     const handlePermission=()=>{
       const state=permission?.state;
@@ -97,11 +112,12 @@ export function useResilientGeolocation(site: Site | undefined, radius: number) 
         stop?.();stop=undefined;setReading({status:'permission_denied'});
       } else {
         if(state==='granted'&&deniedDuringCapture){stop?.();stop=undefined;}
-        begin();
+        begin(state==='prompt');
+        if(state==='granted')stop?.startTimers();
       }
     };
     setReading({status:'acquiring'});
-    const fallback=setTimeout(begin,350);
+    const fallback=setTimeout(()=>begin(),350);
     void (async ()=>{
       try { permission=await navigator.permissions?.query({name:'geolocation'}); } catch { /* Safari may only report permission through capture. */ }
       if(!active)return;
@@ -113,7 +129,7 @@ export function useResilientGeolocation(site: Site | undefined, radius: number) 
       active=false;clearTimeout(fallback);stop?.();
       permission?.removeEventListener('change',handlePermission);
     };
-  },[attempt]);
+  },[attempt,enabled]);
 
   useEffect(()=>{
     if(reading.status!=='locked'||!reading.fix)return;

@@ -4,13 +4,14 @@ import {useEffect,useRef,useState} from 'react';
 import {AviIcon} from './AviIcon';
 import {VisitCheckIn} from './VisitCheckIn';
 import {FieldEntryEditor,type FieldEdit} from './FieldEntryEditor';
-import {RecordFiles} from './RecordFiles';
+import {TaskCreate} from './TaskCreate';
+import {matchesField, Planner, TaskCards, taskOpen, taskOverdue, VisitRecords} from './FieldWorkspaceViews';
 import {VisitMap} from './VisitMap';
-import {addDays,dateTime,fieldTitles,indiaDay,interval,timeOnly,weekStart,
+import {addDays,dateTime,fieldTitles,indiaDay,interval,saveField,timeOnly,weekStart,
   type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Option} from './fieldModel';
 
-const taskViews=['Today’s Tasks','Upcoming Tasks','Overdue Tasks','Completed Tasks','Team Tasks','Calendar View'];
-const moduleDefault:Record<FieldKind,string>={attendance_session:'Calendar',visit_plan:'Week',visit:'Visits',task:taskViews[0]};
+const taskViews=["Today's Tasks",'Upcoming','Overdue Tasks','Completed','Team Tasks','Calendar View'];
+const moduleDefault:Record<FieldKind,string>={attendance_session:'Calendar',visit_plan:'Week',visit:'All Visits',task:taskViews[0]};
 const monthLabel=new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
 const weekday=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
@@ -25,10 +26,23 @@ function useClock(active:boolean) {
   return now;
 }
 function TeamPicker({team,value,change,all=true}:{team:Option[];value:string;change:(value:string)=>void;all?:boolean}) {
-  return <label>Team member<select value={value} onChange={event=>change(event.target.value)}>
-    {all&&<option value="">All Team Visits / Tasks</option>}<option value="me">Me</option>
-    {team.map(rep=><option key={rep.id} value={rep.id}>{rep.name}</option>)}
-  </select></label>;
+  const [open,setOpen]=useState(false);
+  const [query,setQuery]=useState('');
+  const current=value==='me'?'Me':team.find(person=>person.id===value)?.name??'All Team';
+  const people=[...(all?[{id:'',name:'All Team'}]:[]),{id:'me',name:'Me'},...team];
+  const select=(id:string)=>{change(id);setOpen(false);setQuery('');};
+  return <div className="field-team-picker">
+    <button className="secondary" type="button" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>
+      <AviIcon name="users" size={14}/>{current}<AviIcon name="chevron" size={13}/>
+    </button>
+    {open&&<div className="field-team-options" role="group" aria-label="Team member"
+      onKeyDown={event=>{if(event.key==='Escape'){setOpen(false);setQuery('');}}}>
+      <input aria-label="Search team members" placeholder="Search team members…" type="search" value={query}
+        onChange={event=>setQuery(event.target.value)}/>
+      {people.filter(person=>matchesField(query,person.name)).map(person=><button className="secondary" type="button" key={person.id}
+        aria-pressed={person.id===value} onClick={()=>select(person.id)}>{person.name}</button>)}
+    </div>}
+  </div>;
 }
 function Tone({value}:{value:string}) {
   const tone=['Completed','Present','Verified On-Site','Approved','GPS captured'].includes(value)?'won':
@@ -36,88 +50,20 @@ function Tone({value}:{value:string}) {
       ['Location Exception','Pending','Pending Review','Rescheduled'].includes(value)?'warm':'active';
   return <span className="lead-badge" data-tone={tone}>{value}</span>;
 }
-function EntryActions({entry,workspace,kind,onEdit,onPlan,today}:{entry:Entry;workspace:FieldSnapshot;kind:FieldKind;
-  onEdit:(edit:FieldEdit)=>void;onPlan:(id:string)=>void;today:string}) {
-  const own=entry.owner_id===workspace.actor;
-  const open=!['Completed','Cancelled'].includes(entry.status);
-  return <div className="lead-actions field-entry-actions">
-    {kind==='visit_plan'&&entry.status==='Planned'&&own&&<>
-      {workspace.can_start_visit&&entry.planned_at&&indiaDay(entry.planned_at)===today&&<button type="button" onClick={()=>onPlan(entry.id)}>Start Check-In →</button>}
-      {workspace.can_update&&<button type="button" className="secondary" onClick={()=>onEdit({action:'reschedule',entry})}>Reschedule</button>}
-    </>}
-    {kind==='visit'&&!own&&entry.status==='Pending Review'&&workspace.can_update&&
-      <button type="button" className="secondary" onClick={()=>onEdit({action:'review_location',entry})}>Review Location Exception</button>}
-    {kind==='task'&&open&&workspace.can_update&&<>
-      {entry.status!=='In Progress'&&<button className="secondary" type="button" onClick={()=>onEdit({action:'begin',entry})}>Start</button>}
-      <button type="button" className="secondary" onClick={()=>onEdit({action:'complete',entry})}>Complete</button>
-      <button type="button" className="secondary" onClick={()=>onEdit({action:'reschedule',entry})}>Reschedule</button>
-      <button type="button" className="link" onClick={()=>onEdit({action:'cancel',entry})}>Cancel task</button>
-    </>}
+function TaskCalendar({day,rows,workspace,onEdit,start,starting,now}:{day:string;rows:Entry[];workspace:FieldSnapshot;
+  onEdit:(edit:FieldEdit)=>void;start:(entry:Entry)=>void;starting:string;now:number}) {
+  const monday=weekStart(day);
+  return <div className="field-task-calendar">
+    {Array.from({length:7},(_,index)=>addDays(monday,index)).map(date=>{
+      const scheduled=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)===date)
+        .sort((a,b)=>Date.parse(a.planned_at!)-Date.parse(b.planned_at!));
+      return <section key={date} className="field-task-calendar-day" data-today={date===indiaDay()}>
+        <h3>{weekday[(new Date(date+'T00:00:00Z').getUTCDay()+6)%7]} {Number(date.slice(8))}</h3>
+        {scheduled.length>0?<TaskCards rows={scheduled} workspace={workspace} edit={onEdit} {...{start,starting,now}}/>:
+          <p className="planner-empty">No tasks</p>}
+      </section>;
+    })}
   </div>;
-}
-function TaskHistory({entry}:{entry:Entry}) {
-  if(!entry.history?.length&&!entry.details.completion_notes)return null;
-  return <details className="field-history"><summary>Task history</summary>
-    {entry.details.completion_notes&&<p>{entry.details.completion_notes}</p>}
-    {entry.history?.map((event,index)=><p key={index}>
-      {dateTime(event.details.previous_due_date)} → {dateTime(event.details.new_due_date)} · {event.details.reason}
-      <small className="muted"> · {event.actor??'Team member'} · {dateTime(event.when)}</small>
-    </p>)}
-  </details>;
-}
-function Entries({rows,workspace,kind,onEdit,onPlan,db,org,today}:{rows:Entry[];workspace:FieldSnapshot;kind:FieldKind;
-  onEdit:(edit:FieldEdit)=>void;onPlan:(id:string)=>void;db:FieldDb;org:string;today:string}) {
-  if(!rows.length)return <p className="field-empty">No records for this view.</p>;
-  return <ul className="field-records">{rows.map(entry=>{
-    const late=kind==='task'&&entry.planned_at&&Date.parse(entry.planned_at)<Date.now()&&!['Completed','Cancelled'].includes(entry.status);
-    return <li key={entry.id} className="field-record">
-      <div><strong>{entry.title}</strong>
-        <p className="muted">{[entry.account_name,entry.site_name,dateTime(entry.planned_at),entry.owner_name].filter(Boolean).join(' · ')}</p>
-        {(entry.details.outcome||entry.details.description||entry.details.notes)&&<p>{entry.details.outcome||entry.details.description||entry.details.notes}</p>}
-        {kind==='task'&&entry.details.automation==='demo_fleet'&&entry.parent_id&&
-          <a className="link" href={'/demonstrations/'+entry.parent_id}>Open demonstration</a>}
-        {kind==='task'&&<TaskHistory entry={entry}/>}
-        {kind==='visit'&&entry.details.outcome&&<details className="field-history"><summary>Meeting report</summary>
-          <dl className="lead-facts">
-            <div><dt>Duration</dt><dd>{entry.details.duration_minutes??'—'} min</dd></div>
-            <div><dt>Contacts met</dt><dd>{entry.details.contacts?.length??0}</dd></div>
-            <div><dt>Products discussed</dt><dd>{entry.details.products?.map(product=>product.model).join(', ')||'—'}</dd></div>
-            <div><dt>Requirements</dt><dd>{entry.details.requirements||'—'}</dd></div>
-            <div><dt>Competitor information</dt><dd>{entry.details.competition||'—'}</dd></div>
-            <div><dt>Next action</dt><dd>{entry.details.next_action||'—'}</dd></div>
-            <div><dt>Follow-up</dt><dd>{dateTime(entry.details.follow_up)}</dd></div>
-          </dl>
-        </details>}
-        {kind==='visit'&&entry.owner_id===workspace.actor&&(workspace.can_attach||workspace.can_download)&&
-          <RecordFiles db={db} organization={org} record={entry.id} canUpload={workspace.can_attach}/>}
-      </div>
-      <div><Tone value={late?'Overdue':kind==='task'&&entry.status==='Open'?'Pending':entry.status}/>
-        {kind==='visit'&&entry.details.start_evidence&&<p><Tone value={entry.details.start_evidence.verdict}/>
-          {entry.details.start_evidence.accuracy_meters!=null&&<small> ±{Math.round(entry.details.start_evidence.accuracy_meters)} m</small>}</p>}
-        {kind==='visit'&&entry.details.end_evidence&&<p className="muted">Check-out <Tone value={entry.details.end_evidence.verdict}/>
-          {entry.details.end_evidence.accuracy_meters!=null&&' ±'+Math.round(entry.details.end_evidence.accuracy_meters)+' m'}</p>}
-        {kind==='visit' && (entry.details.start_evidence?.accuracy_meters!=null||entry.details.end_evidence?.accuracy_meters!=null) &&
-          <FieldCoordinates db={db} org={org} record={entry.id} revision={entry.version} visit/>}
-        {entry.details.location_review&&<p className="muted">{entry.details.location_review.decision} · {entry.details.location_review.reviewer} · {entry.details.location_review.reason}</p>}
-        {(entry.details.priority||entry.details.task_type)&&<p className="muted">{[entry.details.priority,entry.details.task_type].filter(Boolean).join(' · ')}</p>}
-        <EntryActions {...{entry,workspace,kind,onEdit,onPlan,today}}/>
-      </div>
-    </li>;
-  })}</ul>;
-}
-
-function Calendar({days,rows,workspace,kind,onEdit,onPlan,today}:{days:string[];rows:Entry[];workspace:FieldSnapshot;kind:FieldKind;
-  onEdit:(edit:FieldEdit)=>void;onPlan:(id:string)=>void;today:string}) {
-  return <div className="field-calendar-scroll"><div className="field-calendar" data-day={days.length===1?'single':'week'}>
-    {days.map(day=><section className="field-calendar-column" key={day}><h3>{new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z'))}</h3>
-      {rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)===day).sort((a,b)=>(a.planned_at??'').localeCompare(b.planned_at??'')).map(row=>
-        <article key={row.id} className="field-time-block">
-          <small>{timeOnly(row.planned_at)}{kind==='visit_plan'&&` – ${timeOnly(row.ended_at)}`}</small>
-          <strong>{row.account_name??row.title}</strong><p>{row.account_name?row.title:row.owner_name}</p><Tone value={row.status}/>
-          <EntryActions entry={row} {...{workspace,kind,onEdit,onPlan,today}}/>
-        </article>)}
-    </section>)}
-  </div></div>;
 }
 
 function Attendance({db,org,data,view,day,today,onEdit,now}:{db:FieldDb;org:string;data:FieldSnapshot;view:string;day:string;today:string;onEdit:(edit:FieldEdit)=>void;now:number}) {
@@ -246,8 +192,8 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   </section>;
 }
 
-export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense,quick}:{db:FieldDb;org:string;kind:FieldKind;
-  initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void}) {
+export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense,quick,onChanged}:{db:FieldDb;org:string;kind:FieldKind;
+  initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void;onChanged:()=>void}) {
   const [snapshot,setSnapshot]=useState<FieldSnapshot>();
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -259,6 +205,12 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
   const [view,setView]=useState(moduleDefault[kind]);
   const [day,setDay]=useState(indiaDay());
   const [owner,setOwner]=useState('me');
+  const [search,setSearch]=useState('');
+  const [dateFilter,setDateFilter]=useState('');
+  const [starting,setStarting]=useState('');
+  const [actionError,setActionError]=useState('');
+  const liveStart=useRef(false);
+  const startRetry=useRef<{record:string;version:number;key:string}|undefined>(undefined);
   const [pendingPlan,setPendingPlan]=useState(initialPlan);
   const [selectedPlan,setSelectedPlan]=useState<Entry>();
   const today=indiaDay();
@@ -266,8 +218,8 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
   const isReport=kind==='visit'&&view==='Daily Sales Reports (DSR)';
   const monthFrom=day.slice(0,7)+'-01';
   const monthThrough=addDays(new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),1)).toISOString().slice(0,10),-1);
-  const from=kind==='attendance_session'?monthFrom:kind==='visit_plan'?(view==='Day'?day:planStart):addDays(day,-30);
-  const through=kind==='attendance_session'?monthThrough:kind==='visit_plan'?(view==='Day'?day:addDays(planStart,6)):addDays(day,60);
+  const from=kind==='attendance_session'?monthFrom:kind==='visit_plan'?planStart:addDays(day,-30);
+  const through=kind==='attendance_session'?monthThrough:kind==='visit_plan'?addDays(planStart,6):addDays(day,60);
 
   useEffect(()=>{
     let current=true;
@@ -278,7 +230,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
       setLoading(false);
       if(result.error){setError('This field workspace could not be loaded.');return;}
       setSnapshot(result.data as unknown as FieldSnapshot);
-    });
+    },()=>{if(current){setLoading(false);setError('This field workspace could not be loaded.');}});
     return ()=>{current=false;};
   },[db,org,kind,from,through,owner,revision]);
   useEffect(()=>{
@@ -314,66 +266,111 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
     } else return;
     openedQuick.current=quick.id;
   },[quick,snapshot,loading,kind,active,today]);
-  const now=useClock(Boolean(active)&&(kind==='attendance_session'||kind==='visit'));
-  const overdue=ownRows.filter(row=>row.planned_at&&Date.parse(row.planned_at)<Date.now()&&!['Completed','Cancelled'].includes(row.status));
-  let rows=(owner!=='me'?snapshot?.rows:ownRows)??[];
+  const now=useClock(Boolean(active)||kind==='task'||kind==='visit');
+  const overdue=ownRows.filter(row=>taskOverdue(row,now));
+  let rows=(owner==='me'?ownRows:snapshot?.rows)??[];
   if(kind==='task'){
-    rows=(view==='Team Tasks'?snapshot?.rows:ownRows)??[];
-    if(view==='Today’s Tasks')rows=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)===day&&!['Completed','Cancelled'].includes(row.status));
-    if(view==='Upcoming Tasks')rows=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)>day&&!['Completed','Cancelled'].includes(row.status));
-    if(view==='Overdue Tasks')rows=overdue;
-    if(view==='Completed Tasks')rows=rows.filter(row=>row.status==='Completed');
+    if(view===taskViews[0])rows=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)===day&&taskOpen(row));
+    if(view==='Upcoming')rows=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)>day&&taskOpen(row));
+    if(view==='Overdue Tasks')rows=overdue.filter(row=>!dateFilter||indiaDay(row.planned_at!)===dateFilter);
+    if(view==='Completed')rows=rows.filter(row=>row.status==='Completed'&&(!dateFilter||row.ended_at&&indiaDay(row.ended_at)===dateFilter));
+    if(view==='Team Tasks'&&dateFilter)rows=rows.filter(row=>row.planned_at&&indiaDay(row.planned_at)===dateFilter);
+    rows=rows.filter(row=>matchesField(search,row.title,row.account_name,row.related_name,row.details.task_type,row.details.description,row.owner_name));
+  }
+  if(kind==='visit'&&!isReport&&view!=='Map View'){
+    if(view==='Active Check-Ins')rows=rows.filter(row=>row.status==='Open');
+    if(view==='Completed')rows=rows.filter(row=>row.ended_at!=null&&row.status!=='Open');
+    rows=rows.filter(row=>(!dateFilter||row.planned_at&&indiaDay(row.planned_at)===dateFilter)&&
+      matchesField(search,row.title,row.account_name,row.account_city,row.account_state,row.visit_lead_title,row.site_name,row.contact_name,row.details.provisional_contact,row.details.completion?.meeting_contacts));
   }
   const views=kind==='attendance_session'?['Calendar','Attendance Log','My Corrections',...(snapshot?.team.length?['Team Corrections']:[])]:
-    kind==='visit_plan'?['Day','Week','List']:kind==='visit'?['Visits','Daily Sales Reports (DSR)',...(snapshot?.can_map?['Map View']:[])]:
+    kind==='visit_plan'?['Day','Week','Agenda']:kind==='visit'?['All Visits','Active Check-Ins','Completed','Daily Sales Reports (DSR)',...(snapshot?.can_map?['Map View']:[])]:
       taskViews.filter(name=>name!=='Team Tasks'||Boolean(snapshot?.team.length));
-  return <div className="lead-workspace avi-lead-console field-console">
-    <div className="page-heading avi-lead-hero"><h1>{fieldTitles[kind]}</h1>
-      {snapshot?.can_create&&kind!=='attendance_session'&&(!active||kind!=='visit')&&!isReport&&
-        <button className="avi-primary avi-with-icon" type="button" onClick={()=>setEdit({action:kind==='visit'?'start':'create',day})}>
-          <AviIcon name="add"/>{kind==='visit'?'Check In to Visit':kind==='visit_plan'?'Plan Visit':'Create Task'}</button>}
+  const modern=kind!=='attendance_session';
+  const visitList=kind==='visit'&&!isReport&&view!=='Map View';
+  const optionalDate=visitList||kind==='task'&&['Overdue Tasks','Completed','Team Tasks'].includes(view);
+  const refreshRows=()=>refresh(value=>value+1);
+
+  async function startTask(entry:Entry) {
+    if(liveStart.current)return;
+    liveStart.current=true;setStarting(entry.id);setActionError('');
+    if(startRetry.current?.record!==entry.id||startRetry.current.version!==entry.version){
+      startRetry.current={record:entry.id,version:entry.version,key:crypto.randomUUID()};
+    }
+    try {
+      const result=await saveField(db,org,'task','begin',startRetry.current.key,{id:entry.id,version:entry.version});
+      if(result.error){setActionError(result.error.message);if(result.error.code==='PT409')refreshRows();}
+      else {startRetry.current=undefined;refreshRows();onChanged();}
+    } catch {setActionError('The task update could not be confirmed. Try again.');}
+    finally {liveStart.current=false;setStarting('');}
+  }
+
+  return <div className={`lead-workspace avi-lead-console field-console${modern?' field-redesign':''}`}>
+    <div className="page-heading avi-lead-hero">
+      <h1>{kind==='visit'&&<AviIcon name="calendar" size={23}/>} {fieldTitles[kind]}</h1>
+      <div className="field-heading-actions">
+        {kind==='visit'&&<button className="secondary avi-with-icon" type="button" onClick={refreshRows}><AviIcon name="refresh"/>Refresh</button>}
+        {snapshot?.can_create&&modern&&(!active||kind!=='visit')&&!isReport&&
+          <button className="avi-primary avi-with-icon" type="button" onClick={()=>setEdit({action:kind==='visit'?'start':'create',day})}>
+            <AviIcon name="add"/>{kind==='visit'?'Check In to Visit':kind==='visit_plan'?'Plan Visit':'Create Task'}</button>}
+      </div>
     </div>
     {message&&<p className="lead-feedback" role="status">{message} {createdLead&&<button className="link" onClick={()=>openLead(createdLead.id)}>View {createdLead.number} →</button>} {canLogExpense&&checkedOutVisit&&<a className="link" href={`/expenses?visit=${checkedOutVisit}`}>+ Log Expense</a>}</p>}
-    <section className="avi-data-card field-toolbar" aria-label="Field views">
-      <div className="avi-data-toolbar"><div className="avi-view-tabs">
+    {actionError&&<p className="error" role="alert">{actionError}</p>}
+    <section className={modern?'avi-data-card field-filter-bar':'avi-data-card field-toolbar'} aria-label="Field views">
+      <div className={modern?'field-view-tabs':'avi-data-toolbar'}><div className={modern?'field-pills':'avi-view-tabs'}>
         {views.map(name=><button className="secondary" type="button" key={name} aria-current={view===name?'page':undefined}
           onClick={()=>{setView(name);if(name==='Team Tasks')setOwner('');else if(kind==='task')setOwner('me');}}>
-          {name}{name==='Overdue Tasks'&&overdue.length>0&&<span className="lead-badge" data-tone="lost">{overdue.length}</span>}</button>)}
-      </div><button className="secondary avi-icon-button" type="button" aria-label="Refresh fields" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button></div>
-      <div className="avi-data-filters">
-        {kind==='attendance_session'?<label>Month<input type="month" value={day.slice(0,7)} onChange={event=>{if(event.target.value)setDay(event.target.value+'-01');}}/></label>:
-          <label>{isReport?'Report date':'Date'}<input type="date" value={day} onChange={event=>{if(event.target.value)setDay(event.target.value);}}/></label>}
-        <div className="lead-actions"><button className="secondary" onClick={()=>setDay(today)}>Today</button>
-          {kind==='visit_plan'&&<><button className="secondary" onClick={()=>setDay(addDays(day,view==='Day'?-1:-7))}>Previous</button>
-            <button className="secondary" onClick={()=>setDay(addDays(day,view==='Day'?1:7))}>Next</button></>}</div>
+          {name}{name==='Overdue Tasks'&&overdue.length>0&&<span className="field-overdue-count">{overdue.length}</span>}</button>)}
+      </div>{!modern&&<button className="secondary avi-icon-button" type="button" aria-label="Refresh fields" onClick={refreshRows}><AviIcon name="refresh"/></button>}</div>
+      <div className={modern?'field-filter-tools':'avi-data-filters'}>
+        {kind==='attendance_session'?<><label>Month<input type="month" value={day.slice(0,7)} onChange={event=>{if(event.target.value)setDay(event.target.value+'-01');}}/></label>
+          <button className="secondary" onClick={()=>setDay(today)}>Today</button></>:
+          kind==='visit_plan'||kind==='task'&&view==='Calendar View'?<div className="field-date-nav" role="group" aria-label="Calendar date">
+            <button className="secondary" type="button" aria-label="Previous period" onClick={()=>setDay(addDays(day,view==='Day'?-1:-7))}>‹</button>
+            <button className="secondary" type="button" onClick={()=>setDay(today)}>Today</button>
+            <button className="secondary" type="button" aria-label="Next period" onClick={()=>setDay(addDays(day,view==='Day'?1:7))}>›</button>
+          </div>:<button className="secondary" type="button" aria-pressed={optionalDate?dateFilter===today:day===today}
+            onClick={()=>{setDay(today);if(optionalDate)setDateFilter(dateFilter===today?'':today);}}>Today</button>}
+        {modern&&kind!=='visit_plan'&&<label className="field-date-filter">
+          <span className="avi-sr-only">{isReport?'Report date':'Date filter'}</span>
+          <input type="date" value={optionalDate?dateFilter:day} onChange={event=>{
+            if(optionalDate)setDateFilter(event.target.value);
+            if(event.target.value)setDay(event.target.value);
+          }}/></label>}
+        {(kind==='task'||visitList)&&<label className="field-search-input">
+          <span className="avi-sr-only">{kind==='task'?'Search tasks':'Search visits'}</span><AviIcon name="search" size={16}/>
+          <input type="search" value={search} placeholder={kind==='task'?'Search tasks, hospitals, or tenders...':'Search hospital, city, or contact...'}
+            onChange={event=>setSearch(event.target.value)}/></label>}
+        {kind==='task'&&<button className="secondary avi-icon-button" type="button" aria-label="Refresh tasks" onClick={refreshRows}><AviIcon name="refresh"/></button>}
         {snapshot&&snapshot.team.length>0&&(kind==='visit_plan'||kind==='visit'||view==='Team Tasks')&&
           <TeamPicker team={snapshot.team} value={isReport&&owner===''?'me':owner} change={setOwner} all={!isReport}/>}
       </div>
     </section>
     {error?<p role="alert" className="error">{error}</p>:!snapshot?<p role="status">Loading field records…</p>:<>
-      {loading&&<p className="muted" role="status">Refreshing…</p>}
+      {loading&&<p className="avi-sr-only" role="status">Refreshing…</p>}
       {kind==='attendance_session'?<Attendance db={db} org={org} data={snapshot} {...{view,day,today,now}} onEdit={setEdit}/>:
-        isReport?<Report {...{db,org,day,owner,revision}} data={snapshot} onEdit={setEdit}/>:<>
-        {kind==='visit'&&active&&<section className="panel field-punch" aria-label="Active visit"><div><h2>Visit in progress</h2>
-          <p>{active.account_name??active.title}</p></div><div className="field-clock" aria-label="Elapsed visit time">{interval(active.planned_at,now)}</div>
-          {snapshot.can_update&&<button onClick={()=>setEdit({action:'finish',entry:active})}>Check Out &amp; Complete Report</button>}</section>}
-        <section className="avi-data-card" aria-label="Field records">
+        isReport?<Report {...{db,org,day,owner,revision}} data={snapshot} onEdit={setEdit}/>:
+        kind==='visit_plan'?<Planner {...{rows,day,today,view,setDay}} workspace={snapshot} edit={setEdit} checkIn={id=>{
+          if(snapshot.can_start_visit)onPlan(id);
+        }}/>:<section className="field-record-section" aria-label="Field records">
           {kind==='visit'&&view==='Map View'&&snapshot.can_map?<VisitMap db={db} org={org} day={day}
-            member={owner==='me'?snapshot.actor:owner||undefined}/>: (kind==='visit_plan'&&view!=='List'||kind==='task'&&view==='Calendar View')?
-            <Calendar days={view==='Day'?[day]:Array.from({length:7},(_,i)=>addDays(planStart,i))} {...{rows,kind,onPlan,today}} workspace={snapshot} onEdit={setEdit}/>:
-            <Entries {...{rows,kind,onPlan,db,org,today}} workspace={snapshot} onEdit={setEdit}/>}
-        </section>
-      </>}
+            member={owner==='me'?snapshot.actor:owner||undefined}/>:kind==='visit'?
+            <VisitRecords {...{rows,db,org,now}} workspace={snapshot} edit={setEdit}/>:
+            view==='Calendar View'?<TaskCalendar {...{day,rows,starting,now}} workspace={snapshot} onEdit={setEdit} start={startTask}/>:
+            <TaskCards {...{rows,starting,now}} workspace={snapshot} edit={setEdit} start={startTask}/>}
+        </section>}
       {edit&&(()=>{
-        const props={db,org,edit,workspace:snapshot,close:()=>setEdit(undefined),onSaved:(result:{id:string|null;lead?:{id:string;number:string}|null})=>{
-          setEdit(undefined);setMessage(edit.action==='finish'&&kind==='visit'?'Visit report saved.':'Saved.');
+        const props={db,org,edit,workspace:snapshot,close:()=>setEdit(undefined),onSaved:(result:{id:string|null;lead?:{id:string;number:string}|null}={id:null})=>{
+          setEdit(undefined);setMessage(kind==='visit'&&edit.action==='finish'?'Visit report saved.':kind==='visit_plan'&&edit.action==='create'?'Visit scheduled.':kind==='task'&&edit.action==='create'?'Task created.':'Saved.');
           setCheckedOutVisit(edit.action==='finish'&&kind==='visit'?edit.entry?.id:undefined);
-          setCreatedLead(result.lead??undefined);refresh(value=>value+1);
+          setCreatedLead(result.lead??undefined);refreshRows();onChanged();
         }};
-        const editorKey=edit.action+(edit.entry?.id??edit.plan?.id??edit.lead?.id??'');
-        return kind==='visit'&&edit.action==='start'
-          ? <VisitCheckIn key={editorKey} {...props}/>
-          : <FieldEntryEditor key={editorKey} {...props} kind={kind}/>;
+        const editorKey=edit.action+(edit.entry?.id??edit.plan?.id??edit.lead?.id??edit.day??'');
+        if(kind==='task'&&edit.action==='create')return <TaskCreate key={editorKey} {...props} day={edit.day}/>;
+        if(kind==='visit'&&edit.action==='start'||kind==='visit_plan'&&edit.action==='create')
+          return <VisitCheckIn key={editorKey} {...props} planning={kind==='visit_plan'}/>;
+        return <FieldEntryEditor key={editorKey} {...props} kind={kind}/>;
       })()}
     </>}
   </div>;

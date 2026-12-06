@@ -590,7 +590,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const qrLead=await leadCommand('create',{fields:{customer:'Synthetic QR prospect',source:'qr_code_scan',
       mobile:'+919000000002',routing:'self'}});
     const phoneLead=await leadCommand('create',{fields:{customer:'Synthetic phone prospect',source:'phone_contacts',
-      email:'contact@example.invalid',routing:'self'}});
+      email:'contact@example.invalid',value:'450000',routing:'self'}});
     assert.equal((await leadRead({},phoneLead.id)).data.source_key,'phone_contacts');
     const checkInTargets = (mode, search, org=o1) => db.query(
       'select public.visit_check_in_targets($1,$2,$3) as options',[org,mode,search]
@@ -607,6 +607,42 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.ok((await db.query("select public.field_reference_data($1,'visit',$2,'') as refs",[o1,west.id]))
       .rows[0].refs.contacts.some(item=>item.role==='Neonatologist'));
     await assert.rejects(checkInTargets('account','',o2),{code:'42501'});
+    assert.equal((await checkInTargets('plan_lead','9000000002'))[0].id,qrLead.id);
+    const scheduleTimes={starts_at:day+'T10:00:00+05:30',ends_at:day+'T10:45:00+05:30'};
+    const plannedInput={...scheduleTimes,related:phoneLead.id,provisional:true,title:'Ignored client title',
+      purpose:'Lead Follow-up',priority:'High',provisional_city:'Synthetic City',provisional_contact:'Synthetic Contact'};
+    await assert.rejects(fieldAction('visit_plan','create',{...plannedInput,provisional_city:'x'.repeat(121)}),/provisional hospital details/i);
+    await assert.rejects(fieldAction('visit_plan','create',{...plannedInput,related:relatedLeads[0].id}),/choose a lead/i);
+    const planKey=crypto.randomUUID();
+    const planned=await fieldAction('visit_plan','create',plannedInput,planKey);
+    assert.deepEqual(await fieldAction('visit_plan','create',plannedInput,planKey),planned);
+    const planRow=(await fieldRead('visit_plan',{from:day,through:day})).rows.find(row=>row.id===planned.id);
+    assert.equal(planRow.account_name,'Synthetic phone prospect');
+    assert.equal(planRow.account_city,'Synthetic City');
+    assert.equal(planRow.details.provisional_contact,'Synthetic Contact');
+    assert.equal(Date.parse(planRow.ended_at)-Date.parse(planRow.planned_at),45*60*1000);
+    const plannedCheckIn=await fieldAction('visit','start',{plan:planned.id,exception:'Synthetic indoor visit'});
+    const checkedInRow=(await fieldRead('visit')).rows.find(row=>row.id===plannedCheckIn.id);
+    assert.equal(checkedInRow.account_id,planRow.account_id);
+    assert.deepEqual(checkedInRow.lead_ids,[phoneLead.id]);
+    assert.equal(checkedInRow.details.provisional_contact,'Synthetic Contact');
+    assert.equal(checkedInRow.visit_lead_title,'Synthetic phone prospect');
+    assert.equal(Number(checkedInRow.visit_lead_value),450000);
+    await fieldAction('visit','finish',{id:plannedCheckIn.id,version:checkedInRow.version,outcome:'No Decision',
+      exception:'Synthetic checkout'});
+    const taskReferences=await db.query("select public.field_reference_data($1,'task',null,$2) as refs",[o1,'Synthetic phone prospect']);
+    assert.ok(taskReferences.rows[0].refs.related.some(item=>item.id===phoneLead.id&&item.kind==='lead'));
+    const linkedTask=await fieldAction('task','create',{related:phoneLead.id,title:'Synthetic linked task',
+      starts_at:scheduleTimes.starts_at,task_type:'Send Quotation',priority:'Medium'});
+    const taskRow=(await fieldRead('task')).rows.find(row=>row.id===linkedTask.id);
+    assert.equal(taskRow.related_kind,'lead');
+    assert.match(taskRow.related_name,/Synthetic phone prospect/);
+    await db.exec(`select set_config('request.jwt.claim.sub','${u3}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${repSession}"}',false);`);
+    await assert.rejects(checkInTargets('plan_lead','Synthetic phone prospect'),{code:'42501'});
+    assert.equal((await fieldRead('task')).rows.some(row=>row.id===linkedTask.id),false);
+    await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${adminSession}"}',false);`);
     const qrVisit={related:qrLead.id,provisional:true,title:'Untrusted client name',purpose:'Lead Follow-up',
       exception:'Synthetic GPS exception'};
     const qrKey=crypto.randomUUID();
@@ -621,6 +657,18 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await fieldAction('visit','finish',{id:firstQrVisit.id,version:qrVisitRow.version,outcome:'No Decision',exception:'Synthetic checkout exception'});
     const nextQrVisit=await fieldAction('visit','start',qrVisit);
     assert.equal((await fieldRead('visit')).rows.find(row=>row.id===nextQrVisit.id).account_id,qrVisitRow.account_id);
+    const contactPlan=await fieldAction('visit_plan','create',{...scheduleTimes,account:west.id,contact:linked.id,
+      title:'Synthetic contact plan',purpose:'Product Demonstration'});
+    const contactPlanRow=(await fieldRead('visit_plan',{from:day,through:day})).rows.find(row=>row.id===contactPlan.id);
+    assert.equal(contactPlanRow.contact_name,'Synthetic Clinical Contact');
+    assert.equal(contactPlanRow.contact_role,'Neonatologist');
+    await db.exec('reset role');
+    await db.query(`select private.field_insert($1,$2,'visit',$2,null,$3,null,'Synthetic legacy visit','Completed',now(),now(),$4)`,
+      [o1,masterOwner,west.id,{contact:'Legacy freetext contact',completion:{meeting_contacts:'Synthetic historical contact'}}]);
+    await db.exec('set role authenticated');
+    const legacyVisit=(await fieldRead('visit')).rows.find(row=>row.title==='Synthetic legacy visit');
+    assert.equal(legacyVisit.contact_name,null);
+    assert.equal(legacyVisit.details.completion.meeting_contacts,'Synthetic historical contact');
     const readPolicy = organization => db.query('select public.read_operating_policy_settings($1) as settings', [organization]);
     assert.equal((await readPolicy(o1)).rows[0].settings.expense, null, 'a live email/password session can read admin settings');
     await assert.rejects(readPolicy(o2), {code:'42501'});

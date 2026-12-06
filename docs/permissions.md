@@ -95,3 +95,7 @@ The Leads capture menu follows the scoped `lead.create` result. QR and phone imp
 ### Check-in target picker
 
 Visit target discovery requires an active member with `visit.read` and `visit.create`. Account and lead choices also pass the existing record visibility rules. Coordinates used to suggest nearby hospitals belong to permitted sites. Phone numbers are matched without exposing them in the search result. Inline contact creation still requires the existing contact and customer permissions, and check-in still validates its related records and GPS evidence on the server.
+
+### Task and visit workspace redesign
+
+Plan Visit target discovery requires a live session with `visit_plan.read` and `visit_plan.create`. Account, lead, contact and task reference results retain their existing visibility checks. Provisional plans reuse the audited visit command, including link validation. A provisional contact name stays in the visit context. The separate Add Contact action keeps its existing permissions. Task assignment and state changes continue through the existing versioned field commands. The sidebar refresh uses the existing scoped queue aggregate.

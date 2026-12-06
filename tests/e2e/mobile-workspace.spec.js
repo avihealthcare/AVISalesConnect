@@ -169,12 +169,12 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
   await visit.getByRole('button',{name:'Active Lead',exact:true}).click();
   await visit.getByRole('combobox',{name:'Find an active lead',exact:true}).fill('Synthetic QR Hospital');
   await visit.getByRole('option',{name:/Synthetic QR Hospital/}).click();
-  await expect(visit).toContainText(/Related lead.*LD-/);
+  await expect(visit.getByRole('group',{name:'Linked Lead',exact:true})).toContainText(/LD-/);
   await visit.getByRole('button',{name:'Cancel',exact:true}).click();
   await mobileNav.getByRole('button',{name:'Leads',exact:true}).click();
   await card.getByRole('button',{name:'Log Visit',exact:true}).click();
   await expect(visit).toContainText('Synthetic QR Hospital');
-  await expect(visit).toContainText(/Related lead.*LD-/);
+  await expect(visit.getByRole('group',{name:'Linked Lead',exact:true})).toContainText(/LD-/);
   await expect(visit.getByRole('button',{name:'Lead Follow-up',exact:true})).toHaveAttribute('aria-pressed','true');
   await visit.getByLabel('Log Location Exception').check();
   await visit.getByLabel('Location exception reason').fill('Synthetic indoor check-in');
@@ -280,12 +280,14 @@ test('visit check-in resumes after permission changes and supports provisional e
   expect(await page.evaluate(()=>window.visitWatchCalls)).toBe(0);
   await page.evaluate(()=>{window.visitPermission.state='granted';window.visitPermission.dispatchEvent(new Event('change'));});
   await expect(gps.getByRole('status')).toContainText('Refining accuracy (±85m)');
+  await expect.poll(()=>page.evaluate(()=>window.visitWatchCalls)).toBe(1);
   await page.evaluate(()=>window.emitVisitFix(14));
   await expect(gps.getByRole('status')).toContainText('GPS Locked · ±14m accuracy');
-  await expect(gps.getByRole('status')).toContainText('No site coordinates');
+  await expect(gps.getByRole('status')).toContainText('Choose a hospital to check distance');
   expect(await page.evaluate(()=>window.visitCleared)).toEqual([1]);
   await visit.getByRole('button',{name:'Refresh',exact:true}).click();
   await expect(gps.getByRole('status')).toContainText('Refining accuracy');
+  await expect.poll(()=>page.evaluate(()=>window.visitWatchCalls)).toBe(2);
   await visit.getByRole('button',{name:'Cancel',exact:true}).click();
   expect(await page.evaluate(()=>window.visitCleared)).toEqual([1,2]);
 
@@ -297,5 +299,5 @@ test('visit check-in resumes after permission changes and supports provisional e
   await visit.getByLabel('Log Location Exception').check();
   await expect(visit.getByLabel('Location exception reason (optional)')).toHaveValue('');
   await visit.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
-  await expect(page.getByRole('region',{name:'Active visit'})).toContainText('Synthetic Basement Hospital');
+  await expect(page.getByRole('row').filter({hasText:'Synthetic Basement Hospital'})).toContainText('Synthetic Basement Hospital');
 });
