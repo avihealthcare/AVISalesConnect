@@ -170,4 +170,4 @@ For an authorized rollout, apply `20261207072608_desktop_lead_next_action.sql` b
 
 ### Attendance and shared location capture release
 
-On an authorized release, apply `20261207113518_attendance_staff_log.sql` before publishing the frontend. Verify the HTTPS response permits `geolocation=(self)`. Use synthetic attendance records on the hosted smoke test and validate both punch links, the filtered CSV, Admin access, and ordinary staff denial. Check a permitted, blocked and weak GPS flow in Safari and Chrome on physical devices. Keep the additive database projection and duration field if reversing the frontend.
+On an authorized release, apply `20261207115042_attendance_staff_log.sql` before publishing the frontend. Verify the HTTPS response permits `geolocation=(self)`. Use synthetic attendance records on the hosted smoke test and validate both punch links, the filtered CSV, Admin access, and ordinary staff denial. Check a permitted, blocked and weak GPS flow in Safari and Chrome on physical devices. Keep the additive database projection and duration field if reversing the frontend.
