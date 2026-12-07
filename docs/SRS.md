@@ -552,3 +552,9 @@ Reference numbering points to platform capabilities only. Security, workflows, s
 
 
 END OF STANDALONE DEVELOPMENT PROMPT
+
+### 2026-12-07 — AVI approval and Manager scope decision
+
+For the AVI workspace, this decision supersedes the manager, senior and finance claim approval stages in SC-18, EXP-02 and EXP-07. Expenses and travel requests submitted by salespeople and Managers go directly to an independent Admin. An Admin can decide an already submitted request without a configured approval route. An Admin cannot decide their own request. Admin claim approval creates the version-bound final allowances. Payment recording, evidence and reversals remain separate ledger actions.
+
+Managers have read-only team CRM access to leads and customer records owned by their active salesperson direct reports. Managers retain access to submit and track their own expenses and travel requests.

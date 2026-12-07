@@ -299,6 +299,61 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await assert.rejects(db.exec('delete from private.expense_submitted_lines'), /append-only/i);
     assert.equal((await db.query("select count(*) from private.audit_events where action='expense.export_csv'")).rows[0].count, 2);
     assert.equal((await db.query("select count(*) from private.audit_events where action='expense.zoho.export'")).rows[0].count, 2);
+    const adminRole = randomUUID(), managerRole = randomUUID();
+    await db.query('insert into private.admin_expense_workspaces values ($1)',[org]);
+    await db.query("insert into public.roles(id,organization_id,code,name) values ($1,$3,'super_admin','Synthetic Admin'),($2,$3,'workspace_manager_synthetic','Synthetic Manager')",[adminRole,managerRole,org]);
+    await db.query('insert into public.member_roles(organization_id,membership_id,role_id,effective_from) values ($1,$2,$3,now()),($1,$4,$5,now())',
+      [org,senior.member,adminRole,manager.member,managerRole]);
+    await db.query("insert into public.role_permissions(organization_id,role_id,permission_code) select $1,$2,code from public.permissions where code in ('lead.read','lead.create','account.read','account.create','account.manage')",[org,managerRole]);
+    await db.query('insert into private.reporting_lines(organization_id,member_id,manager_id) values ($1,$2,$3)',[org,owner.member,manager.member]);
+    const ids = {teamAccount:randomUUID(),otherAccount:randomUUID(),teamLead:randomUUID(),otherLead:randomUUID()};
+    for (const [kind,subject] of [['account','Account'],['lead','Lead']]) {
+      for (const [scope,person] of [['team',owner],['other',finance]]) {
+        const id=ids[scope+subject];
+        await db.query('insert into public.resources(id,organization_id,resource_type,owner_membership_id) values($1,$2,$3,$4)',[id,org,kind,person.member]);
+        if(kind==='account') await db.query("insert into public.accounts(id,organization_id,name,account_type) values($1,$2,'Synthetic customer','Hospital')",[id,org]);
+        else await db.query("insert into public.leads(id,organization_id,source,received_at,prospect_name,missing_contact_reason) values($1,$2,'Other',now(),'Synthetic lead','No contact')",[id,org]);
+      }
+    }
+    await as(manager);
+    const roleAccess=(await db.query('select public.workspace_access($1) as result',[org])).rows[0].result;
+    assert.deepEqual(roleAccess.modules,['leads','customers','expenses']);
+    assert.deepEqual(roleAccess.permissions,['account.read','lead.read']);
+    assert.deepEqual((await db.query('select id from public.accounts where id=any($1::uuid[])',[[ids.teamAccount,ids.otherAccount]])).rows,[{id:ids.teamAccount}]);
+    assert.deepEqual((await db.query('select id from public.leads where id=any($1::uuid[])',[[ids.teamLead,ids.otherLead]])).rows,[{id:ids.teamLead}]);
+    const customers=(await db.query("select public.read_customer_master($1,'{}',null) as result",[org])).rows[0].result;
+    assert.deepEqual(customers.rows.map(row=>row.id),[ids.teamAccount]);
+    assert.equal(customers.can_create,false);
+    await assert.rejects(db.query("select public.create_intake_record($1,$2,'account',$3)",[org,randomUUID(),{name:'Synthetic denied',account_type:'Hospital'}]),/read-only/i);
+    await assert.rejects(db.query("select public.command_lead_management($1,'edit',$2,$3)",[org,randomUUID(),{id:ids.teamLead}]),/read-only/i);
+    assert.ok((await workspace()).records.every(row=>row.owner_id===manager.member));
+    await assert.rejects(perform('finance_approve',bulkClaim,{allowances:['20','10']}),/administrator|unavailable/i);
+    const managerDraft=await cmd('log_expense',entryDraft);
+    const managerSubmission=await cmd('submit_entries',{entries:[managerDraft.id]});
+    const managerClaim=(await workspace()).records.find(row=>row.id===managerSubmission.id);
+    assert.equal(managerClaim.status,'Submitted');
+    await assert.rejects(perform('finance_approve',managerClaim,{allowances:['20']}),/independent administrator/i);
+
+    await as(finance);
+    await assert.rejects(perform('finance_approve',managerClaim,{allowances:['20']}),/administrator|unavailable/i);
+    await as(senior);
+    assert.equal((await workspace()).admin_approval,true);
+    const ownDraft=await cmd('log_expense',entryDraft);
+    const ownSubmission=await cmd('submit_entries',{entries:[ownDraft.id]});
+    const ownClaim=(await workspace()).records.find(row=>row.id===ownSubmission.id);
+    assert.equal(ownClaim.status,'Pending Routing');
+    await assert.rejects(perform('finance_approve',ownClaim,{allowances:['20']}),/independent administrator/i);
+    const approved=await perform('finance_approve',managerClaim,{allowances:['20']});
+    assert.equal(approved.status,'Approved for Payment');
+    const finalized=(await workspace()).records.find(row=>row.id===managerClaim.id);
+    assert.equal(finalized.decisions.find(row=>row.action==='expense.finance_approve').actor,senior.member);
+    assert.equal(finalized.movements.length,0);
+    await assert.rejects(perform('finance_approve',managerClaim,{allowances:['20']}),/changed/i);
+    const pendingClaim=(await workspace()).records.find(row=>row.id===bulk.id);
+    assert.ok(pendingClaim);
+    assert.equal((await perform('finance_approve',pendingClaim,{allowances:['20','10'],reason:'Synthetic approved policy exception',confirm_exceptions:true})).status,
+      'Approved for Payment');
+    await db.exec('reset role');
     await db.exec('set role anon');
     await assert.rejects(workspace(), /permission denied/i);
   } finally {

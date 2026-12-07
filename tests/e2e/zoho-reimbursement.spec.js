@@ -80,7 +80,9 @@ test('finance downloads a recorded reimbursement in Zoho Books XLS format', asyn
   await expect(page.getByLabel('Calculated amount (₹)',{exact:true})).toHaveValue('269.50');
 });
 
-test('an assigned administrator inspects a mileage claim and requests clarification', async ({page}, info)=>{
+for (const adminOnly of [false, true]) {
+test(adminOnly?'Admin approves an already submitted claim without approval routing':
+  'an assigned administrator inspects a mileage claim and requests clarification', async ({page}, info)=>{
   test.skip(info.project.name==='tablet','Desktop and phone cover both review layouts');
   const bootstrap=(...flags)=>execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable',...flags],{
     encoding:'utf8',stdio:['ignore','pipe','pipe'],
@@ -90,7 +92,7 @@ test('an assigned administrator inspects a mileage claim and requests clarificat
   const claimant=/^Email: (demo-[a-f0-9-]{36}@example.invalid)$/m.exec(staff)?.[1];
   const password=/^Password: (.+)$/m.exec(admin)?.[1];
   if(!email||!claimant||!password)throw new Error('Expected disposable user accounts');
-  const org=email[2],claim=randomUUID(),line=randomUUID();
+  const org=email[2],claim=randomUUID(),line=randomUUID(),unrouted=randomUUID(),policy=randomUUID();
   execFileSync('docker',['exec','-i','supabase_db_avi-salesconnect-local','psql','-X','-v','ON_ERROR_STOP=1',
     '-U','postgres','-d','postgres','-q'],{
     stdio:['pipe','pipe','pipe'],
@@ -107,10 +109,29 @@ test('an assigned administrator inspects a mileage claim and requests clarificat
           'Submitted',1,269.50,269.50,m.id,'manager'
         from public.resources r join public.memberships m on m.organization_id=r.organization_id
         join auth.users u on u.id=m.user_id where r.id='${claim}' and u.email='${email[1]}';
+      insert into public.resources(id,organization_id,resource_type,owner_membership_id)
+        select '${unrouted}',organization_id,'expense_claim',owner_membership_id from public.resources where id='${claim}';
+      insert into private.expense_records(id,organization_id,owner_id,kind,draft,status,version,claimed,allowed,routing_stage)
+        select '${unrouted}',organization_id,owner_id,'claim','{"title":"Synthetic unrouted claim"}',
+          'Pending Routing',1,85,85,'manager' from private.expense_records where id='${claim}';
+      ${adminOnly?`
+      insert into private.admin_expense_workspaces values ('${org}');
+      insert into private.operating_policy_versions(id,organization_id,section,revision,effective_on,settings,published_by)
+        select '${policy}','${org}','expense',1,date '2026-01-01',
+          jsonb_build_object('rules',private.default_expense_rules(),'routes','[]'::jsonb),m.id
+          from public.memberships m join auth.users u on u.id=m.user_id
+          where m.organization_id='${org}' and u.email='${email[1]}';
+      update private.expense_records set status='Pending Routing',approver_id=null where id='${claim}';
+      `:''}
       insert into private.expense_versions(organization_id,record_id,version,snapshot,snapshot_hash)
         values('${org}','${claim}',1,'{"lines":[{"id":"${line}","category":"MILEAGE","service_on":"2026-12-04",
           "vehicle":"FOUR_WHEELER","route_from":"Synthetic office","route_to":"Synthetic hospital","mileage":"24.5",
           "claimed":269.5,"allowed":269.5,"rule":{"calculation":"mileage","rate":"11.00"}}]}',repeat('a',64));
+      ${adminOnly?`
+      insert into private.expense_submitted_lines(organization_id,record_id,version,line_id,line_number,policy_id,
+        category,service_on,claimed,allowance,possible_duplicate)
+        values('${org}','${claim}',1,'${line}',1,'${policy}','MILEAGE',date '2026-12-04',269.50,269.50,false);
+      `:''}
       commit;
     `,
   });
@@ -122,10 +143,26 @@ test('an assigned administrator inspects a mileage claim and requests clarificat
   const inspector=page.getByRole('region',{name:'Receipt inspector',exact:true});
   await expect(inspector.getByText('24.5 km × ₹11.00/km = ₹269.50',{exact:true})).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(info.project.name==='phone'?1:0);
+  if (adminOnly) {
+    await expect(page.getByRole('button',{name:'Configure approval routes',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:/^Approve for payment/}).click();
+    await expect(page.getByRole('status').filter({hasText:'Approved for Payment'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Synthetic mileage review',exact:true})).toHaveCount(0);
+    return;
+  }
   await page.getByRole('button',{name:'Request Clarification',exact:true}).click();
   await page.getByLabel('Clarification note',{exact:true}).fill('Please confirm the synthetic return journey.');
   await page.getByRole('button',{name:'Send clarification',exact:true}).click();
   await expect(page.getByRole('button',{name:'Synthetic mileage review',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'All Team Expenses',exact:true}).click();
   await expect(page.getByText('Clarification Needed',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Synthetic unrouted claim',exact:true}).click();
+  await expect(page.getByText('Approval is waiting for an eligible manager reviewer.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Approve claim/})).toHaveCount(0);
+  await page.getByRole('button',{name:'Configure approval routes',exact:true}).click();
+  const routes=page.getByRole('heading',{name:'Approval routes',exact:true});
+  await expect(routes).toBeVisible();
+  await expect(routes).toBeFocused();
+  await expect(page.getByRole('button',{name:'Add approval route',exact:true})).toBeVisible();
 });
+}

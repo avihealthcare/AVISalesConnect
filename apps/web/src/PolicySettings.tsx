@@ -78,9 +78,9 @@ export function PolicySettings({ db, organization }: { db: SupabaseClient<Databa
   </section>;
 }
 
-export function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh, categories,allowMileageChanges=true }: {
+export function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh, categories,allowMileageChanges=true,adminExpenseApproval=false }: {
   section: Section; latest: Revision | null; today: string; currency: string; staff: Staff[];
-  db: SupabaseClient<Database>; organization: string; refresh: () => void; categories?: ExpenseCategory[]; allowMileageChanges?:boolean;
+  db: SupabaseClient<Database>; organization: string; refresh: () => void; categories?: ExpenseCategory[]; allowMileageChanges?:boolean; adminExpenseApproval?:boolean;
 }) {
   const [values, setValues] = useState<Values>(latest?.settings ?? { rules: [], routes: [] });
   const [effective, setEffective] = useState(latest && latest.effective_on > today ? latest.effective_on : today);
@@ -189,7 +189,8 @@ export function PolicyEditor({ section, latest, today, currency, staff, db, orga
         <label>Senior approval threshold ({currency})<input inputMode="decimal" value={values.approval_threshold ?? ''}
           onChange={event => setValues(old => ({ ...old, approval_threshold: event.target.value || null }))}/></label>
       </>}
-      <h2>Approval routes</h2>
+      {adminExpenseApproval?<p>Expense and travel requests go directly to Admin for approval.</p>:<>
+      <h2 data-approval-routes tabIndex={-1}>Approval routes</h2>
       {values.routes.map((route, i) => <fieldset key={i}>
         <legend>Approval route {i + 1}</legend>
         <div className="policy-fields">
@@ -211,6 +212,7 @@ export function PolicyEditor({ section, latest, today, currency, staff, db, orga
       <div><button className="secondary" type="button" onClick={() => setValues(old => ({
         ...old, routes: [...old.routes, { process: processes[section][0][0], subject: null, primary: '', alternate: null, limit: null }],
       }))}>Add approval route</button></div>
+      </>}
       {error && <p role="alert" className="error">{error}</p>}
       <div>
         <button disabled={busy || conflict}>{busy ? 'Saving…' : 'Save new version'}</button>

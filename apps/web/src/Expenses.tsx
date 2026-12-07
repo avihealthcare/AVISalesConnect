@@ -49,7 +49,7 @@ export type ExpenseRecord = {
 
 type Grade = { id: string; name: string; grade: string | null };
 type Workspace = { today: string; currency: string; records: ExpenseRecord[]; grade_directory: Grade[] | null;
-  admin: boolean; can_finance: boolean; categories: ExpenseCategory[]; policy: Revision | null };
+  admin: boolean; admin_approval?: boolean; can_finance: boolean; categories: ExpenseCategory[]; policy: Revision | null };
 type ExpenseTab = 'claim' | 'travel' | 'entry' | 'review' | 'team' | 'reports' | 'settings';
 const viewLabels: Record<ExpenseTab,string> = { claim:'My Claims',travel:'Travel Requests',entry:'Daily Expenses',
   review:'Approval Queue',team:'All Team Expenses',reports:'Dashboard & Reports',settings:'Expense Policies' };
@@ -95,6 +95,8 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const [activeLine, setActiveLine] = useState<string>();
   const [creating, setCreating] = useState(!!visit);
   const [search, setSearch] = useState('');
+  const [showApprovalSetup, setShowApprovalSetup] = useState(false);
+  const approvalSetup = useRef<HTMLDetailsElement>(null);
   const [grouping, setGrouping] = useState(false);
   const [justReviewed,setJustReviewed]=useState<string>();
   const [quickRevision,setQuickRevision]=useState(0);
@@ -248,7 +250,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   }
   const reviewable=(record:ExpenseRecord)=>record.owner_id!==membership&&(workspace?.admin||record.approver_id===membership||
     [record.manager_id,record.senior_id,record.finance_id].includes(membership));
-  const reviewQueue=(workspace?.records??[]).filter(record=>reviewable(record)&&record.kind==='claim'&&pendingStatuses.includes(record.status)&&!record.draft.entry_only);
+  const reviewQueue=(workspace?.records??[]).filter(record=>reviewable(record)&&(record.kind==='claim'||workspace?.admin_approval&&workspace.admin)&&pendingStatuses.includes(record.status)&&!record.draft.entry_only);
   const groupedEntries=(workspace?.records??[]).filter(record=>record.owner_id===membership&&!record.draft.entry_only&&
     record.kind==='claim'&&record.draft.source_line_ids?.length);
   const records = (workspace?.records.filter(record => tab==='review' ? reviewQueue.includes(record) :
@@ -270,7 +272,15 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const trips = workspace?.records.filter(item => item.kind === 'travel' && item.owner_id === membership && ['Approved', 'Closed'].includes(item.status)) ?? [];
   const money = (amount: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: workspace?.currency ?? 'INR' }).format(amount);
 
+  useEffect(() => {
+    if (tab !== 'settings' || !showApprovalSetup) return;
+    const heading = approvalSetup.current?.querySelector<HTMLElement>('[data-approval-routes]');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
+  }, [tab, showApprovalSetup]);
+
   function openTab(value: typeof tab) {
+    setShowApprovalSetup(false);
     setTab(value);
     setSearch('');
     setGrouping(false);
@@ -337,7 +347,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
 
   const isDirectory=!['reports','settings'].includes(tab);
   const visibleTabs: ExpenseTab[]=workspace?.admin?['review','team','travel','settings','entry','claim','reports']:
-    ['entry','claim','travel','review',...(workspace?.can_finance||workspace?.records.some(reviewable)?['team' as const]:[]),
+    ['entry','claim','travel',...(!workspace?.admin_approval ? ['review' as const] : []),...(workspace?.can_finance||workspace?.records.some(reviewable)?['team' as const]:[]),
       'reports',...(workspace?.can_finance?['settings' as const]:[])];
   const financeExport=workspace?.can_finance||records.some(record=>record.finance_id===membership&&record.kind==='claim');
   const categoryNames=Object.fromEntries((workspace?.categories??[]).map(category=>[category.code,category.label]));
@@ -346,7 +356,9 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const startQuick=()=>{openTab('entry');setQuickFocus(value=>value+1);};
   const editor=selection&&workspace&&<ExpenseDetails key={`${selection.id}:${selection.revision}:${activeLine??''}`} initialLine={activeLine} record={selection} member={membership}
     categories={workspace.categories} context={editorContext} trips={trips} today={today} busy={busy}
-    command={command} money={money} db={db} organization={organization} refresh={()=>refresh(value=>value+1)} loadReceipt={loadReceipt}/>;
+    command={command} money={money} db={db} organization={organization} refresh={()=>refresh(value=>value+1)} loadReceipt={loadReceipt}
+    adminApproval={!!workspace.admin_approval} isAdmin={workspace.admin}
+    openApprovalSetup={!workspace.admin_approval&&workspace.can_finance ? () => { openTab('settings'); setShowApprovalSetup(true); } : undefined}/>;
   const searchBox=<label className="avi-record-search"><AviIcon name="search"/><input type="search" aria-label="Search travel and expenses"
     placeholder={tab==='review'?'Search claims or employees…':'Search travel and expenses…'} value={search}
     onChange={event=>setSearch(event.target.value)}/></label>;
@@ -427,7 +439,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     </>}
     {workspace&&tab==='review'&&<div className="expense-review">
       <section className="expense-surface expense-review-queue" aria-label="Claims pending review">
-        <h2>Claims Pending Review ({records.length})</h2>{searchBox}
+        <h2>{workspace.admin_approval?'Requests Pending Approval':'Claims Pending Review'} ({records.length})</h2>{searchBox}
         {records.length?<ul>{records.map(record=>{
           const lines=record.versions[0]?.snapshot.lines??[];
           return <li key={record.id}><button type="button" className="secondary" aria-label={record.draft.title}
@@ -471,9 +483,9 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     {workspace&&tab==='settings'&&workspace.can_finance&&<section className="expense-surface expense-content" aria-label="Expense policies">
       <h2>{workspace.admin?'Expense Policies':'Finance Configuration'}</h2>
       {workspace.admin&&<ExpenseMileageSettings policy={workspace.policy} today={today} context={editorContext} refresh={()=>refresh(value=>value+1)}/>}
-      <details><summary>Advanced expense rules, routing and grades</summary>
+      <details ref={approvalSetup} open={showApprovalSetup || undefined}><summary>Advanced expense rules, routing and grades</summary>
         <ExpenseGradeEditor staff={workspace.grade_directory??[]} busy={busy} save={command}/>
-        <PolicyEditor key={workspace.policy?.id??'expense-policy'} section="expense" latest={workspace.policy} today={today} currency={workspace.currency} allowMileageChanges={workspace.admin}
+        <PolicyEditor key={workspace.policy?.id??'expense-policy'} section="expense" latest={workspace.policy} today={today} currency={workspace.currency} allowMileageChanges={workspace.admin} adminExpenseApproval={workspace.admin_approval}
           categories={workspace.categories} staff={(workspace.grade_directory??[]).map(member=>({membership_id:member.id,display_name:member.name,status:'Active'}))}
           db={db} organization={organization} refresh={()=>refresh(value=>value+1)}/>
       </details>
@@ -682,9 +694,9 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
   </form>;
 }
 
-function ExpenseDetails({ record, member, trips, today, busy, command, money, db, organization, refresh, categories, context,loadReceipt,initialLine }: {
+function ExpenseDetails({ record, member, trips, today, busy, command, money, db, organization, refresh, categories, context,loadReceipt,initialLine,openApprovalSetup,adminApproval,isAdmin }: {
   record: ExpenseRecord; member: string; trips: ExpenseRecord[]; today: string; busy: boolean;
-  categories: ExpenseCategory[]; context: ExpenseFormContext; command: Command; money: (amount: number) => string; db: SupabaseClient<Database>; organization: string; refresh: () => void; loadReceipt:(stage:string)=>Promise<Blob>; initialLine?:string;
+  categories: ExpenseCategory[]; context: ExpenseFormContext; command: Command; money: (amount: number) => string; db: SupabaseClient<Database>; organization: string; refresh: () => void; loadReceipt:(stage:string)=>Promise<Blob>; initialLine?:string; openApprovalSetup?: () => void; adminApproval: boolean; isAdmin: boolean;
 }) {
   const owner = record.owner_id === member;
   const isClaim = record.kind === 'claim';
@@ -698,9 +710,11 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
   const lines = record.versions[0]?.snapshot.lines ?? [];
   const [decision,setDecision]=useState<'return'|'reject'>();
   const [allowances, setAllowances] = useState(lines.map(line => String(line.allowed)));
-  const exception = lines.some(line => line.exception_requested);
+  const exception = lines.some(line => line.exception_requested || adminApproval && line.over_policy_limit);
   const final = isClaim && finishStates.includes(record.status);
-  const canReview = assigned && ['Submitted', 'Manager Approved', 'Finance Review'].includes(record.status);
+  const adminReview = adminApproval && isAdmin && !owner && record.version>0 && pendingStatuses.includes(record.status);
+  const canReview = adminApproval ? adminReview : assigned && ['Submitted', 'Manager Approved', 'Finance Review'].includes(record.status);
+  const canApprovePayment = adminApproval ? adminReview && isClaim : finance && record.status==='Finance Review';
   const canCancel = owner && ['Draft', 'Returned', 'Submitted', 'Pending Routing', 'Approved'].includes(record.status);
   const canPay = finance && final;
   const canPostTripAdvance = finance && !isClaim && ['Approved', 'Closed'].includes(record.status) &&
@@ -733,7 +747,18 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
       {totals.slice(0, record.final_allowances.length ? undefined : 3).map(([name, amount]) =>
         <div key={name}><dt>{name}</dt><dd>{money(amount)}</dd></div>)}
     </dl>}
-    {owner && record.status === 'Pending Routing' && <p>An independent reviewer is needed. Retry routing after the administrator updates the approval settings.</p>}
+    {adminApproval && owner && pendingStatuses.includes(record.status) &&
+      <p>Your request is waiting for approval from an independent administrator.</p>}
+    {!adminApproval && record.status === 'Pending Routing' && <div className="lead-feedback">
+      <p>Approval is waiting for an eligible {record.routing_stage === 'finance' ? 'Finance reviewer' :
+        record.routing_stage === 'senior' ? 'senior reviewer' : 'manager reviewer'}.</p>
+      <p>{openApprovalSetup ?
+        'Set an approval route, then ask the submitter to retry routing on the existing record.' :
+        'Ask an administrator to configure the approval route. The submitter can then retry routing.'}</p>
+      {openApprovalSetup && <button type="button" className="secondary" onClick={openApprovalSetup}>Configure approval routes</button>}
+    </div>}
+    {!adminApproval && record.status !== 'Pending Routing' && pendingStatuses.includes(record.status) && !assigned &&
+      <p>{owner ? 'Your request is assigned to an independent reviewer.' : 'Approval is available to the assigned reviewer.'}</p>}
     <ExpenseReviewLines record={record} initialLine={initialLine} lines={lines.length?lines:(record.draft.lines??[]).map(line=>({
       ...line,claimed:Number(line.amount||record.draft_mileage_amount||0),allowed:0,possible_duplicate:false,exception_requested:false,
     }))} money={money} load={loadReceipt}
@@ -768,16 +793,16 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
     {owner && editableStates.includes(record.status) && !record.draft.entry_only && <button disabled={busy || editing} onClick={() => void run('submit')}>
       {isClaim ? 'Submit claim' : 'Submit travel request'}
     </button>}
-    {owner && (['Pending Routing','Submitted','Manager Approved','Finance Review'].includes(record.status)
+    {owner && ((!adminApproval && ['Pending Routing','Submitted','Manager Approved','Finance Review'].includes(record.status))
       || !isClaim && record.status === 'Approved' && !record.finance_id && Number(record.draft.requested_advance) > 0) && <button className="secondary"
       disabled={busy} onClick={() => void run('reroute')}>Retry approval routing</button>}
     {owner && record.kind === 'travel' && record.status === 'Approved' && (record.draft.ends ?? '') <= today && <button
       disabled={busy} onClick={() => void run('close')}>Close travel request</button>}
-    {(decision || finance&&record.status==='Finance Review' || canCancel) && <label>{decision==='return'?'Clarification note':decision==='reject'?'Rejection reason':'Reason for cancelling or reducing a claim'}
+    {(decision || canApprovePayment || canCancel) && <label>{decision==='return'?'Clarification note':decision==='reject'?'Rejection reason':adminReview&&exception?'Reason for approving exceptions':'Reason for cancelling or reducing a claim'}
       <textarea value={reason} maxLength={500} onChange={event => setReason(event.target.value)} />
     </label>}
     {canCancel && <button className="secondary" disabled={busy || !reason.trim()} onClick={() => void run('cancel', { reason })}>Cancel request</button>}
-    {(canReview||finance&&record.status==='Manager Approved')&&<div className="expense-review-actions">
+    {(canReview||!adminApproval&&finance&&record.status==='Manager Approved')&&<div className="expense-review-actions">
       {canReview&&<>
         {decision?<><button className="secondary" disabled={busy||!reason.trim()} onClick={()=>void run(decision,{reason})}>
           {decision==='return'?'Send clarification':'Confirm rejection'}</button>
@@ -785,20 +810,22 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
           <button className="secondary expense-reject" disabled={busy} onClick={()=>setDecision('reject')}>Reject with Reason</button>
           <button className="secondary expense-clarify" disabled={busy} onClick={()=>setDecision('return')}>Request Clarification</button>
         </>}
-        {assigned&&record.status==='Submitted'&&!decision&&<>
+        {(adminApproval?adminReview&&!isClaim:assigned&&record.status==='Submitted')&&!decision&&<>
           {exception&&<label className="lead-check"><input type="checkbox" checked={confirm} onChange={event=>setConfirm(event.target.checked)}/>Approve stated receipt exceptions</label>}
           <button className="expense-approve" disabled={busy||exception&&!confirm} onClick={()=>void run('approve',{confirm_exceptions:confirm})}>
             {isClaim?'Approve claim · '+money(record.allowed):'Approve travel'}</button>
         </>}
       </>}
-      {finance&&record.status==='Manager Approved'&&<button className="expense-approve" disabled={busy} onClick={()=>void run('start_finance')}>Begin finance review</button>}
-      {finance&&record.status==='Finance Review'&&!decision&&<form className="expense-finance-approval" onSubmit={event=>{
-        event.preventDefault();void run('finance_approve',{allowances,reason});
+      {!adminApproval&&finance&&record.status==='Manager Approved'&&<button className="expense-approve" disabled={busy} onClick={()=>void run('start_finance')}>Begin finance review</button>}
+      {canApprovePayment&&!decision&&<form className="expense-finance-approval" onSubmit={event=>{
+        event.preventDefault();void run('finance_approve',{allowances,reason,confirm_exceptions:confirm});
       }}>
         <details><summary>Adjust line allowances</summary>{lines.map((line,index)=><label key={line.id??index}>Line {index+1} · {line.category} allowance
           <input required inputMode="decimal" pattern={decimal} value={allowances[index]} onChange={event=>
             setAllowances(previous=>previous.map((value,i)=>i===index?event.target.value:value))}/></label>)}</details>
-        <button className="expense-approve" disabled={busy}>Approve for payment · {money(allowances.reduce((sum,value)=>sum+(Number(value)||0),0))}</button>
+        {adminReview&&exception&&<label className="lead-check"><input type="checkbox" checked={confirm}
+          onChange={event=>setConfirm(event.target.checked)}/>Confirm policy or receipt exceptions</label>}
+        <button className="expense-approve" disabled={busy||adminReview&&exception&&(!confirm||!reason.trim())}>Approve for payment · {money(allowances.reduce((sum,value)=>sum+(Number(value)||0),0))}</button>
       </form>}
     </div>}
     {!!record.movements.length && <table>

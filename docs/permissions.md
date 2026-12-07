@@ -99,3 +99,5 @@ Visit target discovery requires an active member with `visit.read` and `visit.cr
 ### Task and visit workspace redesign
 
 Plan Visit target discovery requires a live session with `visit_plan.read` and `visit_plan.create`. Account, lead, contact and task reference results retain their existing visibility checks. Provisional plans reuse the audited visit command, including link validation. A provisional contact name stays in the visit context. The separate Add Contact action keeps its existing permissions. Task assignment and state changes continue through the existing versioned field commands. The sidebar refresh uses the existing scoped queue aggregate.
+
+For organizations with Admin-only expense approval enabled, only an active Admin with a live session may approve, reject or request clarification on another user's submitted expense or travel request. Existing reviewer assignments do not confer approval rights in this workflow. A Manager can submit and see personal expenses and travel requests. Their team CRM scope is read-only and limited to leads and customers owned by active salesperson direct reports.

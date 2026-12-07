@@ -104,3 +104,5 @@ The modal uses the organization's existing geofence radius (500 m by default) an
 ### Follow-ups and field workspaces (6 December 2026)
 
 The supplied AVI screenshots guide the visual design. Retain required completion notes and reschedule/cancellation reasons, today-only planned check-in, scoped team views, DSR and the authorized map. Task labels map to the existing task codes. Next Working Day means the next Monday–Friday date in IST, without a holiday calendar.
+
+2026-12-07 — AVI requested that Admin alone approve salespeople's and Managers' expenses. The tenant's Admin approval queue accepts existing submitted claims and travel requests without a manager assignment. The workflow keeps version-bound approvals, receipt exception confirmation with a reason, self-approval denial, and a separate evidence-backed payment ledger. Manager access to the team is limited to read-only leads and customer records for active direct reports.

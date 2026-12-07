@@ -166,6 +166,12 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     window.addEventListener('popstate',restore);
     return ()=>window.removeEventListener('popstate',restore);
   },[]);
+  useEffect(() => {
+    if (screen === 'home' && access.role === 'manager' && !access.modules.includes('dashboard') && access.modules.includes('leads')) {
+      window.history.replaceState(null, '', routePath('leads', '', 'leads'));
+      setScreen('leads');
+    }
+  }, [screen, access]);
   const selected = navigation.find(item => item.id === screen);
   const allowed=(item:typeof navigation[number])=>{
     if(item.id==='administration'||item.id==='settings')return Boolean(canViewSettings);
