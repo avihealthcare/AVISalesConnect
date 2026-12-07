@@ -126,16 +126,16 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await expect(page.getByText('Synthetic model', { exact: true })).toBeVisible();
 
   await navigation.getByRole('button', { name: 'Attendance', exact: true }).click();
-  await page.getByRole('button',{name:'Start Working Day',exact:true}).click();
-  const punch=page.getByRole('dialog');
+  await page.getByRole('button',{name:'My Workday',exact:true}).click();
+  const punch=page.getByRole('region',{name:'Today’s attendance'});
+  await punch.getByLabel('Log Location Exception').check();
+  await expect(punch.getByRole('button',{name:/Start Workday/})).toBeDisabled();
+  await punch.getByLabel('Location exception reason').fill('Synthetic browser has no GPS hardware');
+  await punch.getByRole('button',{name:/Start Workday/}).click();
+  await expect(punch.getByText('Active · Field Work')).toBeVisible();
   await punch.getByLabel('Log Location Exception').check();
   await punch.getByLabel('Location exception reason').fill('Synthetic browser has no GPS hardware');
-  await punch.getByRole('button',{name:'Start Working Day',exact:true}).click();
-  await page.getByRole('button',{name:'End Working Day',exact:true}).click();
-  await punch.getByLabel('Log Location Exception').check();
-  await punch.getByLabel('Location exception reason').fill('Synthetic browser has no GPS hardware');
-  await punch.getByRole('button',{name:'End Working Day',exact:true}).click();
-  await page.getByRole('button',{name:'Attendance Log',exact:true}).click();
+  await punch.getByRole('button',{name:/Stop Workday/}).click();
   await expect(page.getByText('Pending Review',{exact:true})).toBeVisible();
 
   await navigation.getByRole('button', { name: 'Tenders', exact: true }).click();
@@ -148,7 +148,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('button', { name: 'Save tender', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'SYN-BID-001', exact: true })).toBeVisible();
   await navigation.getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Travel & expenses', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Travel & Expenses', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Travel Requests', exact: true }).click();
   await page.getByRole('button', { name: 'New travel request', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic training trip');

@@ -239,7 +239,11 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.deepEqual(await fieldAction('attendance_session','start',attendance,punchKey),punch);
     await assert.rejects(fieldAction('attendance_session','start',attendance),{code:'PT409'});
     await fieldAction('attendance_session','finish',{...punch,version:1,gps:{lat:19.1,lon:72.8,accuracy:12,captured_at:new Date().toISOString()}});
-    const row=(await fieldRead('attendance_session')).rows[0];
+    const attendanceLog=await fieldRead('attendance_session');
+    const row=attendanceLog.rows[0];
+    assert.ok(attendanceLog.attendance_staff.some(person=>person.id===attendanceLog.actor));
+    assert.equal(typeof attendanceLog.attendance_pending_corrections,'number');
+    assert.equal(typeof row.details.duration_minutes,'number');
     assert.equal(row.status,'Pending Review');
     assert.equal(row.details.start_evidence.verdict,'Location Exception');
     assert.equal(row.details.end_evidence.accuracy_meters,12);
@@ -532,6 +536,8 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${repSession}"}',false);`);
     assert.deepEqual((await fieldRead('attendance_session')).rows,[]);
     assert.deepEqual((await fieldRead('attendance_session')).team,[]);
+    assert.equal((await fieldRead('attendance_session')).attendance_staff,null);
+    assert.equal((await fieldRead('attendance_session')).attendance_pending_corrections,null);
     await assert.rejects(fieldRead('settings'),{code:'42501'});
     await assert.rejects(dailyReport(masterOwner,day),{code:'42501'});
     await assert.rejects(db.query('select public.field_review_map($1,$2,$3)',[o1,day,masterOwner]),{code:'42501'});

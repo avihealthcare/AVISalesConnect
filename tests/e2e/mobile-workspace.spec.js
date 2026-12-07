@@ -261,8 +261,7 @@ test('visit check-in resumes after permission changes and supports provisional e
     window.visitWatchCalls=0;
     Object.defineProperty(navigator.permissions,'query',{value:async()=>permission,configurable:true});
     navigator.geolocation.getCurrentPosition=(success,error,options)=>{
-      if(options.enableHighAccuracy)throw new Error('Expected a coarse request');
-      success({timestamp:Date.now(),coords:{latitude:19.08,longitude:72.83,accuracy:85}});
+      success({timestamp:Date.now(),coords:{latitude:19.08,longitude:72.83,accuracy:options.enableHighAccuracy?18:85}});
     };
     navigator.geolocation.watchPosition=(success,error,options)=>{
       if(!options.enableHighAccuracy)throw new Error('Expected a refining request');
@@ -277,7 +276,7 @@ test('visit check-in resumes after permission changes and supports provisional e
   await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
   const visit=page.getByRole('dialog',{name:'Check In to Visit',exact:true});
   const gps=visit.getByRole('region',{name:'Location evidence',exact:true});
-  await expect(gps.getByRole('status')).toContainText('Location permission blocked');
+  await expect(gps.getByRole('status')).toContainText('Location permission denied');
   expect(await page.evaluate(()=>window.visitWatchCalls)).toBe(0);
   await page.evaluate(()=>{window.visitPermission.state='granted';window.visitPermission.dispatchEvent(new Event('change'));});
   await expect(gps.getByRole('status')).toContainText('Refining accuracy (±85m)');
@@ -287,7 +286,9 @@ test('visit check-in resumes after permission changes and supports provisional e
   await expect(gps.getByRole('status')).toContainText('Choose a hospital to check distance');
   expect(await page.evaluate(()=>window.visitCleared)).toEqual([1]);
   await visit.getByRole('button',{name:'Refresh',exact:true}).click();
-  await expect(gps.getByRole('status')).toContainText('Refining accuracy');
+  await expect(gps.getByRole('status')).toContainText('GPS Locked · ±18m accuracy');
+  await visit.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.visitWatchCalls)).toBe(2);
   await visit.getByRole('button',{name:'Cancel',exact:true}).click();
   expect(await page.evaluate(()=>window.visitCleared)).toEqual([1,2]);
@@ -296,7 +297,7 @@ test('visit check-in resumes after permission changes and supports provisional e
   await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
   await visit.getByRole('button',{name:'+ New Provisional',exact:true}).click();
   await visit.getByLabel('Hospital / Organisation Name').fill('Synthetic Basement Hospital');
-  await expect(gps.getByRole('status')).toContainText('Location permission blocked');
+  await expect(gps.getByRole('status')).toContainText('Location permission denied');
   await visit.getByLabel('Log Location Exception').check();
   await expect(visit.getByLabel('Location exception reason (optional)')).toHaveValue('');
   await visit.getByRole('button',{name:'Confirm Check-In',exact:true}).click();

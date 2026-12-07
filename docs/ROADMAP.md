@@ -75,3 +75,5 @@ The responsive Leads workspace and assisted capture extend M2.2. Linked visit ch
 ### Follow-ups, Field Visits and Visit Planner redesign
 
 The 6 December workspace redesign updates the existing M3.2 field and follow-up screens. Staging and physical-device GPS verification remain rollout checks. Offline capture and synchronization remain separate M3.2 acceptance items.
+
+2026-12-07 — M3.2 adds a personal workday tracker and desktop Admin attendance and GPS log. Shared HTML5 location coverage also includes visit check-in and checkout, Visit Planner and the Travel & Expenses quick-entry preview. Release acceptance still requires a signed-in production check and real-device Safari and Chrome GPS verification.

@@ -1541,3 +1541,124 @@ body { margin:0; }
   .lead-desktop-table .avi-past-due,.lead-desktop-table .avi-past-due small { color:#b42338; }
   [data-theme="dark"] .lead-desktop-table .avi-past-due,[data-theme="dark"] .lead-desktop-table .avi-past-due small { color:#ffabaa; }
 }
+
+/* Attendance workday and workforce log */
+.attendance-workspace {
+  --attendance-navy:#0f2942; --attendance-blue:#0284c7; --attendance-teal:#0d9488;
+  display:grid; gap:16px; min-width:0; color:var(--ink);
+}
+.attendance-heading,.attendance-heading-actions,.attendance-toolbar,.attendance-toolbar nav,
+.attendance-filters,.attendance-filters > div,.attendance-modes,.attendance-log-badges {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;
+}
+.attendance-heading { justify-content:space-between; gap:12px; }
+.attendance-heading h1 { margin:0; line-height:1.2; }
+.attendance-heading p { margin:4px 0 0; color:var(--muted); }
+.attendance-heading-actions input,.attendance-month-pick input,.attendance-filters input { min-width:0; max-width:100%; }
+.attendance-workspace .avi-data-card {
+  border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 1px 3px #0f294213;
+}
+.attendance-hero { display:grid; gap:13px; text-align:center; padding:20px; }
+.attendance-status { display:flex; justify-content:center; }
+.attendance-badge {
+  display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px;
+  background:var(--soft-pane); color:var(--ink); font-size:.79rem; font-weight:650; line-height:1.25;
+}
+.attendance-badge[data-tone="success"] { background:#d9faed; color:#065f46; }
+.attendance-badge[data-tone="info"] { background:#e0f2fe; color:#075985; }
+.attendance-badge[data-tone="warning"] { background:#fef3c7; color:#854d0e; }
+.attendance-live { display:inline-block; width:8px; height:8px; flex:0 0 8px; border-radius:50%; background:#10b981; }
+@media (prefers-reduced-motion:no-preference) {
+  .attendance-live { animation:attendance-pulse 2.5s ease-out infinite; }
+}
+@keyframes attendance-pulse {
+  0%,100% { box-shadow:0 0 0 0 #10b98100; }
+  35% { box-shadow:0 0 0 5px #10b98133; }
+}
+.attendance-clock { display:grid; gap:2px; }
+.attendance-clock small { color:var(--muted); }
+.attendance-clock strong { font-size:clamp(2.3rem,10vw,3.25rem); letter-spacing:.025em; line-height:1.12; font-variant-numeric:tabular-nums; }
+.attendance-modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.sales-shell .attendance-pill { display:inline-flex; align-items:center; justify-content:center; gap:5px; margin:0; border-radius:999px; min-height:36px; }
+.sales-shell .attendance-pill[aria-pressed="true"],.sales-shell .attendance-punch {
+  border-color:var(--attendance-blue); background:var(--attendance-blue); color:white;
+}
+.sales-shell .attendance-modes .attendance-pill { border-radius:9px; min-height:44px; white-space:normal; overflow-wrap:anywhere; padding:6px; font-size:.8rem; }
+.attendance-modes svg { flex-shrink:0; }
+.attendance-mode-short { display:none; }
+.attendance-modes .attendance-pill[aria-pressed="true"]:disabled { opacity:.87; }
+.sales-shell .attendance-punch { width:100%; margin:0; min-height:46px; font-size:1rem; border-radius:10px; }
+.sales-shell .attendance-punch[data-stop="true"] { background:#be123c; border-color:#be123c; }
+.attendance-telemetry,.field-capture-preview {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:9px 10px;
+  border:1px solid var(--line); border-radius:10px; background:var(--soft-pane); text-align:left;
+}
+.attendance-telemetry[data-tone="success"] { color:#065f46; background:#ecfdf5; border-color:#a7f3d0; }
+.attendance-telemetry[data-tone="warning"] { color:#854d0e; background:#fffbeb; border-color:#fde68a; }
+.attendance-telemetry > div { flex:1 1 120px; display:flex; align-items:center; gap:6px; font-size:.84rem; }
+.attendance-telemetry > div small { display:block; font-size:.74rem; }
+.attendance-telemetry button,.field-capture-preview button { font-size:.78rem; margin:0; }
+.attendance-telemetry a,.attendance-map-link,.attendance-route,.field-capture-preview a { color:#0369a1; text-decoration:none; }
+.attendance-telemetry a:hover,.attendance-map-link:hover,.attendance-route:hover,.field-capture-preview a:hover { text-decoration:underline; }
+.attendance-guidance,.attendance-hero > .error { margin:0; text-align:left; font-size:.84rem; }
+.attendance-exception,.attendance-reason { justify-self:start; text-align:left; }
+.attendance-reason { width:100%; }
+.attendance-reason input { width:100%; margin:4px 0 0; }
+.attendance-kpis { display:grid; gap:8px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.attendance-workspace[data-team="true"] .attendance-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.attendance-kpis > div { padding:12px; display:grid; gap:4px; align-content:start; }
+.attendance-kpis span { color:var(--muted); font-size:.78rem; }
+.attendance-kpis strong { font-size:1.5rem; line-height:1.15; white-space:nowrap; }
+.attendance-kpis i { display:inline-block; vertical-align:middle; width:8px; height:8px; border-radius:50%; background:var(--attendance-teal); margin:0 5px 2px 0; }
+.attendance-kpis i[data-color="1"] { background:var(--attendance-blue); }
+.attendance-kpis i[data-color="2"] { background:#64748b; }
+.attendance-kpis i[data-color="3"] { background:#d97706; }
+.attendance-toolbar { justify-content:space-between; }
+.sales-shell .attendance-workspace[data-team="true"] .attendance-pill { min-height:36px; padding:7px 11px; font-size:.83rem; }
+.attendance-count { font-size:.74rem; background:#fef3c7; color:#854d0e; padding:2px 6px; border-radius:999px; }
+.attendance-month-pick { display:inline-flex; align-items:center; gap:8px; font-size:.85rem; }
+.attendance-filters input { width:225px; }
+.attendance-table { min-width:0; overflow:hidden; }
+.attendance-table table { table-layout:fixed; width:100%; border-collapse:collapse; text-align:left; }
+.attendance-table th { background:var(--soft-pane); font-size:.72rem; text-transform:uppercase; color:var(--muted); }
+.attendance-table :is(th,td) { border-bottom:1px solid var(--line); padding:11px 7px; overflow-wrap:anywhere; }
+.attendance-table :is(th,td):first-child { width:20%; padding-left:12px; }
+.attendance-table td { font-size:.83rem; }
+.attendance-person { display:flex; align-items:center; gap:6px; }
+.attendance-person .field-avatar { flex:0 0 30px; width:30px; height:30px; display:grid;
+  place-items:center; border-radius:50%; background:#e0f2fe; color:#075985; font-size:.73rem; font-weight:700; }
+.attendance-person small,.attendance-map-link { display:block; font-size:.72rem; }
+.attendance-person small { color:var(--muted); }
+.attendance-duration { font-variant-numeric:tabular-nums; }
+.attendance-route { display:inline-block; border:1px solid var(--line); border-radius:7px; padding:5px 7px; }
+.attendance-table footer,.attendance-recent > header,.attendance-log-row > div:first-child {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+}
+.attendance-table footer { padding:9px 12px; color:var(--muted); font-size:.82rem; }
+.attendance-table footer > div { display:flex; align-items:center; gap:8px; }
+.attendance-recent > header { padding:12px 15px; }
+.attendance-recent :is(h2,h3) { margin:0; font-size:1rem; }
+.attendance-recent > ul { margin:0; padding:0; list-style:none; }
+.attendance-log-row { border-top:1px solid var(--line); display:grid; gap:8px; padding:12px 15px; }
+.attendance-log-row h3 { font-size:.91rem; }
+.attendance-log-times { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; color:var(--muted); font-size:.81rem; }
+.attendance-log-times strong { color:var(--ink); }
+.attendance-recent .field-record { padding:10px 15px; }
+.attendance-exceptions h3 { padding:12px 15px 4px; }
+.field-capture-preview p { margin:0; font-size:.82rem; }
+.sales-shell[data-theme="dark"] .attendance-map-link,.sales-shell[data-theme="dark"] .attendance-route,
+.sales-shell[data-theme="dark"] .field-capture-preview a { color:#7dd3fc; }
+@media (max-width:767px) {
+  .attendance-heading h1 { font-size:1.4rem; }
+  .attendance-heading p { font-size:.82rem; }
+  .attendance-hero { padding:14px 11px; gap:10px; }
+  .sales-shell .attendance-modes .attendance-pill { font-size:.75rem; padding:5px; }
+  .attendance-modes svg { width:13px; }
+  .attendance-mode-full { display:none; }
+  .attendance-mode-short { display:inline; }
+  .attendance-kpis > div { padding:9px; }
+  .attendance-kpis i { display:none; }
+  .sales-shell .attendance-toolbar .attendance-pill { padding:6px 9px; font-size:.78rem; }
+  .attendance-toolbar { gap:8px 5px; }
+}
+.attendance-recent > footer { padding:10px 15px; border-top:1px solid var(--line); }

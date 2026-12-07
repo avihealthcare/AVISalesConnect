@@ -1,4 +1,5 @@
-import { getCurrentPositionRobust } from './geolocation';
+import { useLocationCapture } from './LocationCapture';
+import { toGps } from './lib/geolocation';
 import { RecordFiles } from './RecordFiles';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Json} from '../../../packages/domain/database.types';
@@ -6,7 +7,7 @@ import type {QuickLaunch} from './MobileNavigation';
 import {ScheduleFields} from './FieldControls';
 import {LeadDialog} from './LeadEditor';
 import {addDays,attendanceStatuses,clockInput,emptyReferences,fields,gpsCondition,indiaDay,localInstant,saveField,
-  visitOutcomes,workModes,type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Gps,type Option,type References,type Site} from './fieldModel';
+  visitOutcomes,type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Gps,type Option,type References,type Site} from './fieldModel';
 
 export type FieldEdit={action:'start'|'finish'|'create'|'correction'|'review'|'review_location'|'acknowledge'|'begin'|'complete'|'cancel'|'reschedule';
   entry?:Entry;correction?:{id:string;member_name:string;day:string};plan?:Entry;day?:string;owner?:string;lead?: QuickLaunch['lead']};
@@ -17,43 +18,27 @@ function Choices({label,name,choices}:{label:string;name:string;choices:Option[]
     <label key={item.id} className="lead-check"><input type="checkbox" name={name} value={item.id}/>{item.name}</label>)
     :<p className="muted">No records available.</p>}</fieldset>;
 }
-function Enum({label,name,values,initial}:{label:string;name:string;values:string[];initial?:string}) {
-  return <label>{label}<select name={name} defaultValue={initial}>{values.map(value=><option key={value}>{value}</option>)}</select></label>;
-}
 function ChoiceChips({label,name,values}:{label:string;name:string;values:string[]}) {
   return <fieldset className="field-radio-chips"><legend>{label}</legend><div>
-    {values.map((value,index)=><label key={value}><input type="radio" name={name} value={value} defaultChecked={!index}/><span>{value}</span></label>)}
+    {values.map((value,index)=><label key={value}><input type="radio" name={name} value={value==='Keep existing status'?'':value} defaultChecked={!index}/><span>{value}</span></label>)}
   </div></fieldset>;
 }
 function LocationCheck({site,visit,radius,onChange}:{site?:Site;visit:boolean;radius:number;
   onChange:(data:{gps?:Gps;permission:string;allowed:boolean})=>void}) {
-  const [gps,setGps]=useState<Gps>();
-  const [permission,setPermission]=useState('skipped');
-  const [capturing,setCapturing]=useState(false);
+  const {result,capturing,capture}=useLocationCapture();
+  const gps=toGps(result?.permission==='granted'?result.fix:undefined);
+  const permission=result?.permission??'skipped';
+  const guidance=result&&result.permission!=='granted'?result.message:'';
   const [exception,setException]=useState(false);
   const [reason,setReason]=useState('');
   const condition=gpsCondition(gps,visit,site,radius);
   const verified=condition==='Verified On-Site'||condition==='GPS captured';
-  const controller=useRef<AbortController | undefined>(undefined);
-  const [progress,setProgress]=useState<number>();
-  const [guidance,setGuidance]=useState('');
-  useEffect(()=>()=>controller.current?.abort(),[]);
   useEffect(()=>{onChange({gps,permission,allowed:!capturing&&(verified&&!exception||exception&&reason.trim().length>=3)});},
-    [gps,permission,verified,exception,reason,capturing,onChange]);
-  async function capture() {
-    if(controller.current)return;
-    const reading=new AbortController();
-    controller.current=reading;
-    setCapturing(true);setGps(undefined);setProgress(undefined);setGuidance('');
-    const result=await getCurrentPositionRobust(setProgress,reading.signal);
-    if(reading.signal.aborted)return;
-    setGps(result.gps);setPermission(result.permission);setGuidance(result.message??'');
-    setCapturing(false);controller.current=undefined;
-  }
+    [result,permission,verified,exception,reason,capturing,onChange]);
   return <fieldset className="field-location"><legend>Location evidence</legend>
     <p className="muted">Capture your location once for this event. Your browser may ask for permission.</p>
-    <button className="secondary" type="button" onClick={capture} disabled={capturing}>{capturing?'Acquiring GPS lock…':'Capture Location'}</button>
-    <p role="status">{capturing ? <>Acquiring GPS lock…{progress!=null&&' ±'+Math.round(progress)+' m'}</> : <span className="lead-badge" data-tone={verified&&!exception?'won':'warm'}>
+    <button className="secondary" type="button" onClick={()=>void capture()} disabled={capturing}>{capturing?'Acquiring GPS lock…':'Capture Location'}</button>
+    <p role="status">{capturing ? 'Acquiring GPS lock…' : <span className="lead-badge" data-tone={verified&&!exception?'won':'warm'}>
       {exception?'Location Exception':condition}{gps?` (±${Math.round(gps.accuracy)} m)`:permission==='denied'?' · Permission denied':''}
     </span>}</p>
     {guidance&&<p className="field-warning">{guidance}</p>}
@@ -101,7 +86,10 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     return ()=>{current=false;window.clearTimeout(timer);};
   },[db,org,kind,account,requiresRefs,revision]);
   const core=action==='create'||action==='start';
-  const onSite=refs.sites.find(item=>item.id===site);
+  const customer=refs.accounts.find(item=>item.id===account);
+  const onSite=refs.sites.find(item=>item.id===site)??(!site&&customer?{
+    id:customer.id,name:customer.name,lat:customer.lat??null,lon:customer.lon??null,
+  }:undefined);
   const headline=action==='finish'?(kind==='visit'?'Check Out & Complete Report':'End Working Day'):
     action==='correction'?'Request Correction':action==='review'?'Review Attendance Correction':action==='review_location'?'Review Location Exception':
       action==='acknowledge'?'Acknowledge Report':core?startTitles[kind]:
@@ -111,6 +99,9 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     if(busy||punch&&!point.allowed||quickContact)return;
     const form=event.currentTarget;
     const values=fields(form);
+    if(punch&&!values.exception&&gpsCondition(point.gps,kind==='visit',onSite,workspace.radius)==='Stale GPS'){
+      setError('This location reading expired. Capture Location again or log an exception.');return;
+    }
     const list=(name:string)=>new FormData(form).getAll(name).map(String);
     const purpose=values.purpose||plan?.title;
     const requestedOutDay=overnight?addDays(correctionDay,1):correctionDay;
@@ -160,7 +151,6 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
       {(entry||plan)&&<p className="muted">{(entry??plan)?.title} · {(entry??plan)?.account_name??'Visit record'}</p>}
       <form hidden={quickContact} onSubmit={submit}>
         <div className="lead-form-grid">
-          {kind==='attendance_session'&&action==='start'&&<Enum name="work_mode" label="Work mode" values={workModes}/>}
           {action==='reschedule'&&<div className="lead-span"><ScheduleFields day={scheduleDay} time={scheduleTime}
             onDay={setScheduleDay} onTime={setScheduleTime} duration={kind==='visit_plan'?duration:undefined} onDuration={setDuration}/></div>}
           {kind==='visit'&&action==='finish'&&<>
@@ -173,9 +163,7 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
           {action==='correction'&&<>
             <label>Attendance date<input name="day" type="date" required max={indiaDay()} value={correctionDay}
               onChange={event=>setCorrectionDay(event.target.value)}/></label>
-            <label>Requested status<select name="status"><option value="">Keep existing status</option>
-              {attendanceStatuses.map(status=><option key={status}>{status}</option>)}
-            </select></label>
+            <div className="lead-span"><ChoiceChips name="status" label="Requested status" values={['Keep existing status',...attendanceStatuses]}/></div>
             <label>Requested punch-in (IST)<input name="starts_at" type="time"/></label>
             <label>Requested punch-out (IST)<input name="ends_at" type="time"/></label>
             <label className="lead-check"><input type="checkbox" checked={overnight} onChange={event=>setOvernight(event.target.checked)}/> Punch-out was the following day</label>
@@ -184,7 +172,7 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
             <p>{correction?.member_name??entry?.owner_name} · {correction?.day??(entry?.planned_at&&indiaDay(entry.planned_at))}</p>
             {action==='review_location'&&<p>{[entry?.details.start_evidence?.exception,entry?.details.end_evidence?.exception].filter(Boolean).join(' · ')||
               (entry?.details.overnight?'Overnight working day':'Location evidence needs review')}</p>}
-            {action==='review_location'&&kind==='visit'?<ChoiceChips label="Decision" name="status" values={['Approved','Rejected']}/>:<Enum label="Decision" name="status" values={['Approved','Rejected']}/>}
+            <ChoiceChips label="Decision" name="status" values={['Approved','Rejected']}/>
           </>}
           {['correction','review','review_location','reschedule','complete','cancel','acknowledge'].includes(action)&&
             <label className="lead-span">{({review:'Review comments',review_location:'Review comments',correction:'Justification',complete:'Completion notes',reschedule:'Reschedule reason',

@@ -297,7 +297,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           <section className="panel"><h1>Reports</h1><p>Your lead and opportunity permissions determine which reports are available.</p></section>)}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
-            canLogExpense={can('expenses')} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
+            canLogExpense={can('expenses')} isAdmin={access.admin} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace

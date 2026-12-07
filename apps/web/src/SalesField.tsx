@@ -1,4 +1,4 @@
-import { getCurrentPositionRobust } from './geolocation';
+import { captureCurrentLocation, toGps } from './lib/geolocation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -58,10 +58,10 @@ function LocationEvidence({ point, onLocation }: { point: Location | null; onLoc
     const reading=new AbortController();
     controller.current=reading;
     onLocation(null);setBusy(true);setStatus('Acquiring GPS lock…');
-    const result=await getCurrentPositionRobust(meters=>setStatus(`Acquiring GPS lock… ±${Math.round(meters)} m`),reading.signal);
+    const result=await captureCurrentLocation(reading.signal);
     if(reading.signal.aborted)return;
-    onLocation(result.gps??null);
-    setStatus(result.gps?`Location captured with ${Math.round(result.gps.accuracy)} m accuracy.`:result.message??'');
+    onLocation(result.permission==='granted'?toGps(result.fix)??null:null);
+    setStatus(result.permission==='granted'?`Location captured with ${Math.round(result.fix.accuracy)} m accuracy.`:result.message);
     controller.current=undefined;setBusy(false);
   }
   return <>

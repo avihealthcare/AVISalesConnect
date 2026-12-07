@@ -6,11 +6,11 @@ const routes=[
   ['/users','User Management'],
   ['/customers','Customers & Partners'],
   ['/leads','Hospital & Institutional Leads'],
-  ['/attendance','Attendance'],
+  ['/attendance',/^(Attendance|Attendance & Field Workforce Log)$/],
   ['/visit-planner','Visit Planner'],
   ['/field-visits','Field Visits'],
   ['/tenders','Government & Institutional Tenders'],
-  ['/expenses','Travel & expenses'],
+  ['/expenses','Travel & Expenses'],
   ['/demonstrations','Demonstrations'],
 ];
 

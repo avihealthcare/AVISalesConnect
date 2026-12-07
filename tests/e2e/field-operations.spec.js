@@ -48,7 +48,7 @@ test('task and visit dialogs keep inputs and actions on screen',async({page})=>{
   }
 });
 
-test('field team completes attendance, planned visit, DSR and follow-up with event-only GPS',async({page,context},info)=>{
+test('field team completes attendance, planned visit, DSR and follow-up with event-only GPS',async({page},info)=>{
   test.setTimeout(90_000);
   page.setDefaultTimeout(10_000);
   const account=execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable','--pilot-admin'],{
@@ -56,63 +56,74 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   });
   const email=/^Email: (.+)$/m.exec(account)[1];
   const password=/^Password: (.+)$/m.exec(account)[1];
-  const at='http://127.0.0.1:5173';
   const hospital='Synthetic Field Hospital';
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
   const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86_400_000).toISOString().slice(0,10);
-  await context.grantPermissions(['geolocation'],{origin:at});
-  await context.setGeolocation({latitude:19.076,longitude:72.8777,accuracy:16});
   await page.addInitScript(()=>{
-    window.gpsRequests=0;
-    const point=navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
-    window.gpsWatchStopped=0;
+    window.gpsAttempts=[];
+    const permission=Object.assign(new EventTarget(),{state:'granted'});
+    Object.defineProperty(navigator.permissions,'query',{value:async()=>permission,configurable:true});
     navigator.geolocation.getCurrentPosition=(success,error,options)=>{
-      window.gpsRequests++;
-      if(location.pathname==='/attendance'&&window.gpsRequests===1){
-        return point(value=>success({timestamp:value.timestamp,coords:{
-          latitude:value.coords.latitude,longitude:value.coords.longitude,accuracy:220,
-        }}),error,options);
+      window.gpsAttempts.push(options.enableHighAccuracy);
+      if(location.pathname==='/attendance'&&options.enableHighAccuracy){
+        return queueMicrotask(()=>error({code:3}));
       }
-      return point(success,error,options);
+      const visitPoint=window.fixturePosition??{latitude:19.076,longitude:72.8777};
+      queueMicrotask(()=>success({timestamp:Date.now(),coords:{...visitPoint,accuracy:16}}));
     };
     navigator.geolocation.watchPosition=success=>{
       setTimeout(()=>success({timestamp:Date.now(),coords:{latitude:window.visitOutside?19.084:19.076,longitude:72.8777,accuracy:16}}),150);
       return 918;
     };
-    navigator.geolocation.clearWatch=id=>{if(id===918)window.gpsWatchStopped++;};
+    navigator.geolocation.clearWatch=()=>{};
   });
   await page.goto('/attendance');
   await page.getByLabel('Email',{exact:true}).fill(email);
   await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  const team=page.getByRole('heading',{name:'Attendance & Field Workforce Log',exact:true});
+  if(info.project.name!=='phone'){
+    await expect(team).toBeVisible();
+    await page.getByRole('button',{name:'My Workday',exact:true}).click();
+  }
   await expect(page.getByRole('heading',{name:'Attendance',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Start Working Day'}).click();
-  let dialog=page.getByRole('dialog');
-  await expect(dialog.getByRole('button',{name:'Start Working Day',exact:true})).toBeDisabled();
-  expect(await page.evaluate(()=>window.gpsRequests)).toBe(0);
-  await dialog.getByRole('button',{name:'Capture Location'}).click();
-  await expect(dialog.getByRole('status')).toContainText('±16 m');
-  expect(await page.evaluate(()=>window.gpsRequests)).toBe(1);
-  expect(await page.evaluate(()=>window.gpsWatchStopped)).toBe(1);
-  await dialog.getByRole('button',{name:'Start Working Day',exact:true}).click();
-  await page.getByRole('button',{name:'End Working Day',exact:true}).click();
-  await dialog.getByLabel('Log Location Exception').check();
-  await expect(dialog.getByRole('button',{name:'End Working Day',exact:true})).toBeDisabled();
-  await dialog.getByLabel('Location exception reason').fill('Office GPS signal unavailable');
-  await dialog.getByRole('button',{name:'End Working Day',exact:true}).click();
-  await expect(page.getByText('Workday ended')).toBeVisible();
-  await page.getByRole('button',{name:'Attendance Log',exact:true}).click();
-  await page.getByRole('button',{name:'Show coordinates',exact:true}).click();
-  await expect(page.getByRole('link',{name:/View on Map.*Punch in/})).toHaveAttribute('href',/19.076000.*72.877700/);
+  const hero=page.getByRole('region',{name:'Today’s attendance'});
+  await expect(hero.locator('select')).toHaveCount(0);
+  await expect(hero.getByRole('status')).toContainText('GPS Ready · ±16m');
+  expect(await page.evaluate(()=>window.gpsAttempts)).toEqual([true,false]);
+  await hero.getByRole('button',{name:/Start Workday/}).click();
+  await expect(hero.getByText('Active · Field Work')).toBeVisible();
+  if(info.project.name==='phone')await page.screenshot({path:info.outputPath('workday.png')});
+  await hero.getByRole('button',{name:/Stop Workday/}).click();
+  await expect(hero.getByText('Workday Completed')).toBeVisible();
+  expect(await page.evaluate(()=>window.gpsAttempts)).toEqual([true,false,true,false,true,false]);
+  const log=page.getByRole('region',{name:'Recent Attendance Log'});
+  await expect(log.getByRole('link',{name:'View start location on Google Maps'})).toHaveAttribute('href',/19.076,72.8777/);
+  await expect(log.getByRole('link',{name:'View stop location on Google Maps'})).toBeVisible();
+  if(info.project.name!=='phone'){
+    await page.getByRole('button',{name:'Team Attendance',exact:true}).click();
+    const table=page.getByRole('region',{name:'Team attendance',exact:true});
+    await expect(table.getByRole('columnheader')).toHaveCount(7);
+    await expect(table.getByRole('link',{name:'View on Map ↗'})).toHaveAttribute('href',/maps\/dir\/19.076,72.8777\/19.076,72.8777/);
+    await page.screenshot({path:info.outputPath('team-attendance.png')});
+    await page.getByRole('button',{name:'Office / Plant',exact:true}).click();
+    await expect(table.getByText('No shifts match this date and filters.')).toBeVisible();
+    await page.getByRole('button',{name:'All Modes',exact:true}).click();
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+    expect((await download).suggestedFilename()).toBe('attendance-'+today+'.csv');
+    await page.getByRole('button',{name:'My Workday',exact:true}).click();
+  }
   await page.getByRole('button',{name:'Request Correction'}).click();
+  const dialog=page.getByRole('dialog');
   const yesterday=new Date(Date.parse(today+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
   await dialog.getByLabel('Attendance date').fill(yesterday);
   await dialog.getByLabel('Requested punch-in (IST)').fill('09:00');
   await dialog.getByLabel('Requested punch-out (IST)').fill('17:00');
-  await dialog.getByLabel('Requested status').selectOption('Work From Home');
+  await dialog.getByRole('radio',{name:'Work From Home',exact:true}).check();
   await dialog.getByLabel('Justification').fill('Worked remotely after the customer call');
   await dialog.getByRole('button',{name:'Request Correction',exact:true}).click();
-  await page.getByRole('button',{name:'My Corrections'}).click();
+  await page.getByRole('button',{name:/^Corrections/}).click();
   await expect(page.getByText('Worked remotely after the customer call')).toBeVisible();
 
   await page.goto('/customers');
@@ -162,8 +173,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByRole('button',{name:'High',exact:true}).click();
   await dialog.getByRole('button',{name:'+ Demo Unit',exact:true}).click();
   await expect(dialog.getByLabel('Preparation Notes')).toHaveValue('• Demo Unit');
-  await context.setGeolocation({latitude:19.084,longitude:72.8777,accuracy:16});
-  await page.evaluate(()=>{window.visitOutside=true;});
+  await page.evaluate(()=>{window.visitOutside=true;window.fixturePosition={latitude:19.084,longitude:72.8777};});
   await dialog.getByRole('region',{name:'Location evidence'}).getByRole('button',{name:'Refresh',exact:true}).click();
   await expect(dialog.getByRole('region',{name:'Location evidence'}).getByRole('status')).toContainText('500m limit');
   await expect(dialog.getByRole('button',{name:'Confirm Check-In',exact:true})).toBeDisabled();
@@ -171,7 +181,6 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await expect(dialog.getByRole('button',{name:'Confirm Check-In',exact:true})).toBeEnabled();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 
-  await context.setGeolocation({latitude:19.076,longitude:72.8777,accuracy:16});
   await page.goto('/visit-planner');
   await page.getByRole('button',{name:/Plan visit on/}).filter({visible:true}).first().click();
   await expect(dialog.locator('select')).toHaveCount(0);
@@ -187,6 +196,8 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByRole('button',{name:'45m',exact:true}).click();
   await expect(dialog.getByText(/Ends at .* IST the next day/)).toBeVisible();
   await dialog.getByLabel('Start Time (IST)',{exact:true}).fill('10:00');
+  await dialog.getByRole('button',{name:'Check Current Location',exact:true}).click();
+  await expect(dialog.getByRole('link',{name:'View Map ↗'})).toHaveAttribute('href',/19.076,72.8777/);
   await dialog.getByRole('button',{name:'Schedule Visit',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Visit scheduled.'})).toBeVisible();
   await page.getByRole('button',{name:'Today',exact:true}).click();
@@ -198,14 +209,15 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   const gps=dialog.getByRole('region',{name:'Location evidence',exact:true});
   await expect(gps.getByRole('status')).toContainText('GPS Locked');
   await expect(gps.getByRole('status')).toContainText('0m from hospital site');
-  expect(await page.evaluate(()=>window.gpsRequests)).toBe(1);
+  const highBefore=await page.evaluate(()=>window.gpsAttempts.filter(Boolean).length);
   await dialog.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
   await expect(page.getByRole('row').filter({hasText:hospital}).filter({hasText:'Active'})).toBeVisible();
+  expect(await page.evaluate(()=>window.gpsAttempts.filter(Boolean).length)).toBe(highBefore+1);
   if(info.project.name==='phone'){
     await page.getByRole('button',{name:'Open quick actions'}).click();
     await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Record Visit',exact:true}).click();
   } else await page.getByRole('row').filter({hasText:hospital}).filter({hasText:'Active'}).getByRole('button',{name:'Check Out',exact:true}).click();
-  await context.setGeolocation({latitude:19.1,longitude:72.9,accuracy:16});
+  await page.evaluate(()=>{window.fixturePosition={latitude:19.1,longitude:72.9};});
   await dialog.getByRole('button',{name:'Capture Location'}).click();
   await expect(dialog.getByRole('status')).toContainText('Outside check-in radius');
   await dialog.getByLabel('Log Location Exception').check();
@@ -280,6 +292,10 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await page.getByRole('button',{name:'Completed',exact:true}).click();
   await expect(createdTask).toContainText('Completed');
   await page.goto(expenseShortcut);
-  await expect(page.getByRole('heading',{name:'Log expense',exact:true})).toBeVisible();
-  await expect(page.getByText('Add Related Record (1)',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Quick Log Expense',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Remove link',exact:true})).toBeVisible();
+  await page.evaluate(()=>{window.fixturePosition={latitude:19.1,longitude:72.9};});
+  const quick=page.getByRole('region',{name:'Quick Log Expense'});
+  await quick.getByRole('button',{name:'Capture Location',exact:true}).click();
+  await expect(quick.getByRole('link',{name:'View Map ↗'})).toHaveAttribute('href',/19.1,72.9/);
 });

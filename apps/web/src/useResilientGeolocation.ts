@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { queryLocationPermission, readLocationFix } from './lib/geolocation.ts';
 import { distanceInMeters, type Site } from './fieldModel.ts';
 
 type Fix = {
@@ -37,11 +38,10 @@ export function observeVisitPosition(geo: Geolocation, publish: (value: Acquisit
   function receive(position: GeolocationPosition, source: Fix['source']) {
     if(!running)return;
     startTimers();
-    const {latitude,longitude,accuracy}=position.coords;
-    const age=Date.now()-position.timestamp;
-    if(![latitude,longitude,accuracy,age].every(Number.isFinite)||Math.abs(latitude)>90||
-      Math.abs(longitude)>180||accuracy<0.01||accuracy>100_000||age>30_000||age < -15_000)return;
-    const fix={latitude,longitude,accuracyMeters:accuracy,capturedAt:new Date(position.timestamp).toISOString(),source};
+    const reading=readLocationFix(position,30_000);
+    if(!reading)return;
+    const {latitude,longitude,accuracy,timestamp}=reading;
+    const fix={latitude,longitude,accuracyMeters:accuracy,capturedAt:timestamp,source};
     const cached=source==='network'&&position.timestamp<startedAt-1500;
     const bestCached=best?.source==='network'&&Date.parse(best.capturedAt)<startedAt-1500;
     // Keep cached network coordinates as a fallback until a fresh fix is available.
@@ -110,23 +110,22 @@ export function useResilientGeolocation(site: Site | undefined, radius: number, 
       const state=permission?.state;
       if(state==='denied'){
         stop?.();stop=undefined;setReading({status:'permission_denied'});
+      } else if(state==='granted'){
+        if(deniedDuringCapture){stop?.();stop=undefined;}
+        begin();
       } else {
-        if(state==='granted'&&deniedDuringCapture){stop?.();stop=undefined;}
-        begin(state==='prompt');
-        if(state==='granted')stop?.startTimers();
+        setReading({status:'awaiting_permission'});
       }
     };
     setReading({status:'acquiring'});
-    const fallback=setTimeout(()=>begin(),350);
     void (async ()=>{
-      try { permission=await navigator.permissions?.query({name:'geolocation'}); } catch { /* Safari may only report permission through capture. */ }
+      permission=await queryLocationPermission();
       if(!active)return;
-      clearTimeout(fallback);
       permission?.addEventListener('change',handlePermission);
       handlePermission();
     })();
     return ()=>{
-      active=false;clearTimeout(fallback);stop?.();
+      active=false;stop?.();
       permission?.removeEventListener('change',handlePermission);
     };
   },[attempt,enabled]);

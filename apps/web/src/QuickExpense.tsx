@@ -6,6 +6,7 @@ import { ExpenseChoice } from './ExpenseChoice';
 import { ExpenseContext, mileageAmount, mileageVehicles, useMileageRates, type ExpenseFormContext } from './ExpenseContext';
 import type { Draft, ExpenseRecord, Line } from './Expenses';
 import { addDays } from './fieldModel';
+import { LocationPreview } from './LocationCapture';
 import type { ExpenseCategory } from './PolicySettings';
 
 const quickCategories=[
@@ -112,6 +113,7 @@ export function QuickExpense({today,initial,context,categories,trips,busy,save}:
         {!mileage&&<label>Vendor / Merchant<input value={line.vendor} maxLength={120} placeholder="e.g., Uber, IndiGo, Treebo"
           onChange={event=>set('vendor',event.target.value)}/></label>}
         <ExpenseContext context={context} allowVisits compact selected={line.related??[]} update={ids=>set('related',ids)}/>
+        <div className="expense-wide"><LocationPreview/></div>
         {mileage&&<section className="expense-mileage expense-wide" aria-label="Mileage calculator">
           <h3><AviIcon name="pin"/>Mileage calculator</h3>
           <div className="expense-vehicle-options" role="group" aria-label="Vehicle type">

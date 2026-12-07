@@ -4,6 +4,7 @@ import type { Database, Json } from '../../../packages/domain/database.types';
 export type FieldDb=SupabaseClient<Database>;
 export type FieldKind='attendance_session'|'visit_plan'|'visit'|'task';
 export type Option={id:string;name:string};
+export type AttendanceStaff=Option&{territory:string|null;designation:string|null};
 export type Site=Option&{lat:number|null;lon:number|null};
 export type Evidence={verdict:string;condition:string;accuracy_meters:number|null;distance_meters:number|null;exception?:string};
 export type Gps={lat:number;lon:number;accuracy:number;captured_at:string};
@@ -24,13 +25,12 @@ export type Correction={
   justification:string;status:string;created_at:string;decided_at:string|null;review:string|null;
 };
 export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;can_map?:boolean;
-  can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean};
+  can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean;attendance_staff?:AttendanceStaff[]|null;attendance_pending_corrections?:number|null};
 export type References={accounts:(Option&{city?:string|null;lat?:number|null;lon?:number|null})[];sites:Site[];contacts:(Option&{role?:string|null})[];leads:Option[];
   products:Option[];related:(Option&{kind:string})[]};
 export const emptyReferences:References={accounts:[],sites:[],contacts:[],leads:[],products:[],related:[]};
 
 export const attendanceStatuses=['Present','Absent','Leave','Holiday','Half Day','Work From Home','On Tour'];
-export const workModes=['Field Work','Work From Home','On Tour','Office'];
 export const priorities=['High','Medium','Low'];
 export const visitPurposes=['New Customer Introduction','Lead Follow-up','Product Demonstration','Quotation Follow-up','Negotiation',
   'Payment Collection','Distributor Meeting','Tender Follow-up','Relationship Development','Installation Coordination','Service Coordination','Other'];

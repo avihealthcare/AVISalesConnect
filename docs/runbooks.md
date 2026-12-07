@@ -167,3 +167,7 @@ To recover, remove the organization from the mode table and restore a compatible
 ### Desktop Leads redesign release
 
 For an authorized rollout, apply `20261207072608_desktop_lead_next_action.sql` before publishing the desktop frontend. Verify the due-today and overdue views in IST, search, all six table columns, the pipeline and tab widths, and scoped detail and visit scheduling actions. Use a synthetic lead with equipment, contact, a scheduled follow-up and a duplicate to check the record views and merge dialog. If the frontend needs to be rolled back, the additive list projection can remain deployed.
+
+### Attendance and shared location capture release
+
+On an authorized release, apply `20261207113518_attendance_staff_log.sql` before publishing the frontend. Verify the HTTPS response permits `geolocation=(self)`. Use synthetic attendance records on the hosted smoke test and validate both punch links, the filtered CSV, Admin access, and ordinary staff denial. Check a permitted, blocked and weak GPS flow in Safari and Chrome on physical devices. Keep the additive database projection and duration field if reversing the frontend.
