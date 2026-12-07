@@ -90,7 +90,7 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await as(owner);
     const actual = { category: 'MEALS', service_on: businessDate, vendor: 'Synthetic hotel', amount: '100.50', geography: 'WEST', travel_type: 'FIELD' };
     const claimDraft = { title: 'Synthetic itemized claim', travel_id: travel.id, lines: [
-      actual, { ...actual }, { ...actual, category: 'MILEAGE', mileage: '1.25' }, { ...actual, category: 'HOTEL', days: '0.5' },
+      actual, { ...actual }, { ...actual, category: 'MILEAGE', mileage: '1.25', vehicle: 'TWO_WHEELER', route_from: 'Synthetic start', route_to: 'Synthetic end' }, { ...actual, category: 'HOTEL', days: '0.5' },
     ] };
     const key = randomUUID();
     let claim = await cmd('create_claim', claimDraft, key);
@@ -102,6 +102,16 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     const receiptKey = randomUUID();
     const receiptStage = await reserveReceipt('receipt', 42, receiptKey);
     assert.equal(await reserveReceipt('receipt', 42, receiptKey), receiptStage);
+    await db.exec('reset role');
+    const storedPath=(await db.query('select expense_receipt_path from private.file_upload_stages where id=$1',[receiptStage])).rows[0].expense_receipt_path;
+    assert.ok(storedPath.startsWith(owner.user+'/'));
+    assert.match(storedPath,/\/\d{4}-\d{2}\/\d+-[a-f0-9-]+-Synthetic\.webp$/);
+    await db.exec('set role service_role');
+    const worker=(await db.query('select public.file_worker_lookup($1,$2,$3,false) as metadata',
+      [owner.user,owner.session,receiptStage])).rows[0].metadata;
+    assert.equal(worker.bucket,'expense-receipts');
+    assert.equal(worker.path,storedPath);
+    await as(owner);
     assert.notEqual(await reserveReceipt('business_document', 42), receiptStage);
     await assert.rejects(reserveReceipt('receipt', 10485761), /invalid file reservation/i);
     await as(outsider);
@@ -199,6 +209,10 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     assert.equal(exportRows[0].advance_applied, 50);
     assert.ok(exportRows.every(row => row.outstanding === 72.81 && row.line_id));
     await cmd('export_csv', {}, exportKey);
+    const monthlyRows=(await cmd('export_csv',{month:today.slice(0,7)})).rows;
+    const mileageExport=monthlyRows.find(row=>row.category==='MILEAGE');
+    assert.deepEqual([mileageExport.vehicle,mileageExport.route_from,mileageExport.route_to,
+      mileageExport.mileage,mileageExport.mileage_rate],['TWO_WHEELER','Synthetic start','Synthetic end',1.25,14.25]);
     await as(manager);
     await assert.rejects(cmd('export_csv', {}), /finance export access denied/i);
     await as(finance);
@@ -214,6 +228,12 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
       categories:[{code:'FOOD',label:'Food',active:true,route:false,calculation:'actual',cap:'30.00',cap_scope:'Claim'}],
       routes:[routes[1],{process:'senior',subject:null,primary:senior.member,alternate:null,limit:null},routes[2]],
       approval_threshold:'25.00' },5,today);
+    await as(finance);
+    const policy=(await workspace()).policy;
+    const updatedRules=policy.settings.rules.map(row=>row.calculation==='mileage'?{...row,rate:'6.00'}:row);
+    await assert.rejects(db.query(
+      "select public.publish_operating_policy_settings($1,'expense',$2,$3,$4,$5)",
+      [org,policy.id,today,{...policy.settings,rules:updatedRules},randomUUID()]),/Only administrators can change mileage policy/i);
     await as(owner);
     const quoteRate = async (vehicle, date) => (await db.query(
       "select public.expense_entry_options($1,'rate',null,$2,'MILEAGE','WEST',$3,null) as result",[org,date,vehicle])).rows[0].result;
@@ -261,13 +281,23 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await perform('cancel',temporaryGroup,{reason:'Synthetic regroup'});
     assert.ok((await workspace()).records.some(record=>record.id===reversibleEntry.id));
     assert.notEqual((await cmd('group_claim',regroupArgs)).id,temporaryGroup.id);
+    const bulkEntry=await cmd('log_expense',{...entryDraft,title:'Daily bulk test'});
+    const bulkOther=await cmd('log_expense',{...entryDraft,title:'Second daily bulk test'});
+    const bulkKey=randomUUID();
+    const bulk=await cmd('submit_entries',{entries:[bulkEntry.id,bulkOther.id]},bulkKey);
+    assert.equal(bulk.submitted_count,1);
+    assert.deepEqual(await cmd('submit_entries',{entries:[bulkEntry.id,bulkOther.id]},bulkKey),bulk);
+    await assert.rejects(cmd('submit_entries',{entries:[bulkEntry.id]}),/unused drafts/i);
+    const bulkClaim=(await workspace()).records.find(record=>record.id===bulk.id);
+    assert.equal(bulkClaim.versions[0].snapshot.lines.length,2);
+    assert.equal((await workspace()).records.some(record=>record.id===bulkEntry.id),false);
     await as(outsider);
     await assert.rejects(expenseReport(org,owner.member),/access denied/i);
     await db.exec('reset role');
     await assert.rejects(db.exec('delete from private.expense_movements'), /append-only/i);
     await assert.rejects(db.exec('delete from private.expense_versions'), /append-only/i);
     await assert.rejects(db.exec('delete from private.expense_submitted_lines'), /append-only/i);
-    assert.equal((await db.query("select count(*) from private.audit_events where action='expense.export_csv'")).rows[0].count, 1);
+    assert.equal((await db.query("select count(*) from private.audit_events where action='expense.export_csv'")).rows[0].count, 2);
     assert.equal((await db.query("select count(*) from private.audit_events where action='expense.zoho.export'")).rows[0].count, 2);
     await db.exec('set role anon');
     await assert.rejects(workspace(), /permission denied/i);

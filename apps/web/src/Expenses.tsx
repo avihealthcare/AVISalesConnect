@@ -1,6 +1,11 @@
+import { ExpenseChoice } from './ExpenseChoice';
 import { attachmentAccept, attachmentMime } from '../../../supabase/functions/_shared/attachment-formats.js';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { LeadDialog } from './LeadEditor';
+import { QuickExpense } from './QuickExpense';
+import { ExpenseMileageSettings } from './ExpenseMileageSettings';
+import { ExpenseAvatar, ExpenseKpis, ExpenseReviewLines, ExpenseStatus, expenseDate, expenseStatus, pendingStatuses } from './ExpensePresentation';
 import { AviIcon } from './AviIcon';
 import { PolicyEditor, type ExpenseCategory, type Revision } from './PolicySettings';
 import { ExpenseZohoExport } from './ExpenseZohoExport';
@@ -11,29 +16,30 @@ import type { Database, Json } from '../../../packages/domain/database.types';
 type ExpenseClient = SupabaseClient<Database> & {
   rpc(name: 'read_expense_workspace', args: { p_org: string }): PromiseLike<{ data: Workspace | null; error: { message: string } | null }>;
   rpc(name: 'run_expense_command', args: { p_org: string; p_action: string; p_key: string; p_payload: Json }):
-    PromiseLike<{ data: { id?: string; status?: string; revision?: number; rows?: ExportLine[] } | null; error: { message: string; code: string } | null }>;
+    PromiseLike<{ data: { id?: string; status?: string; revision?: number; submitted_count?:number; rows?: ExportLine[] } | null; error: { message: string; code: string } | null }>;
 };
 type ExportLine = { claim: string; version: number; line_id: string; service_on: string; category: string; cost_center: string | null;
   line_reference: string | null; currency: string; claimed: number; allowed: number; status: string;
+  mileage?:number|null; mileage_rate?:number|null; route_from?:string|null; route_to?:string|null; vehicle?:string|null;
   employee: string | null; title: string; advance_applied: number; reimbursed: number; outstanding: number; payment_references: string };
-type Line = {
+export type Line = {
   route_from?: string; route_to?: string; vehicle?: string; currency?: string; fx_rate?: string; remarks?: string; related?: string[];
   id?: string; purpose?: string; reference?: string; cost_center?: string;
   category: string; service_on: string; vendor: string; amount: string; mileage: string;
   days: string; geography: string; travel_type: string; receipt_id: string; exception_reason: string;
 };
-type Calculated = Line & { over_policy_limit?: boolean; claimed: number; allowed: number; possible_duplicate: boolean; exception_requested: boolean };
-type Draft = {
+export type Calculated = Line & { rule?:{calculation?:string;rate?:string|number}; over_policy_limit?: boolean; claimed: number; allowed: number; possible_duplicate: boolean; exception_requested: boolean };
+export type Draft = {
   destination?: string; departure?: string; return_at?: string; itinerary?: string; related?: string[];
   budget?: { travel: string; hotel: string; allowance: string }; employee?: string; entry_only?: boolean; frequency?: string; period?: string; source_line_ids?: string[];
   title: string; starts: string; ends: string; estimated: string; requested_advance: string; geography: string;
   travel_type: string; purpose: string; retrospective_reason: string; travel_id: string; lines: Line[];
 };
-type ExpenseFile = { id: string; name: string; status: string; purpose: string };
+export type ExpenseFile = { id: string; name: string; status: string; purpose: string };
 type Movement = { id: string; kind: 'advance' | 'advance_issue' | 'advance_return' | 'reimbursement' | 'reversal'; amount: number; payment_date: string; reference: string; payment_mode?: string | null; reverses_id: string | null };
-type ExpenseRecord = {
+export type ExpenseRecord = {
   id: string; kind: 'travel' | 'claim'; status: string; revision: number; version: number;
-  owner_id: string; owner_name: string; approver_id: string | null; manager_id: string | null; senior_id?: string | null; finance_id: string | null;
+  owner_id: string; owner_name: string; owner_territory?:string|null; related_labels?:Record<string,string>; draft_mileage_amount?:number|null; approver_id: string | null; manager_id: string | null; senior_id?: string | null; finance_id: string | null;
   routing_stage: string | null; draft: Partial<Draft>; claimed: number; allowed: number; paid: number; outstanding: number; unused_advance: number;
   versions: { version: number; route_policy_id: string; submitted_at: string; snapshot: { title: string; lines?: Calculated[] } }[];
   final_allowances: { id: string; amount: number; adjustment_reason?: string | null }[];
@@ -44,15 +50,10 @@ type ExpenseRecord = {
 type Grade = { id: string; name: string; grade: string | null };
 type Workspace = { today: string; currency: string; records: ExpenseRecord[]; grade_directory: Grade[] | null;
   admin: boolean; can_finance: boolean; categories: ExpenseCategory[]; policy: Revision | null };
-type ExpenseTab = 'claim' | 'travel' | 'entry' | 'review' | 'reports' | 'settings';
-const viewLabels: Record<ExpenseTab,string> = { claim:'My claims',travel:'Travel Requests',entry:'Expense Entries',
-  review:'Assigned reviews',reports:'Dashboard & Reports',settings:'Expense Settings' };
-const statuses: Record<string,string> = { Returned:'Returned for Correction', 'Finance Review':'Accounts Verification' };
-function displayStatus(record: ExpenseRecord) {
-  if (record.status==='Submitted') return record.kind==='travel' ? 'Pending Manager Approval'
-    : record.routing_stage==='senior' ? 'Senior Approval Pending' : 'Manager Approval Pending';
-  return statuses[record.status] ?? record.status;
-}
+type ExpenseTab = 'claim' | 'travel' | 'entry' | 'review' | 'team' | 'reports' | 'settings';
+const viewLabels: Record<ExpenseTab,string> = { claim:'My Claims',travel:'Travel Requests',entry:'Daily Expenses',
+  review:'Approval Queue',team:'All Team Expenses',reports:'Dashboard & Reports',settings:'Expense Policies' };
+const displayStatus=expenseStatus;
 const visitShortcut = () => {
   const id = new URLSearchParams(window.location.search).get('visit');
   return id && /^[a-f0-9-]{36}$/i.test(id) ? id : '';
@@ -89,16 +90,37 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const rpc = db as ExpenseClient;
   const [workspace, setWorkspace] = useState<Workspace>();
   const [visit] = useState(visitShortcut);
-  const [tab, setTab] = useState<ExpenseTab>(visit ? 'entry' : 'claim');
+  const [tab, setTab] = useState<ExpenseTab>('entry');
   const [active, setActive] = useState<string>();
+  const [activeLine, setActiveLine] = useState<string>();
   const [creating, setCreating] = useState(!!visit);
   const [search, setSearch] = useState('');
   const [grouping, setGrouping] = useState(false);
+  const [justReviewed,setJustReviewed]=useState<string>();
+  const [quickRevision,setQuickRevision]=useState(0);
+  const [month,setMonth]=useState('');
+  const exports=useRef<HTMLDetailsElement>(null);
+  const [narrow,setNarrow]=useState(()=>window.matchMedia('(width < 1024px)').matches);
+  const quickForm=useRef<HTMLElement>(null);
+  const initialTab=useRef(false);
+  const [quickFocus,setQuickFocus]=useState(0);
+  useEffect(()=>{
+    const media=window.matchMedia('(width < 1024px)');
+    const resize=()=>setNarrow(media.matches);
+    media.addEventListener('change',resize);
+    return ()=>media.removeEventListener('change',resize);
+  },[]);
+  useEffect(()=>{
+    if(quickFocus&&tab==='entry'&&quickForm.current){
+      quickForm.current.scrollIntoView({block:'start'});
+      quickForm.current.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
+    }
+  },[quickFocus,tab]);
   const [reload, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
-  const request = useRef<{ fingerprint: string; key: string } | null>(null);
+  const request = useRef<{ fingerprint: string; key: string; submitKey:string } | null>(null);
   const pending = useRef(false);
   useEffect(() => {
     if (!quick) return;
@@ -115,22 +137,26 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
           setFailure('Travel and expenses are unavailable. Try refreshing.');
           return;
         }
+        if(!initialTab.current){
+          initialTab.current=true;
+          if(response.data.admin&&!visit&&!quick)setTab('review');
+        }
         setWorkspace(response.data);
       } catch {
         if (current) setFailure('Travel and expenses are unavailable. Try refreshing.');
       }
     })();
     return () => { current = false; };
-  }, [organization, rpc, reload]);
+  }, [organization, rpc, reload, visit, quick]);
 
-  async function command(action: string, data: Json, receipts:ReceiptFiles={}) {
+  async function command(action: string, data: Json, receipts:ReceiptFiles={}, submitAfter=false) {
     if (pending.current) return false;
     pending.current = true;
     setBusy(true);
     setFailure('');
     setMessage('');
     const fingerprint = JSON.stringify([organization, action, data]);
-    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };
+    if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID(),submitKey:crypto.randomUUID() };
     try {
       const result = await rpc.rpc('run_expense_command', { p_org: organization, p_action: action, p_key: request.current.key, p_payload: data });
       if (result.error) {
@@ -140,8 +166,14 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
         if (result.error.code === '40001') refresh(value => value + 1);
         return false;
       }
+      const submitKey=request.current.submitKey;
       request.current = null;
-      if (result.data?.id) setActive(result.data.id);
+      let savedStatus=result.data?.status;
+      let savedId=result.data?.id;
+      let uploadIncomplete=false;
+      let submittedCount=result.data?.submitted_count;
+      if(action==='log_expense')setQuickRevision(value=>value+1);
+      if (savedId&&action!=='log_expense'&&action!=='submit_entries') setActive(savedId);
       if(result.data?.id&&result.data.revision!=null&&Object.keys(receipts).length){
         const draft=data as unknown as Draft;
         const lines=[...draft.lines];
@@ -163,13 +195,34 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
         if(linked){
           const edited=await rpc.rpc('run_expense_command',{p_org:organization,p_action:'edit',p_key:crypto.randomUUID(),
             p_payload:{...draft,record:result.data.id,revision:result.data.revision,lines}});
-          if(edited.error)setFailure('Draft saved. Link the uploaded receipts in Edit draft.');
+          if(edited.error){uploadIncomplete=true;setFailure('Draft saved. Link the uploaded receipts in Edit draft.');}
         }
-        if(linked<Object.keys(receipts).length)setFailure('Draft saved. Some receipts need to be uploaded again under Private attachments.');
+        if(linked<Object.keys(receipts).length){
+          uploadIncomplete=true;
+          setFailure('Draft saved. Some receipts need to be uploaded again under Private attachments.');
+        }
+      }
+      if(submitAfter&&savedId&&!uploadIncomplete){
+        try{
+          const submitted=await rpc.rpc('run_expense_command',{p_org:organization,p_action:'submit_entries',
+            p_key:submitKey,p_payload:{entries:[savedId]}});
+          if(submitted.error){
+            setFailure('Expense saved as a draft. '+(submitted.error.code==='22023'?submitted.error.message:'Submission could not be confirmed.'));
+          }else{
+            savedId=submitted.data?.id??savedId;
+            savedStatus=submitted.data?.status??savedStatus;
+            submittedCount=submitted.data?.submitted_count;
+          }
+        }catch{setFailure('Expense saved. Refresh to check the submission status.');}
+      }
+      if(action==='log_expense'&&(uploadIncomplete||submitAfter&&savedStatus==='Draft'))setActive(savedId);
+      if(['approve','finance_approve','return','reject'].includes(action)){
+        setJustReviewed(result.data?.id);setActive(undefined);
       }
       if (action==='group_claim') { setGrouping(false); setTab('claim'); }
       setCreating(false);
-      setMessage(result.data?.status ? `Saved · ${result.data.status}` : 'Saved');
+      setMessage(submittedCount?`Submitted ${submittedCount} ${submittedCount===1?'claim':'claims'}`:
+        savedStatus ? `Saved · ${savedStatus}` : 'Saved');
       refresh(value => value + 1);
       return true;
     } catch {
@@ -193,14 +246,29 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     const key=entrySignature(entry);
     if(key)entryCounts.set(key,(entryCounts.get(key)??0)+1);
   }
-  const records = (workspace?.records.filter(record => tab === 'review' ? record.owner_id !== membership
-    : tab==='entry' ? record.owner_id===membership && record.draft.entry_only
-    : record.kind === tab && record.owner_id === membership && !record.draft.entry_only) ?? []).filter(record =>
-      !search || [record.draft.title,record.owner_name,displayStatus(record)].some(text=>text?.toLowerCase().includes(search.toLowerCase().trim())));
+  const reviewable=(record:ExpenseRecord)=>record.owner_id!==membership&&(workspace?.admin||record.approver_id===membership||
+    [record.manager_id,record.senior_id,record.finance_id].includes(membership));
+  const reviewQueue=(workspace?.records??[]).filter(record=>reviewable(record)&&record.kind==='claim'&&pendingStatuses.includes(record.status)&&!record.draft.entry_only);
+  const groupedEntries=(workspace?.records??[]).filter(record=>record.owner_id===membership&&!record.draft.entry_only&&
+    record.kind==='claim'&&record.draft.source_line_ids?.length);
+  const records = (workspace?.records.filter(record => tab==='review' ? reviewQueue.includes(record) :
+    tab==='team'?reviewable(record)&&record.kind==='claim'&&!record.draft.entry_only:
+    tab==='entry' ? record.owner_id===membership && record.draft.entry_only
+    : record.kind===tab && record.owner_id===membership && !record.draft.entry_only) ?? []).filter(record =>
+      !search || [record.draft.title,record.owner_name,record.owner_territory,displayStatus(record),
+        ...Object.values(record.related_labels??{}),...(record.draft.lines??[]).map(line=>line.vendor)].some(text=>text?.toLowerCase().includes(search.toLowerCase().trim())));
   const editorContext: ExpenseFormContext = { db, organization };
-  const selection = records.find(item => item.id === active);
+  const selection = records.find(item => item.id === active)??(tab==='entry'?groupedEntries.find(item=>item.id===active):undefined)??(tab==='review'&&!narrow?(records.find(item=>item.id!==justReviewed)??records[0]):undefined);
+  const loadReceipt=useCallback(async (stage:string)=>(await expenseFileRequest(db,stage,'GET')).blob(),[db]);
+  const drafts=entries.filter(record=>record.status==='Draft');
+  const dailyRows=[...records.map(record=>({record,line:record.draft.lines?.[0]})),
+    ...(tab==='entry'?groupedEntries.flatMap(record=>(record.versions[0]?.snapshot.lines??record.draft.lines??[])
+      .filter(line=>record.draft.source_line_ids?.includes(line.id??''))
+      .filter(line=>!search||[line.vendor,line.purpose,line.route_from,line.route_to,record.draft.title]
+        .some(value=>value?.toLowerCase().includes(search.trim().toLowerCase())))
+      .map(line=>({record,line}))):[])].sort((a,b)=>(b.line?.service_on??'').localeCompare(a.line?.service_on??''));
   const trips = workspace?.records.filter(item => item.kind === 'travel' && item.owner_id === membership && ['Approved', 'Closed'].includes(item.status)) ?? [];
-  const money = (amount: number) => new Intl.NumberFormat(undefined, { style: 'currency', currency: workspace?.currency ?? 'INR' }).format(amount);
+  const money = (amount: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: workspace?.currency ?? 'INR' }).format(amount);
 
   function openTab(value: typeof tab) {
     setTab(value);
@@ -212,26 +280,28 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     setMessage('');
   }
 
-  async function exportCsv(batch = false) {
+  async function exportCsv(batch = false, format:'csv'|'xlsx'='csv', period?:string) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setFailure('');
     try {
       const response = await rpc.rpc('run_expense_command', {
-        p_org: organization, p_action: 'export_csv', p_key: crypto.randomUUID(), p_payload: { batch },
+        p_org: organization, p_action: 'export_csv', p_key: crypto.randomUUID(), p_payload: { batch,...(period?{month:period}:{}) },
       });
       if (response.error || !response.data?.rows) throw new Error();
       const rows = [['Claim ID', 'Version', 'Line ID', 'Employee', 'Claim', 'Status', 'Service date', 'Category',
         'Cost center', 'Line reference', 'Currency', 'Line claimed', 'Line allowed', 'Claim advances',
-        'Claim reimbursed', 'Claim outstanding', 'Payment references']];
+        'Claim reimbursed', 'Claim outstanding', 'Payment references','Vehicle','Start place','End place','Distance (km)','Rate (₹/km)']];
       const first = new Set<string>();
       for (const line of response.data.rows) {
         const printClaimTotals = !first.has(line.claim);
         rows.push([line.claim, String(line.version), line.line_id, line.employee ?? '', line.title, line.status, line.service_on,
           line.category, line.cost_center ?? '', line.line_reference ?? '', line.currency, line.claimed.toFixed(2), line.allowed.toFixed(2),
           printClaimTotals ? line.advance_applied.toFixed(2) : '', printClaimTotals ? line.reimbursed.toFixed(2) : '',
-          printClaimTotals ? line.outstanding.toFixed(2) : '', printClaimTotals ? line.payment_references : '']);
+          printClaimTotals ? line.outstanding.toFixed(2) : '', printClaimTotals ? line.payment_references : '',
+          line.vehicle==='TWO_WHEELER'?'Two-Wheeler':line.vehicle==='FOUR_WHEELER'?'Car':'',line.route_from??'',line.route_to??'',
+          line.mileage==null?'':String(line.mileage),line.mileage_rate==null?'':Number(line.mileage_rate).toFixed(2)]);
         first.add(line.claim);
       }
       if (batch) {
@@ -244,9 +314,19 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
         }
         rows.splice(0,rows.length,...paymentRows);
       }
+      if(format==='xlsx'){
+        const {utils,write}=await import('xlsx');
+        const workbook=utils.book_new();
+        const numeric=new Set([11,12,13,14,15,20,21]);
+        utils.book_append_sheet(workbook,utils.aoa_to_sheet(rows.map((row,index)=>index?row.map((value,column)=>
+          numeric.has(column)&&value!==''?Number(value):value):row)),'Approved payouts');
+        download(new Blob([write(workbook,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+          `approved-payouts-${period??workspace?.today}.xlsx`);
+        return;
+      }
       const csv = rows.map(row => row.map(value => '"' + (/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(value) ? "'" : '') +
         value.replaceAll('"', '""') + '"').join(',')).join('\r\n');
-      download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${batch?'expense-payment-batch':'expense-reconciliation'}-${workspace?.today}.csv`);
+      download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${period?'approved-payouts':batch?'expense-payment-batch':'expense-reconciliation'}-${period??workspace?.today}.csv`);
     } catch {
       setFailure('The finance export could not be created.');
     } finally {
@@ -255,77 +335,157 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     }
   }
 
-  const isDirectory = tab==='claim'||tab==='entry'||tab==='travel'||tab==='review';
-  const visibleTabs: ExpenseTab[] = ['claim','entry','travel','review','reports',...(workspace?.can_finance ? ['settings' as const] : [])];
-  return <section className="lead-workspace avi-lead-console expense-workspace" aria-labelledby="expense-name">
+  const isDirectory=!['reports','settings'].includes(tab);
+  const visibleTabs: ExpenseTab[]=workspace?.admin?['review','team','travel','settings','entry','claim','reports']:
+    ['entry','claim','travel','review',...(workspace?.can_finance||workspace?.records.some(reviewable)?['team' as const]:[]),
+      'reports',...(workspace?.can_finance?['settings' as const]:[])];
+  const financeExport=workspace?.can_finance||records.some(record=>record.finance_id===membership&&record.kind==='claim');
+  const categoryNames=Object.fromEntries((workspace?.categories??[]).map(category=>[category.code,category.label]));
+  const today=workspace?.today??'';
+  const openRecord=(id:string,lineId?:string)=>{setJustReviewed(undefined);setActive(id);setActiveLine(lineId);setCreating(false);setGrouping(false);setFailure('');setMessage('');};
+  const startQuick=()=>{openTab('entry');setQuickFocus(value=>value+1);};
+  const editor=selection&&workspace&&<ExpenseDetails key={`${selection.id}:${selection.revision}:${activeLine??''}`} initialLine={activeLine} record={selection} member={membership}
+    categories={workspace.categories} context={editorContext} trips={trips} today={today} busy={busy}
+    command={command} money={money} db={db} organization={organization} refresh={()=>refresh(value=>value+1)} loadReceipt={loadReceipt}/>;
+  const searchBox=<label className="avi-record-search"><AviIcon name="search"/><input type="search" aria-label="Search travel and expenses"
+    placeholder={tab==='review'?'Search claims or employees…':'Search travel and expenses…'} value={search}
+    onChange={event=>setSearch(event.target.value)}/></label>;
+
+  return <section className="lead-workspace avi-lead-console expense-workspace expense-redesign" aria-labelledby="expense-name">
     <header className="page-heading avi-lead-hero">
-      <div><h1 id="expense-name">Travel &amp; expenses</h1><p className="muted">Log field expenses, request travel approval, and track reimbursements.</p></div>
-      {isDirectory && tab!=='review' && <div className="lead-actions">
-        {tab==='entry'&&<button className="secondary" type="button" disabled={!entries.length || busy} onClick={()=>{
-          setGrouping(true);setCreating(false);setActive(undefined);
-        }}>Group into a claim</button>}
-        <button className="avi-primary avi-with-icon" disabled={busy || !workspace} onClick={()=>{
+      <div><h1 id="expense-name">Travel &amp; Expenses</h1><p className="muted">{workspace?.admin&&tab!=='entry'?
+        'Review field expenses, verify receipts, and approve reimbursements':
+        'Log daily field expenses, attach receipts, and track reimbursements'}</p></div>
+      <div className="lead-actions">
+        {financeExport&&(tab==='review'||tab==='team')&&<button className="secondary" type="button" onClick={()=>{
+          if(!exports.current)return;
+          exports.current.open=true;
+          exports.current.scrollIntoView({block:'nearest'});
+          exports.current.querySelector('input')?.focus({preventScroll:true});
+        }}>↓ Export CSV / Excel</button>}
+        {(tab==='claim'||tab==='travel')&&<button className="secondary" type="button" disabled={busy||!workspace} onClick={()=>{
           setCreating(true);setGrouping(false);setActive(undefined);
-        }}><AviIcon name="add"/>{tab==='travel'?'New travel request':tab==='entry'?'Log expense':'New claim'}</button>
-      </div>}
+        }}>{tab==='travel'?'New travel request':'New claim'}</button>}
+        <button className="avi-primary avi-with-icon expense-quick-cta" type="button" disabled={busy||!workspace} onClick={startQuick}>
+          <AviIcon name="add"/>Quick Expense
+        </button>
+      </div>
     </header>
-    <section className="avi-data-card" aria-label="Travel and expense views">
-      <div className="avi-data-filters"><div className="settings-tabs">
-        {visibleTabs.map(value=><button type="button" className="secondary" key={value} aria-pressed={tab===value}
-          onClick={()=>openTab(value)}>{viewLabels[value]}</button>)}
-      </div></div>
-      {failure && <p role="alert" className="lead-feedback error">{failure} <button className="link" onClick={() => {
-        setFailure(''); refresh(value => value + 1);
-      }}>Refresh</button></p>}
-      {message && <p role="status" className="lead-feedback">{message}</p>}
-      {!workspace && !failure && <p className="lead-feedback" role="status">Loading travel and expenses…</p>}
-      {workspace && isDirectory && <div className="avi-data-filters">
-        <label className="avi-record-search"><AviIcon name="search"/><input type="search" aria-label="Search travel and expenses"
-          placeholder="Search title, employee or status…" value={search} onChange={event=>setSearch(event.target.value)}/></label>
-        {tab==='review'&&(workspace.can_finance||records.some(record=>record.finance_id===membership&&record.kind==='claim'))&&<div className="lead-actions">
+    {workspace&&<ExpenseKpis records={workspace.records} entries={entries} member={membership}
+      admin={workspace.admin&&tab!=='entry'&&tab!=='claim'} today={today} money={money}/>}
+    <nav className="expense-tabs" aria-label="Travel and expense views">
+      {visibleTabs.map(value=><button type="button" className="secondary" key={value} aria-current={tab===value?'page':undefined}
+        onClick={()=>openTab(value)}>{!workspace?.admin&&value==='team'?'Reviewed Claims':!workspace?.admin&&value==='settings'?'Finance Configuration':viewLabels[value]}
+        {value==='review'&&reviewQueue.length>0&&' · '+reviewQueue.length}</button>)}
+    </nav>
+    {failure&&<p role="alert" className="lead-feedback error">{failure} <button className="link" onClick={()=>{
+      setFailure('');refresh(value=>value+1);
+    }}>Refresh</button></p>}
+    {message&&<p role="status" className="lead-feedback">{message}</p>}
+    {!workspace&&!failure&&<p role="status">Loading travel and expenses…</p>}
+    {workspace&&tab==='entry'&&<>
+      <section className="expense-surface expense-quick-card" ref={quickForm} aria-label="Quick Log Expense">
+        <h2><AviIcon name="pulse"/>Quick Log Expense</h2>
+        <QuickExpense key={quickRevision+':'+(quick??'')+':'+visit} today={today}
+          initial={{...blankLine,service_on:today,related:visit?[visit]:[]}} context={editorContext}
+          categories={workspace.categories} trips={trips} busy={busy}
+          save={(data,file,submit)=>command('log_expense',data,file?{0:file}:{},submit)}/>
+        {workspace.admin&&<details><summary>Log for an employee or enter advanced details</summary>
+          <DraftForm key={'advanced-'+quickRevision} kind="claim" single today={today} categories={workspace.categories}
+            context={editorContext} employees={workspace.grade_directory??[]} membership={membership}
+            initial={{lines:[{...blankLine,service_on:today}]}} trips={trips} files={[]} busy={busy}
+            save={(data,receipts)=>command('log_expense',data,receipts)}/>
+        </details>}
+      </section>
+      <section className="expense-surface expense-feed" aria-label="Recent daily expenses">
+        <header><h2>Recent Daily Expenses</h2><div className="lead-actions">
+          <button className="secondary" type="button" disabled={!drafts.length||busy} onClick={()=>{setActive(undefined);setGrouping(value=>!value);}}>
+            Group into a claim</button>
+          <button className="avi-primary" type="button" disabled={!drafts.length||busy}
+            onClick={()=>void command('submit_entries',{entries:drafts.map(item=>item.id)})}>Submit All Drafts for Approval</button>
+        </div></header>
+        {grouping&&<GroupEntries entries={entries} trips={trips} today={today} busy={busy} submit={data=>command('group_claim',data)}/>}
+        {searchBox}
+        <div className="expense-feed-head" aria-hidden="true">{['Expense','Date','Business purpose','Amount','Receipt','Status'].map(label=><span key={label}>{label}</span>)}</div>
+        {dailyRows.length?<ul className="expense-rows">{dailyRows.map(({record,line})=>{
+          const route=[line?.route_from,line?.route_to].filter(Boolean).join(' → ');
+          const frozen=line as Calculated|undefined;
+          const linked=(line?.related??[]).map(id=>record.related_labels?.[id]).filter(Boolean).join(' · ');
+          return <li key={record.id+':'+(line?.id??'entry')} className="expense-feed-row">
+            <div><button type="button" className="link" onClick={()=>openRecord(record.id)}>{line?.vehicle&&route||line?.vendor||record.draft.title}</button>
+              <small>{categoryNames[line?.category??'']??line?.category}{line?.vehicle&&` · ${line.mileage} km (${line.vehicle==='TWO_WHEELER'?'Two-Wheeler':'Car'})`}</small></div>
+            <span>{expenseDate(line?.service_on)}</span>
+            <div>{line?.purpose??'—'}{linked&&<small>{linked}</small>}</div>
+            <strong>{frozen?.claimed!=null?money(Number(frozen.claimed)):line?.amount?
+              (line.currency&&line.currency!=='INR'?line.currency+' '+line.amount:money(Number(line.amount))):record.draft_mileage_amount!=null?money(record.draft_mileage_amount):'—'}</strong>
+            <div>{line?.receipt_id?<button className="secondary expense-file-action" type="button" aria-label={'Open receipt for '+record.draft.title}
+              onClick={()=>openRecord(record.id,line.id)}><AviIcon name="receipt"/>Receipt</button>:line?.vehicle?<small>Mileage Policy</small>:<small>—</small>}</div>
+            <div><ExpenseStatus record={record}/>{record.status==='Draft'&&(entryCounts.get(entrySignature(record))??0)>1&&<small>Possible Duplicate</small>}</div>
+          </li>;
+        })}</ul>:<p className="expense-empty">No daily expenses match this view.</p>}
+      </section>
+    </>}
+    {workspace&&tab==='review'&&<div className="expense-review">
+      <section className="expense-surface expense-review-queue" aria-label="Claims pending review">
+        <h2>Claims Pending Review ({records.length})</h2>{searchBox}
+        {records.length?<ul>{records.map(record=>{
+          const lines=record.versions[0]?.snapshot.lines??[];
+          return <li key={record.id}><button type="button" className="secondary" aria-label={record.draft.title}
+            aria-pressed={selection?.id===record.id} onClick={()=>openRecord(record.id)}>
+            <div className="expense-review-person"><ExpenseAvatar name={record.owner_name}/><span><strong>{record.owner_name}</strong>
+              {record.owner_territory&&<small>{record.owner_territory}</small>}</span></div>
+            <strong>{record.draft.title}</strong><small>{money(record.claimed)} · {lines.length} items · {expenseDate(record.versions[0]?.submitted_at)}</small>
+            <div className="expense-queue-status"><ExpenseStatus record={record}/>{lines.some(line=>line.exception_requested)&&
+              <span className="expense-status" data-state="rose">Missing receipt</span>}</div>
+          </button></li>;
+        })}</ul>:<p className="expense-empty">No claims match this queue.</p>}
+      </section>
+      {!narrow&&<section className="expense-surface expense-review-detail">
+        {editor??<p className="expense-empty">Select a claim to review its items and receipts.</p>}
+      </section>}
+    </div>}
+    {workspace&&['claim','travel','team'].includes(tab)&&<section className="expense-surface expense-directory">
+      <h2>{tab==='team'&&!workspace.admin?'Reviewed Claims':viewLabels[tab]}</h2>{searchBox}
+      {records.length?<ul className="expense-rows">{records.map(record=><li key={record.id} className="expense-directory-row">
+        <div><button className="link" aria-pressed={selection?.id===record.id} onClick={()=>openRecord(record.id)}>{record.draft.title}</button>
+          {record.draft.frequency&&<small>{record.draft.frequency} · {record.draft.period}</small>}</div>
+        <span>{record.owner_name}</span><ExpenseStatus record={record}/>
+        <strong>{money(record.kind==='travel'&&record.status==='Draft'?Number(record.draft.estimated??0):record.claimed)}</strong>
+        {record.outstanding>0&&<small>{money(record.outstanding)} outstanding</small>}
+      </li>)}</ul>:<p className="expense-empty">No records match this view.</p>}
+    </section>}
+    {workspace&&financeExport&&(tab==='review'||tab==='team')&&<details ref={exports} className="expense-surface expense-exports"><summary>Export reports and payment batches</summary>
+      <div className="policy-fields"><label>Approval month<input type="month" value={month||today.slice(0,7)}
+        onChange={event=>setMonth(event.target.value)}/></label>
+        <div className="lead-actions">
+          <button className="secondary" disabled={busy} onClick={()=>void exportCsv(false,'csv',month||today.slice(0,7))}>Export monthly CSV</button>
+          <button className="secondary" disabled={busy} onClick={()=>void exportCsv(false,'xlsx',month||today.slice(0,7))}>Export monthly Excel</button>
           <button className="secondary" disabled={busy} onClick={()=>void exportCsv()}>Finance reconciliation CSV</button>
           <button className="secondary" disabled={busy} onClick={()=>void exportCsv(true)}>Export payment batch</button>
-        </div>}
-      </div>}
-      {workspace?.can_finance&&tab==='review'&&<ExpenseZohoExport context={editorContext} today={workspace.today}/>}
-      {workspace && isDirectory && !records.length && !creating && !grouping && <p className="lead-feedback">
-        {tab==='review'?'No assigned reviews.':search?'No matching records.':'No records in this view.'}
-      </p>}
-      {!!records.length && isDirectory && <div className="avi-data-table table-scroll"><table className="lead-table">
-        <thead><tr><th>Request / Claim</th><th>Employee</th><th>Status</th><th>Amount</th><th>Outstanding</th></tr></thead>
-        <tbody>{records.map(record=><tr key={record.id}>
-          <td><button className="link" aria-pressed={selection?.id===record.id} onClick={()=>{
-            setActive(record.id);setCreating(false);setGrouping(false);setFailure('');setMessage('');
-          }}>{record.draft.title}</button>{record.draft.frequency&&<small>{record.draft.frequency} · {record.draft.period}</small>}</td>
-          <td>{record.owner_name}</td><td><span className="lead-badge" data-tone={record.status==='Rejected'?'lost':finishStates.includes(record.status)||record.status==='Approved'?'won':'active'}>{displayStatus(record)}</span>
-            {tab==='entry'&&record.status==='Draft'&&(entryCounts.get(entrySignature(record))??0)>1&&<small className="lead-badge" data-tone="warm">Possible Duplicate</small>}</td>
-          <td>{record.draft.entry_only&&record.version===0
-            ? (record.draft.lines?.[0]?.amount ? (record.draft.lines[0].currency??'INR')+' '+record.draft.lines[0].amount : '—')
-            : money(record.kind==='travel'&&record.status==='Draft'?Number(record.draft.estimated??0):record.claimed)}</td>
-          <td>{!record.outstanding?'—':money(record.outstanding)}</td>
-        </tr>)}</tbody>
-      </table></div>}
-      {workspace && tab==='reports' && <ExpenseAnalytics db={db} organization={organization} today={workspace.today} categories={workspace.categories} money={money}/>}
-      {workspace && tab==='settings' && workspace.can_finance && <div className="expense-content">
-        <h2>Expense Rules &amp; KM Rates</h2>
+        </div>
+      </div>
+      {workspace.can_finance&&<ExpenseZohoExport context={editorContext} today={today}/>}
+    </details>}
+    {workspace&&tab==='reports'&&<section className="expense-surface expense-content"><ExpenseAnalytics db={db} organization={organization} today={today}
+      categories={workspace.categories} money={money}/></section>}
+    {workspace&&tab==='settings'&&workspace.can_finance&&<section className="expense-surface expense-content" aria-label="Expense policies">
+      <h2>{workspace.admin?'Expense Policies':'Finance Configuration'}</h2>
+      {workspace.admin&&<ExpenseMileageSettings policy={workspace.policy} today={today} context={editorContext} refresh={()=>refresh(value=>value+1)}/>}
+      <details><summary>Advanced expense rules, routing and grades</summary>
         <ExpenseGradeEditor staff={workspace.grade_directory??[]} busy={busy} save={command}/>
-        <PolicyEditor key={workspace.policy?.id??'expense-policy'} section="expense" latest={workspace.policy} today={workspace.today} currency={workspace.currency}
+        <PolicyEditor key={workspace.policy?.id??'expense-policy'} section="expense" latest={workspace.policy} today={today} currency={workspace.currency} allowMileageChanges={workspace.admin}
           categories={workspace.categories} staff={(workspace.grade_directory??[]).map(member=>({membership_id:member.id,display_name:member.name,status:'Active'}))}
           db={db} organization={organization} refresh={()=>refresh(value=>value+1)}/>
-      </div>}
-      {workspace && grouping && tab==='entry' && <GroupEntries entries={entries} trips={trips} today={workspace.today}
-        busy={busy} submit={data=>command('group_claim',data)}/>}
-      {creating && workspace && (tab==='entry'||tab==='claim'||tab==='travel') && <div className="expense-content">
-        <h2>{tab==='travel'?'New travel request':tab==='entry'?'Log expense':'New claim'}</h2>
-        <DraftForm key={tab} kind={tab==='travel'?'travel':'claim'} single={tab==='entry'} today={workspace.today}
-          categories={workspace.categories} context={editorContext} employees={workspace.admin?workspace.grade_directory??[]:[]} membership={membership}
-          initial={tab!=='travel'?{lines:[{...blankLine,service_on:workspace.today,related:tab==='entry'&&visit?[visit]:[]}]}:undefined}
-          trips={trips} files={[]} busy={busy} save={(data,receipts)=>command(tab==='travel'?'create_travel':tab==='entry'?'log_expense':'create_claim',data,receipts)}/>
-      </div>}
-      {selection && workspace && <ExpenseDetails key={`${selection.id}:${selection.revision}`} record={selection} member={membership}
-        categories={workspace.categories} context={editorContext} trips={trips} today={workspace.today} busy={busy}
-        command={command} money={money} db={db} organization={organization} refresh={()=>refresh(value=>value+1)}/>}
-    </section>
+      </details>
+    </section>}
+    {creating&&workspace&&(tab==='claim'||tab==='travel')&&<LeadDialog title={tab==='travel'?'New travel request':'New claim'}
+      onClose={()=>{if(!busy)setCreating(false);}} className="expense-editor-dialog"><div className="expense-content">
+      <DraftForm key={tab} kind={tab==='travel'?'travel':'claim'} today={today} categories={workspace.categories}
+        context={editorContext} membership={membership} initial={tab==='claim'?{lines:[{...blankLine,service_on:today}]}:undefined}
+        trips={trips} files={[]} busy={busy} save={(data,receipts)=>command(tab==='travel'?'create_travel':'create_claim',data,receipts)}/>
+    </div></LeadDialog>}
+    {editor&&selection&&!(tab==='review'&&!narrow)&&<LeadDialog title={selection.draft.title??'Expense details'}
+      onClose={()=>{if(!busy)setActive(undefined);}} className="expense-editor-dialog">{failure&&<p role="alert" className="lead-feedback error">{failure}</p>}{editor}</LeadDialog>}
   </section>;
 }
 
@@ -353,13 +513,13 @@ function GroupEntries({ entries,trips,today,busy,submit }: { entries: ExpenseRec
   }}>
     <h2>Group draft expenses</h2>
     <div className="policy-fields">
-      <label>Claim frequency<select value={frequency} onChange={event=>{setFrequency(event.target.value);setSelected([]);}}>
+      <ExpenseChoice label="Claim frequency" value={frequency} onChange={selectedValue=>{setFrequency(selectedValue);setSelected([]);}}>
         <option>Weekly</option><option>Monthly</option>
-      </select></label>
+      </ExpenseChoice>
       <label>Date within the claim period<input required type="date" value={period} onChange={event=>{setPeriod(event.target.value);setSelected([]);}}/></label>
-      <label>Related trip<select value={trip} onChange={event=>{setTrip(event.target.value);setSelected([]);}}>
+      <ExpenseChoice label="Related trip" value={trip} onChange={selectedValue=>{setTrip(selectedValue);setSelected([]);}}>
         <option value="">No linked trip</option>{trips.map(value=><option key={value.id} value={value.id}>{value.draft.title}</option>)}
-      </select></label>
+      </ExpenseChoice>
     </div>
     {lower&&upper&&<p className="muted">{lower} to {upper}</p>}
     {eligible.length?<fieldset><legend>Select expenses</legend>{eligible.map(entry=><label key={entry.id} className="lead-check">
@@ -376,12 +536,12 @@ function ExpenseGradeEditor({ staff, busy, save }: { staff: Grade[]; busy: boole
   return <details>
     <summary>Employee expense grades</summary>
     <form onSubmit={event => { event.preventDefault(); void save('set_grade', { membership: member, grade }); }}>
-      <label>Employee<select value={member} required onChange={event => {
-        setMember(event.target.value); setGrade(staff.find(person => person.id === event.target.value)?.grade ?? '');
+      <ExpenseChoice label="Employee" value={member} required onChange={selectedValue=> {
+        setMember(selectedValue); setGrade(staff.find(person => person.id === selectedValue)?.grade ?? '');
       }}>
         <option value="">Select an employee</option>
         {staff.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}
-      </select></label>
+      </ExpenseChoice>
       <label>Policy grade code<input pattern={code} value={grade} onChange={event => setGrade(event.target.value)} /></label>
       <p>Leave blank to remove the grade assignment.</p>
       <button disabled={busy}>Save grade</button>
@@ -419,9 +579,9 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
   }}>
     {amendment && <label>Reason for changing approved travel<textarea value={reason} required maxLength={500}
       onChange={event => setReason(event.target.value)} /></label>}
-    {single && <label>Employee<select value={draft.employee||membership} disabled={!employees.length} onChange={event=>set('employee',event.target.value)}>
+    {single && <ExpenseChoice label="Employee" value={draft.employee||membership} disabled={!employees.length} onChange={selectedValue=>set('employee',selectedValue)}>
       <option value={membership}>Me</option>{employees.filter(person=>person.id!==membership).map(person=><option key={person.id} value={person.id}>{person.name}</option>)}
-    </select></label>}
+    </ExpenseChoice>}
     <label>Title<input value={draft.title} onChange={event => set('title', event.target.value)} required maxLength={120} /></label>
     {kind === 'travel' ? <>
       <div className="policy-fields">
@@ -444,15 +604,15 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
       <label>Business purpose<textarea value={draft.purpose} onChange={event => set('purpose', event.target.value)} required maxLength={500} /></label>
       <label>Emergency reason for retrospective travel<textarea value={draft.retrospective_reason ?? ''} onChange={event => set('retrospective_reason', event.target.value)} maxLength={500} /></label>
     </> : <>
-      <label>Related trip<select value={draft.travel_id ?? ''} onChange={event=>{
-        const id=event.target.value;
+      <ExpenseChoice label="Related trip" value={draft.travel_id ?? ''} onChange={selectedValue=>{
+        const id=selectedValue;
         const trip=trips.find(item=>item.id===id);
         setDraft(old=>({...old,travel_id:id,lines:trip?old.lines.map(line=>({...line,
           geography:trip.draft.geography??line.geography,travel_type:trip.draft.travel_type??line.travel_type})):old.lines}));
       }}>
         <option value="">No linked travel</option>
         {trips.map(trip => <option value={trip.id} key={trip.id}>{trip.draft.title}</option>)}
-      </select></label>
+      </ExpenseChoice>
       <div>
         {draft.lines.map((line, index) => {
           const category=categories.find(item=>item.code===line.category);
@@ -460,11 +620,11 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
           return <fieldset className="expense-step panel" key={line.id??index}>
           <legend>Expense line {index + 1}</legend>
           <div className="policy-fields">
-          <label>Expense category<select value={line.category??''} onChange={event=>changeLine(index,'category',event.target.value)} required>
+          <ExpenseChoice label="Expense category" value={line.category??''} onChange={selectedValue=>changeLine(index,'category',selectedValue)} required>
             <option value="">Choose expense category</option>
             {categories.filter(item=>item.active||item.code===line.category).map(item=><option key={item.code} value={item.code}>{item.label}</option>)}
             {line.category&&!category&&<option value={line.category}>{line.category}</option>}
-          </select></label>
+          </ExpenseChoice>
           <label>Expense date<input type="date" value={line.service_on ?? ''} onChange={event => changeLine(index, 'service_on', event.target.value)} required /></label>
           <label>Vendor<input value={line.vendor ?? ''} onChange={event => changeLine(index, 'vendor', event.target.value)} maxLength={120} /></label>
           <label>Business purpose<input value={line.purpose ?? ''} onChange={event => changeLine(index, 'purpose', event.target.value)} required maxLength={300} /></label>
@@ -478,27 +638,27 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
             <label>Travel to<input value={line.route_to??''} onChange={event=>changeLine(index,'route_to',event.target.value)} maxLength={150} required/></label>
           </>}
           {calculation==='actual'&&<>
-            <label>Currency<select value={line.currency??'INR'} onChange={event=>changeLine(index,'currency',event.target.value)}>
+            <ExpenseChoice label="Currency" value={line.currency??'INR'} onChange={selectedValue=>changeLine(index,'currency',selectedValue)}>
               {['INR','AED','USD','EUR','GBP','SGD'].map(value=><option key={value}>{value}</option>)}
-            </select></label>
+            </ExpenseChoice>
             <label>Actual amount<input inputMode="decimal" pattern={decimal} value={line.amount ?? ''} required onChange={event=>changeLine(index,'amount',event.target.value)}/></label>
             {line.currency&&line.currency!=='INR'&&<label>INR per {line.currency}<input type="number" min="0.000001" max="999999.999999"
               step="0.000001" value={line.fx_rate??''} required onChange={event=>changeLine(index,'fx_rate',event.target.value)}/></label>}
           </>}
           {calculation==='mileage'&&<>
-            <label>Vehicle type<select value={line.vehicle??''} required onChange={event=>changeLine(index,'vehicle',event.target.value)}>
+            <ExpenseChoice label="Vehicle type" value={line.vehicle??''} required onChange={selectedValue=>changeLine(index,'vehicle',selectedValue)}>
               <option value="">Choose vehicle</option><option value="TWO_WHEELER">Two-Wheeler</option><option value="FOUR_WHEELER">Four-Wheeler</option>
-            </select></label>
+            </ExpenseChoice>
             <label>Actual business distance (km)<input inputMode="decimal" pattern={distance} value={line.mileage ?? ''} required
               onChange={event=>changeLine(index,'mileage',event.target.value)}/></label>
           </>}
-          {calculation==='daily'&&<label>Day fraction for allowance<select required value={line.days ?? ''} onChange={event=>changeLine(index,'days',event.target.value)}>
+          {calculation==='daily'&&<ExpenseChoice label="Day fraction for allowance" required value={line.days ?? ''} onChange={selectedValue=>changeLine(index,'days',selectedValue)}>
             <option value="">Choose day fraction</option><option value="0.5">Half day</option><option value="1">Full day</option>
-          </select></label>}
-          <label>Receipt attachment<select value={line.receipt_id ?? ''} onChange={event => changeLine(index, 'receipt_id', event.target.value)}>
+          </ExpenseChoice>}
+          <ExpenseChoice label="Receipt attachment" value={line.receipt_id ?? ''} onChange={selectedValue=> changeLine(index, 'receipt_id', selectedValue)}>
             <option value="">Select after uploading</option>
             {files.filter(file => file.purpose === 'receipt' && file.status === 'Available').map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
-          </select></label>
+          </ExpenseChoice>
           <label>Upload Receipt<input type="file" accept={receiptAccept} disabled={busy}
             onChange={event=>chooseReceipt(index,event.target.files?.[0])}/></label>
           <label>Camera Photo<input type="file" accept="image/*" capture="environment" disabled={busy}
@@ -522,9 +682,9 @@ function DraftForm({ kind, initial, trips, files, busy, save, amendment = false,
   </form>;
 }
 
-function ExpenseDetails({ record, member, trips, today, busy, command, money, db, organization, refresh, categories, context }: {
+function ExpenseDetails({ record, member, trips, today, busy, command, money, db, organization, refresh, categories, context,loadReceipt,initialLine }: {
   record: ExpenseRecord; member: string; trips: ExpenseRecord[]; today: string; busy: boolean;
-  categories: ExpenseCategory[]; context: ExpenseFormContext; command: Command; money: (amount: number) => string; db: SupabaseClient<Database>; organization: string; refresh: () => void;
+  categories: ExpenseCategory[]; context: ExpenseFormContext; command: Command; money: (amount: number) => string; db: SupabaseClient<Database>; organization: string; refresh: () => void; loadReceipt:(stage:string)=>Promise<Blob>; initialLine?:string;
 }) {
   const owner = record.owner_id === member;
   const isClaim = record.kind === 'claim';
@@ -536,6 +696,7 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
   const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState(false);
   const lines = record.versions[0]?.snapshot.lines ?? [];
+  const [decision,setDecision]=useState<'return'|'reject'>();
   const [allowances, setAllowances] = useState(lines.map(line => String(line.allowed)));
   const exception = lines.some(line => line.exception_requested);
   const final = isClaim && finishStates.includes(record.status);
@@ -573,22 +734,10 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
         <div key={name}><dt>{name}</dt><dd>{money(amount)}</dd></div>)}
     </dl>}
     {owner && record.status === 'Pending Routing' && <p>An independent reviewer is needed. Retry routing after the administrator updates the approval settings.</p>}
-    {!!lines.length && <table>
-      <caption>Submitted expense lines</caption>
-      <thead><tr><th scope="col">Category</th><th scope="col">Service date</th><th scope="col">Claimed</th>
-        <th scope="col">Policy allowance</th>{!!record.final_allowances.length && <th scope="col">Finance allowance</th>}
-        <th scope="col">Review notes</th></tr></thead>
-      <tbody>{lines.map((line, index) => <tr key={index}>
-        <td>{line.category}{line.vendor && ' · ' + line.vendor}</td><td>{line.service_on}</td>
-        <td>{money(line.claimed)}</td><td>{money(line.allowed)}</td>
-        {!!record.final_allowances.length && <td>{money(record.final_allowances.find(decision => decision.id === line.id)?.amount ?? 0)}</td>}<td>
-          {line.possible_duplicate && <div>Possible Duplicate</div>}
-          {line.over_policy_limit && <div>Above category limit</div>}
-          {line.exception_requested && <div>Receipt exception requested · {line.exception_reason}</div>}
-          {record.final_allowances.find(decision=>decision.id===line.id)?.adjustment_reason&&<div>{record.final_allowances.find(decision=>decision.id===line.id)?.adjustment_reason}</div>}
-        </td>
-      </tr>)}</tbody>
-    </table>}
+    <ExpenseReviewLines record={record} initialLine={initialLine} lines={lines.length?lines:(record.draft.lines??[]).map(line=>({
+      ...line,claimed:Number(line.amount||record.draft_mileage_amount||0),allowed:0,possible_duplicate:false,exception_requested:false,
+    }))} money={money} load={loadReceipt}
+      categories={Object.fromEntries(categories.map(category=>[category.code,category.label]))}/>
     {record.versions.length > 0 && <details>
       <summary>Submitted versions ({record.versions.length})</summary>
       <ul className="records">{record.versions.map(version => <li key={version.version}>
@@ -624,30 +773,34 @@ function ExpenseDetails({ record, member, trips, today, busy, command, money, db
       disabled={busy} onClick={() => void run('reroute')}>Retry approval routing</button>}
     {owner && record.kind === 'travel' && record.status === 'Approved' && (record.draft.ends ?? '') <= today && <button
       disabled={busy} onClick={() => void run('close')}>Close travel request</button>}
-    {(canReview || canCancel) && <label>Reason for returning, rejecting, cancelling or reducing a claim
+    {(decision || finance&&record.status==='Finance Review' || canCancel) && <label>{decision==='return'?'Clarification note':decision==='reject'?'Rejection reason':'Reason for cancelling or reducing a claim'}
       <textarea value={reason} maxLength={500} onChange={event => setReason(event.target.value)} />
     </label>}
     {canCancel && <button className="secondary" disabled={busy || !reason.trim()} onClick={() => void run('cancel', { reason })}>Cancel request</button>}
-    {canReview && <>
-      <button className="secondary" disabled={busy || !reason.trim()} onClick={() => void run('return', { reason })}>Return for changes</button>
-      <button className="secondary" disabled={busy || !reason.trim()} onClick={() => void run('reject', { reason })}>Reject</button>
-    </>}
-    {assigned && record.status === 'Submitted' && <>
-      {exception && <label><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Approve the stated receipt exceptions</label>}
-      <button disabled={busy || exception && !confirm} onClick={() => void run('approve', { confirm_exceptions: confirm })}>
-        {isClaim ? record.routing_stage==='senior'?'Approve as senior reviewer':'Approve claim' : 'Approve travel'}
-      </button>
-    </>}
-    {finance && record.status === 'Manager Approved' && <button disabled={busy} onClick={() => void run('start_finance')}>Begin finance review</button>}
-    {finance && record.status === 'Finance Review' && <form onSubmit={event => {
-      event.preventDefault(); void run('finance_approve', { allowances, reason });
-    }}>
-      {lines.map((line, index) => <label key={index}>Line {index + 1} · {line.category} allowance
-        <input required inputMode="decimal" pattern={decimal} value={allowances[index]} onChange={event =>
-          setAllowances(previous => previous.map((value, i) => i === index ? event.target.value : value))} />
-      </label>)}
-      <button disabled={busy}>Approve final amounts</button>
-    </form>}
+    {(canReview||finance&&record.status==='Manager Approved')&&<div className="expense-review-actions">
+      {canReview&&<>
+        {decision?<><button className="secondary" disabled={busy||!reason.trim()} onClick={()=>void run(decision,{reason})}>
+          {decision==='return'?'Send clarification':'Confirm rejection'}</button>
+          <button className="link" type="button" onClick={()=>setDecision(undefined)}>Cancel decision</button></>:<>
+          <button className="secondary expense-reject" disabled={busy} onClick={()=>setDecision('reject')}>Reject with Reason</button>
+          <button className="secondary expense-clarify" disabled={busy} onClick={()=>setDecision('return')}>Request Clarification</button>
+        </>}
+        {assigned&&record.status==='Submitted'&&!decision&&<>
+          {exception&&<label className="lead-check"><input type="checkbox" checked={confirm} onChange={event=>setConfirm(event.target.checked)}/>Approve stated receipt exceptions</label>}
+          <button className="expense-approve" disabled={busy||exception&&!confirm} onClick={()=>void run('approve',{confirm_exceptions:confirm})}>
+            {isClaim?'Approve claim · '+money(record.allowed):'Approve travel'}</button>
+        </>}
+      </>}
+      {finance&&record.status==='Manager Approved'&&<button className="expense-approve" disabled={busy} onClick={()=>void run('start_finance')}>Begin finance review</button>}
+      {finance&&record.status==='Finance Review'&&!decision&&<form className="expense-finance-approval" onSubmit={event=>{
+        event.preventDefault();void run('finance_approve',{allowances,reason});
+      }}>
+        <details><summary>Adjust line allowances</summary>{lines.map((line,index)=><label key={line.id??index}>Line {index+1} · {line.category} allowance
+          <input required inputMode="decimal" pattern={decimal} value={allowances[index]} onChange={event=>
+            setAllowances(previous=>previous.map((value,i)=>i===index?event.target.value:value))}/></label>)}</details>
+        <button className="expense-approve" disabled={busy}>Approve for payment · {money(allowances.reduce((sum,value)=>sum+(Number(value)||0),0))}</button>
+      </form>}
+    </div>}
     {!!record.movements.length && <table>
       <caption>Manual payment ledger</caption>
       <thead><tr><th scope="col">Date</th><th scope="col">Movement</th><th scope="col">Reference</th><th scope="col">Amount</th></tr></thead>
@@ -678,29 +831,29 @@ function PaymentForm({ record, today, busy, pay }: {
   return <form onSubmit={submit}>
     <h3>{travel ? 'Manage travel advance' : 'Record a manual payment'}</h3>
     {!proofs.length && <p>Upload payment evidence before posting a movement.</p>}
-    <label>Action<select value={action} onChange={event => setAction(event.target.value)}>
+    <ExpenseChoice label="Action" value={action} onChange={selectedValue=> setAction(selectedValue)}>
       {travel && record.status === 'Approved' && <option value="issue_advance">Record issued advance</option>}
       {travel && record.unused_advance > 0 && <option value="return_advance">Record returned advance balance</option>}
       {!travel && record.outstanding > 0 && <option value="reimburse">Reimbursement</option>}
       {!travel && record.outstanding > 0 && record.unused_advance > 0 && <option value="advance">Apply available travel advance</option>}
       {!travel && !!reversible.length && <option value="reverse">Reverse a payment</option>}
-    </select></label>
+    </ExpenseChoice>
     {action === 'reverse' ? <>
-      <label>Original movement<select name="movement" required>
+      <ExpenseChoice label="Original movement" name="movement" required>
         <option value="">Select a payment</option>
         {reversible.map(item => <option value={item.id} key={item.id}>{item.reference} · {item.payment_date}</option>)}
-      </select></label>
+      </ExpenseChoice>
       <label>Reversal reason<textarea name="reason" maxLength={500} required /></label>
     </> : <label>Amount<input name="amount" required pattern={decimal} inputMode="decimal" /></label>}
-    {action==='reimburse'&&<label>Payment mode<select name="payment_mode" required>
+    {action==='reimburse'&&<ExpenseChoice label="Payment mode" name="payment_mode" required>
       <option value="">Choose payment mode</option><option>NEFT</option><option>RTGS</option><option>UPI</option><option>Payroll</option>
-    </select></label>}
+    </ExpenseChoice>}
     <label>Payment date<input type="date" name="payment_date" defaultValue={today} max={today} required /></label>
     <label>Payment reference<input name="reference" required maxLength={120} /></label>
-    <label>Payment attachment<select name="evidence" required>
+    <ExpenseChoice label="Payment attachment" name="evidence" required>
       <option value="">Select an attachment</option>
       {proofs.map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
-    </select></label>
+    </ExpenseChoice>
     <button disabled={busy || !proofs.length}>Post movement</button>
   </form>;
 }

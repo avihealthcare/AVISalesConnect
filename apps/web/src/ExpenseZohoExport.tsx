@@ -1,3 +1,4 @@
+import { ExpenseChoice } from './ExpenseChoice';
 import { useRef, useState, type FormEvent } from 'react';
 import type { ExpenseFormContext } from './ExpenseContext';
 import type { Reimbursement } from './zohoReimbursements';
@@ -55,9 +56,9 @@ export function ExpenseZohoExport({ context, today }: { context: ExpenseFormCont
       <div className="policy-fields">
         <label>Payment date from<input type="date" name="from" defaultValue={today.slice(0, 7) + '-01'} max={today} required /></label>
         <label>Payment date through<input type="date" name="to" defaultValue={today} max={today} required /></label>
-        <label>Payment mode<select name="mode">
+        <ExpenseChoice label="Payment mode" name="mode">
           <option value="">All payment modes</option><option>NEFT</option><option>RTGS</option><option>UPI</option><option>Payroll</option>
-        </select></label>
+        </ExpenseChoice>
         <label>Expense Account<input name="expense" maxLength={120} required /></label>
         <label>Paid Through<input name="paid" maxLength={120} required /></label>
       </div>

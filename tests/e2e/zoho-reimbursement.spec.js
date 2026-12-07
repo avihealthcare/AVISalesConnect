@@ -43,9 +43,10 @@ test('finance downloads a recorded reimbursement in Zoho Books XLS format', asyn
   await page.getByLabel('Email', { exact: true }).fill(email[1]);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Assigned reviews', exact: true }).click();
+  await page.getByRole('button', { name: 'Approval Queue', exact: true }).click();
+  await page.getByRole('button',{name:/Export CSV \/ Excel/}).click();
   await page.getByText('Zoho Books export for recorded reimbursements', { exact: true }).click();
-  await page.getByRole('combobox', { name: 'Payment mode', exact: true }).selectOption('NEFT');
+  await page.getByRole('group',{name:'Payment mode',exact:true}).getByRole('button',{name:'NEFT',exact:true}).click();
   await page.getByLabel('Expense Account', { exact: true }).fill('Synthetic Travel Expense');
   await page.getByLabel('Paid Through', { exact: true }).fill('Synthetic Bank');
   const [download] = await Promise.all([
@@ -61,4 +62,70 @@ test('finance downloads a recorded reimbursement in Zoho Books XLS format', asyn
   expect(row.slice(19, 21)).toEqual(['SYN-ZOHO-REF', 'Synthetic Bank']);
   expect(row[2]).toBe('Synthetic Travel Expense');
   expect(row[6]).toBe(42.5);
+  const [monthly] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export monthly Excel', exact: true }).click(),
+  ]);
+  expect(monthly.suggestedFilename()).toMatch(/^approved-payouts-\d{4}-\d{2}\.xlsx$/);
+
+  await page.getByRole('button',{name:'Expense Policies',exact:true}).click();
+  await page.getByLabel('Two-Wheeler Rate',{exact:true}).fill('4.50');
+  await page.getByLabel('Car Rate',{exact:true}).fill('11.00');
+  await page.getByRole('button',{name:'Save Policy Rates',exact:true}).click();
+  await expect(page.getByText('Last updated by Synthetic administrator',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Quick Expense',exact:true}).click();
+  await page.getByRole('button',{name:'Fuel / Mileage',exact:true}).click();
+  await page.getByRole('button',{name:/Car.*₹11.00/}).click();
+  await page.getByLabel('Distance (km)',{exact:true}).fill('24.5');
+  await expect(page.getByLabel('Calculated amount (₹)',{exact:true})).toHaveValue('269.50');
+});
+
+test('an assigned administrator inspects a mileage claim and requests clarification', async ({page}, info)=>{
+  test.skip(info.project.name==='tablet','Desktop and phone cover both review layouts');
+  const bootstrap=(...flags)=>execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable',...flags],{
+    encoding:'utf8',stdio:['ignore','pipe','pipe'],
+  });
+  const admin=bootstrap('--pilot-admin'), staff=bootstrap();
+  const email=/^Email: (demo-([a-f0-9-]{36})@example.invalid)$/m.exec(admin);
+  const claimant=/^Email: (demo-[a-f0-9-]{36}@example.invalid)$/m.exec(staff)?.[1];
+  const password=/^Password: (.+)$/m.exec(admin)?.[1];
+  if(!email||!claimant||!password)throw new Error('Expected disposable user accounts');
+  const org=email[2],claim=randomUUID(),line=randomUUID();
+  execFileSync('docker',['exec','-i','supabase_db_avi-salesconnect-local','psql','-X','-v','ON_ERROR_STOP=1',
+    '-U','postgres','-d','postgres','-q'],{
+    stdio:['pipe','pipe','pipe'],
+    input:`
+      begin;
+      select private.provision_intake_staff('${org}',id,'Synthetic claimant',null,'${randomUUID()}')
+        from auth.users where email='${claimant}';
+      insert into public.resources(id,organization_id,resource_type,owner_membership_id)
+        select '${claim}','${org}','expense_claim',m.id from public.memberships m
+        join auth.users u on u.id=m.user_id
+        where m.organization_id='${org}' and u.email='${claimant}';
+      insert into private.expense_records(id,organization_id,owner_id,kind,draft,status,version,claimed,allowed,approver_id,routing_stage)
+        select r.id,r.organization_id,r.owner_membership_id,'claim','{"title":"Synthetic mileage review"}',
+          'Submitted',1,269.50,269.50,m.id,'manager'
+        from public.resources r join public.memberships m on m.organization_id=r.organization_id
+        join auth.users u on u.id=m.user_id where r.id='${claim}' and u.email='${email[1]}';
+      insert into private.expense_versions(organization_id,record_id,version,snapshot,snapshot_hash)
+        values('${org}','${claim}',1,'{"lines":[{"id":"${line}","category":"MILEAGE","service_on":"2026-12-04",
+          "vehicle":"FOUR_WHEELER","route_from":"Synthetic office","route_to":"Synthetic hospital","mileage":"24.5",
+          "claimed":269.5,"allowed":269.5,"rule":{"calculation":"mileage","rate":"11.00"}}]}',repeat('a',64));
+      commit;
+    `,
+  });
+  await page.goto('/expenses');
+  await page.getByLabel('Email',{exact:true}).fill(email[1]);
+  await page.getByLabel('Password',{exact:true}).fill(password);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('button',{name:'Synthetic mileage review',exact:true}).click();
+  const inspector=page.getByRole('region',{name:'Receipt inspector',exact:true});
+  await expect(inspector.getByText('24.5 km × ₹11.00/km = ₹269.50',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(info.project.name==='phone'?1:0);
+  await page.getByRole('button',{name:'Request Clarification',exact:true}).click();
+  await page.getByLabel('Clarification note',{exact:true}).fill('Please confirm the synthetic return journey.');
+  await page.getByRole('button',{name:'Send clarification',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Synthetic mileage review',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'All Team Expenses',exact:true}).click();
+  await expect(page.getByText('Clarification Needed',{exact:true})).toBeVisible();
 });

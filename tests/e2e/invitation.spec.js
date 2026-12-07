@@ -32,13 +32,13 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Add expense rule' }).click();
   await page.getByLabel('Category code').fill('MILEAGE');
-  await page.getByLabel('Calculation').selectOption('mileage');
+  await page.getByRole('group',{name:'Calculation',exact:true}).getByRole('button',{name:'Mileage',exact:true}).click();
   await page.getByLabel(/Rate per kilometre/).fill('12.50');
   await page.getByRole('button', { name: 'Save new version' }).click();
   await expect(page.getByText(/Saved version 1/)).toBeVisible();
   await page.getByRole('button', { name: 'Tender approval' }).click();
   await page.getByRole('button', { name: 'Add approval route' }).click();
-  await page.getByLabel('Approval step').selectOption('waiver');
+  await page.getByRole('group',{name:'Approval step',exact:true}).getByRole('button',{name:'Checklist waiver',exact:true}).click();
   await page.getByLabel('Primary approver').selectOption({ label: 'Synthetic administrator' });
   await page.getByRole('button', { name: 'Save new version' }).click();
   await expect(page.getByText(/Saved version 1/)).toBeVisible();

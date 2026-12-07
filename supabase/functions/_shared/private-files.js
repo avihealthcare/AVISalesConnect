@@ -53,7 +53,6 @@ async function readStored(storage, metadata, expectedHash, buffer) {
 
 /** The client must use a server credential. Never bundle this handler into the web app. */
 export function createPrivateFileHandler({ client, allowedOrigin, enabled }) {
-  const storage = client.storage.from(quarantine);
   return async request => {
     const origin = request.headers.get('origin');
     const headers = new Headers({
@@ -95,6 +94,7 @@ export function createPrivateFileHandler({ client, allowedOrigin, enabled }) {
       const metadata = checkedDatabaseResult(await client.rpc('file_worker_lookup', {
         ...actor, p_download: downloading,
       }));
+      const storage = client.storage.from(metadata.bucket ?? quarantine);
       if (downloading) {
         const bytes = await readStored(storage, metadata, metadata.sha256);
         // Catch changes to permission, owner, or session during the Storage read.

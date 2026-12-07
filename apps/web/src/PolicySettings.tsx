@@ -1,3 +1,4 @@
+import { ExpenseChoice } from './ExpenseChoice';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -16,7 +17,7 @@ type Route = { process: string; subject: string | null; primary: string; alterna
 export type ExpenseCategory = { code: string; label: string; active: boolean; route: boolean;
   calculation: 'actual' | 'mileage' | 'daily'; cap?: string | null; cap_scope?: 'Day' | 'Claim'; receipt_threshold?: string | null };
 type Values = { rules: ExpenseRule[]; routes: Route[]; categories?: ExpenseCategory[]; approval_threshold?: string | null };
-export type Revision = { id: string; revision: number; effective_on: string; settings: Values };
+export type Revision = { id: string; revision: number; effective_on: string; published_at?:string; published_by_name?:string; settings: Values };
 type Snapshot = { today: string; currency: string; expense: Revision | null; tender: Revision | null };
 type Staff = { membership_id: string; display_name: string; status: string };
 
@@ -77,9 +78,9 @@ export function PolicySettings({ db, organization }: { db: SupabaseClient<Databa
   </section>;
 }
 
-export function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh, categories }: {
+export function PolicyEditor({ section, latest, today, currency, staff, db, organization, refresh, categories,allowMileageChanges=true }: {
   section: Section; latest: Revision | null; today: string; currency: string; staff: Staff[];
-  db: SupabaseClient<Database>; organization: string; refresh: () => void; categories?: ExpenseCategory[];
+  db: SupabaseClient<Database>; organization: string; refresh: () => void; categories?: ExpenseCategory[]; allowMileageChanges?:boolean;
 }) {
   const [values, setValues] = useState<Values>(latest?.settings ?? { rules: [], routes: [] });
   const [effective, setEffective] = useState(latest && latest.effective_on > today ? latest.effective_on : today);
@@ -139,43 +140,43 @@ export function PolicyEditor({ section, latest, today, currency, staff, db, orga
           </tr></thead><tbody>{categoryRows.map((category, index) => <tr key={index}>
             <td><input aria-label="Category code" required value={category.code} maxLength={31} onChange={event => changeCategory(index, { code: event.target.value.toUpperCase() })}/></td>
             <td><input aria-label="Category name" required value={category.label} maxLength={100} onChange={event => changeCategory(index, { label: event.target.value })}/></td>
-            <td><select aria-label="Category calculation" value={category.calculation} onChange={event => changeCategory(index, { calculation: event.target.value as ExpenseCategory['calculation'] })}>
-              <option value="actual">Actual cost</option><option value="mileage">Mileage</option><option value="daily">Daily allowance</option>
-            </select></td>
+            <td><ExpenseChoice label="Category calculation" value={category.calculation} onChange={selectedValue=> changeCategory(index, { calculation: selectedValue as ExpenseCategory['calculation'] })}>
+              <option value="actual">Actual cost</option><option value="mileage" disabled={!allowMileageChanges}>Mileage</option><option value="daily">Daily allowance</option>
+            </ExpenseChoice></td>
             <td><input type="checkbox" aria-label="Category active" checked={category.active} onChange={event => changeCategory(index, { active: event.target.checked })}/></td>
             <td><input type="checkbox" aria-label="Travel route required" checked={category.route} onChange={event => changeCategory(index, { route: event.target.checked })}/></td>
             <td><input aria-label="Category receipt threshold" inputMode="decimal" value={category.receipt_threshold ?? ''} onChange={event => changeCategory(index, { receipt_threshold: event.target.value || null })}/></td>
             <td><input aria-label="Category cost limit" inputMode="decimal" value={category.cap ?? ''} onChange={event => changeCategory(index, { cap: event.target.value || null })}/></td>
-            <td><select aria-label="Category limit scope" value={category.cap_scope??'Claim'} onChange={event=>changeCategory(index,{cap_scope:event.target.value as 'Day'|'Claim'})}>
+            <td><ExpenseChoice label="Category limit scope" value={category.cap_scope??'Claim'} onChange={selectedValue=>changeCategory(index,{cap_scope:selectedValue as 'Day'|'Claim'})}>
               <option value="Claim">Per claim</option><option value="Day">Per day</option>
-            </select></td>
+            </ExpenseChoice></td>
           </tr>)}</tbody></table></div>
           <button type="button" className="secondary" onClick={() => setValues(old => ({ ...old,
             categories: [...categoryRows, { code: '', label: '', active: true, route: false, calculation: 'actual' }] }))}>Add category</button>
         </details>}
         <h2>Mileage rates and expense rules</h2>
         <p className="muted">Use * for an unrestricted scope. For mileage, enter TWO_WHEELER or FOUR_WHEELER as the travel type.</p>
-        {values.rules.map((rule, i) => <fieldset key={i}>
+        {values.rules.map((rule, i) => <fieldset key={i} disabled={!allowMileageChanges&&rule.calculation==='mileage'}>
           <legend>Expense rule {i + 1}</legend>
           <div className="policy-fields">
             {ruleScopes.map(([key, label]) => <label key={key}>{label}
               <input required maxLength={31} value={rule[key]}
                 onChange={event => changeRule(i, { [key]: event.target.value.toUpperCase() })} />
             </label>)}
-            <label>Calculation<select value={rule.calculation} onChange={event => changeRule(i, {
-              calculation: event.target.value as ExpenseRule['calculation'], rate: null, partial_day: 'none',
+            <ExpenseChoice label="Calculation" value={rule.calculation} onChange={selectedValue=> changeRule(i, {
+              calculation: selectedValue as ExpenseRule['calculation'], rate: null, partial_day: 'none',
             })}>
-              <option value="actual">Actual cost</option><option value="mileage">Mileage</option><option value="daily">Daily allowance</option>
-            </select></label>
+              <option value="actual">Actual cost</option><option value="mileage" disabled={!allowMileageChanges}>Mileage</option><option value="daily">Daily allowance</option>
+            </ExpenseChoice>
             {rule.calculation !== 'actual' && <label>Rate per {rule.calculation === 'mileage' ? 'kilometre' : 'day'} ({currency})
               <input required inputMode="decimal" value={rule.rate ?? ''} onChange={event => changeRule(i, { rate: event.target.value })} />
             </label>}
             {rule.calculation === 'mileage' && <label>Rate effective to<input type="date" min={effective}
               value={rule.effective_to ?? ''} onChange={event => changeRule(i, { effective_to: event.target.value || null })}/></label>}
-            {rule.calculation === 'daily' && <label>Partial day<select value={rule.partial_day}
-              onChange={event => changeRule(i, { partial_day: event.target.value as ExpenseRule['partial_day'] })}>
+            {rule.calculation === 'daily' && <ExpenseChoice label="Partial day" value={rule.partial_day}
+              onChange={selectedValue=> changeRule(i, { partial_day: selectedValue as ExpenseRule['partial_day'] })}>
               <option value="none">No partial-day allowance</option><option value="half">Half rate</option>
-            </select></label>}
+            </ExpenseChoice>}
             <label>Cap ({currency})<input inputMode="decimal" value={rule.cap ?? ''} onChange={event => changeRule(i, { cap: event.target.value || null })} /></label>
             <label>Receipt threshold ({currency})<input inputMode="decimal" value={rule.receipt_threshold ?? ''} onChange={event => changeRule(i, { receipt_threshold: event.target.value || null })} /></label>
           </div>
@@ -192,18 +193,16 @@ export function PolicyEditor({ section, latest, today, currency, staff, db, orga
       {values.routes.map((route, i) => <fieldset key={i}>
         <legend>Approval route {i + 1}</legend>
         <div className="policy-fields">
-          <label>Approval step<select value={route.process} onChange={event => changeRoute(i, { process: event.target.value })}>
+          <ExpenseChoice label="Approval step" value={route.process} onChange={selectedValue=> changeRoute(i, { process: selectedValue })}>
             {processes[section].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select></label>
-          {([['subject', 'Applies to', 'All staff'], ['primary', 'Primary approver', 'Select staff'], ['alternate', 'Alternate approver', 'No alternate']] as const).map(([key, label, empty]) => <label key={key}>{label}
-            <select value={route[key] ?? ''} required={key === 'primary'} onChange={event => changeRoute(i, { [key]: event.target.value || (key === 'primary' ? '' : null) })}>
+          </ExpenseChoice>
+          {([['subject', 'Applies to', 'All staff'], ['primary', 'Primary approver', 'Select staff'], ['alternate', 'Alternate approver', 'No alternate']] as const).map(([key, label, empty]) => <ExpenseChoice label={label} key={key} value={route[key] ?? ''} required={key === 'primary'} onChange={selectedValue=> changeRoute(i, { [key]: selectedValue || (key === 'primary' ? '' : null) })}>
               <option value="">{empty}</option>
               {staff.filter(member => member.status === 'Active' || member.membership_id === route[key]).map(member =>
                 <option key={member.membership_id} value={member.membership_id} disabled={member.status !== 'Active'}>
                   {member.display_name}{member.status !== 'Active' ? ' (inactive)' : ''}
                 </option>)}
-            </select>
-          </label>)}
+            </ExpenseChoice>)}
           <label>Approval limit ({currency})<input inputMode="decimal" placeholder="No amount limit" value={route.limit ?? ''}
             onChange={event => changeRoute(i, { limit: event.target.value || null })} /></label>
         </div>

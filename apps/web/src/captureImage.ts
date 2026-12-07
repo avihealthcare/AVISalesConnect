@@ -1,4 +1,4 @@
-export async function decodeCaptureImage(file: File) {
+export async function decodeCaptureImage(file: File, maxDimension=2000) {
   const load = async (blob: Blob) => {
     const url = URL.createObjectURL(blob);
     try {
@@ -10,7 +10,7 @@ export async function decodeCaptureImage(file: File) {
   };
   function rasterize(image: CanvasImageSource, width: number, height: number) {
     const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 2000 / Math.max(width, height));
+    const scale = Math.min(1, maxDimension / Math.max(width, height));
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const context = canvas.getContext('2d');

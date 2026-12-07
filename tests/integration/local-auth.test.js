@@ -262,10 +262,26 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.equal(missingReceipt.status, peerReceipt.status);
   assert.equal(await missingReceipt.text(), await peerReceipt.text(), 'a guessed receipt ID does not reveal its existence');
   assert.equal(expiredReceipt.status, 404, 'an expired session cannot copy previously released bytes');
-  const photoToken = sql(`select object_token from private.file_upload_stages where id='${photoStage}';`).toString().trim();
-  assert.ok((await ownerStorage.createSignedUrl(`${org}/${photoToken}`, 60)).error,
+  const photoMetadata = await admin.rpc('file_worker_lookup', {
+    p_user: users[0].id, p_session: ownerClaims.data.claims.session_id, p_stage: photoStage, p_download: true,
+  });
+  assert.ifError(photoMetadata.error);
+  assert.equal(photoMetadata.data.bucket, 'expense-receipts');
+  const receiptPath = photoMetadata.data.path;
+  assert.ok(receiptPath.startsWith(users[0].id + '/'));
+  assert.match(receiptPath, /\/\d{4}-\d{2}\/\d+[-].+Synthetic.webp$/);
+  const receiptBucket = await admin.storage.getBucket('expense-receipts');
+  assert.ifError(receiptBucket.error);
+  assert.equal(receiptBucket.data.public, false);
+  const receiptStorage = admin.storage.from('expense-receipts');
+  const originalReceipt = await receiptStorage.download(receiptPath);
+  assert.ifError(originalReceipt.error);
+  assert.deepEqual(Buffer.from(await originalReceipt.data.arrayBuffer()), photo);
+  const ownerReceiptStorage = users[0].api.storage.from('expense-receipts');
+  assert.ok((await ownerReceiptStorage.createSignedUrl(receiptPath, 60)).error,
     'even the claimant cannot mint a bearer link for released bytes');
-  workerPaths.push(`${org}/${photoToken}`);
+  assert.ok((await ownerReceiptStorage.download(receiptPath)).error);
+  assert.ifError((await receiptStorage.remove([receiptPath])).error);
   if (process.env.TEST_LOCAL_FILE_EDGE === 'yes') {
     const runtimeStage = attempts.filter(result => !result.error)[1].data;
     const runtimeHandler = request => fetch(request);

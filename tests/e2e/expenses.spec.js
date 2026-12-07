@@ -2,16 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
 test('an employee saves a travel draft and an itemized claim across reload', async ({ page },info) => {
+  test.setTimeout(60000);
   const checkFiles=process.env.TEST_LOCAL_FILE_EDGE==='yes'&&info.project.name==='desktop';
   const account = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable',...(checkFiles?['--file-access']:[])], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const email = /^Email: (.+)$/m.exec(account)?.[1];
+  const email = /^Email: (demo-([a-f0-9-]{36})@example.invalid)$/m.exec(account);
   const password = /^Password: (.+)$/m.exec(account)?.[1];
   if (!email || !password) throw new Error('Synthetic account setup did not return sign-in details.');
 
   await page.goto('/');
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Email', { exact: true }).fill(email[1]);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
@@ -20,7 +21,7 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
       await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'More',exact:true}).click();
       await page.getByRole('dialog',{name:'More',exact:true}).getByRole('button',{name:'Travel & Expenses',exact:true}).click();
     } else await page.getByRole('navigation', { name: 'SalesConnect' }).getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Travel & expenses', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Travel & Expenses', exact: true })).toBeVisible();
   }
   await openExpenses();
   await page.getByRole('button', { name: 'Travel Requests', exact: true }).click();
@@ -36,12 +37,14 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic regional trip' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'My claims', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button', { name: 'My Claims', exact: true }).click();
   await page.getByRole('button', { name: 'New claim', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic expense claim');
   await expect(page.getByLabel('Upload Receipt',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Camera Photo',{exact:true})).toHaveAttribute('capture','environment');
-  await page.getByRole('combobox', { name:'Expense category', exact:true }).selectOption('FOOD');
+  await page.getByRole('button',{name:'Expense category',exact:true}).click();
+  await page.getByRole('button',{name:'Food',exact:true}).click();
   await page.getByLabel('Expense date', { exact: true }).fill('2026-01-10');
   await page.getByLabel('Business purpose', { exact: true }).fill('Synthetic clinic lunch');
   await page.getByLabel('Geography code', { exact: true }).fill('WEST');
@@ -66,25 +69,59 @@ test('an employee saves a travel draft and an itemized claim across reload', asy
 
   await page.reload();
   await openExpenses();
+  await page.getByRole('button',{name:'My Claims',exact:true}).click();
   await page.getByRole('button', { name: 'Synthetic expense claim', exact: true }).click();
   await page.getByRole('button', { name: 'Edit draft', exact: true }).click();
   await expect(page.getByLabel('Actual amount', { exact: true })).toHaveValue('125.50');
-  if(checkFiles)await expect(page.getByLabel('Receipt attachment').locator('option:checked')).toHaveText('synthetic-receipt.pdf');
-  await page.getByRole('button',{name:'Expense Entries',exact:true}).click();
-  await page.getByRole('button',{name:'Log expense',exact:true}).click();
-  await page.getByLabel('Title',{exact:true}).fill('Synthetic standalone meal');
-  await page.getByRole('combobox',{name:'Expense category',exact:true}).selectOption('FOOD');
-  await page.getByLabel('Business purpose',{exact:true}).fill('Synthetic field visit');
-  await page.getByLabel('Geography code',{exact:true}).fill('WEST');
-  await page.getByLabel('Travel type code',{exact:true}).fill('FIELD');
-  await page.getByLabel('Actual amount',{exact:true}).fill('75.00');
-  await page.getByRole('button',{name:'Save draft',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Synthetic standalone meal',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Group into a claim',exact:true}).click();
-  await page.getByRole('combobox',{name:'Claim frequency',exact:true}).selectOption('Monthly');
-  await page.getByRole('checkbox',{name:/Synthetic standalone meal/}).check();
-  await page.getByRole('button',{name:'Create grouped claim'}).click();
-  await expect(page.getByRole('heading',{name:/EXP-[0-9]{4}-[A-Z]{3}-[A-F0-9]{8}/})).toBeVisible();
+  if(checkFiles)await expect(page.getByRole('group',{name:'Receipt attachment'}).getByRole('button',{name:'synthetic-receipt.pdf'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button',{name:'Daily Expenses',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Quick Log Expense',exact:true})).toBeVisible();
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2000;
+    canvas.height = 1200;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByLabel('Receipt camera',{exact:true}).setInputFiles({
+    name:'synthetic-camera.png', mimeType:'image/png', buffer:Buffer.from(image,'base64'),
+  });
+  await expect(page.getByText('synthetic-camera.jpg',{exact:true})).toBeVisible();
+  const thumbnail = page.getByRole('img',{name:'Receipt preview',exact:true});
+  await expect.poll(()=>thumbnail.evaluate(element=>element.naturalWidth)).toBe(1600);
+  await page.getByRole('button',{name:'Remove receipt',exact:true}).click();
+  await page.getByRole('button',{name:'Fuel / Mileage',exact:true}).click();
+  await page.getByRole('button',{name:/Two-Wheeler/}).click();
+  await page.getByLabel('Start place',{exact:true}).fill('Synthetic office');
+  await page.getByLabel('End place',{exact:true}).fill('Synthetic hospital');
+  await page.getByLabel('Distance (km)',{exact:true}).fill('24.5');
+  await expect(page.getByLabel('Calculated amount (₹)',{exact:true})).toHaveValue('110.25');
+  await page.getByRole('button',{name:/Car.*km/}).click();
+  await expect(page.getByLabel('Calculated amount (₹)',{exact:true})).toHaveValue('245.00');
+  await page.getByLabel('Business purpose / Notes',{exact:true}).fill('Synthetic mileage test');
+  await page.getByRole('button',{name:'Save as Draft',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Synthetic office → Synthetic hospital',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Meals',exact:true}).click();
+  await page.getByLabel('Vendor / Merchant',{exact:true}).fill('Synthetic standalone meal');
+  await page.getByLabel('Business purpose / Notes',{exact:true}).fill('Synthetic field visit');
+  await page.getByLabel('Amount (₹)',{exact:true}).fill('75.00');
+  await page.getByRole('button',{name:'Save as Draft',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Synthetic standalone meal',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Submit All Drafts for Approval',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('No published expense policy covers the service date');
+  execFileSync('docker',['exec','-i','supabase_db_avi-salesconnect-local','psql','-X','-v','ON_ERROR_STOP=1',
+    '-U','postgres','-d','postgres','-q'], {
+    stdio:['pipe','pipe','pipe'],
+    input:`insert into private.operating_policy_versions(organization_id,section,revision,effective_on,settings,published_by)
+      select organization_id,'expense',1,date '2026-01-01',
+        jsonb_build_object('rules',private.default_expense_rules(),'routes','[]'::jsonb),id
+      from public.memberships where organization_id='${email[2]}';`,
+  });
+  await page.getByRole('button',{name:'Submit All Drafts for Approval',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Submitted 1 claim'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Submit All Drafts for Approval',exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Synthetic standalone meal',exact:true})).toBeVisible();
+  await expect(page.locator('.expense-workspace select')).toHaveCount(0);
   await page.getByRole('button',{name:'Dashboard & Reports',exact:true}).click();
   await expect(page.getByText('Total Expenses Submitted',{exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
