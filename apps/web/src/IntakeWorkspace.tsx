@@ -124,15 +124,18 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     return ()=>{current=false;};
   },[db,organization]);
   useEffect(()=>{
-    if(!permissions?.has('lead.read')) return;
-    let current=true;
+    if(!permissions?.has('lead.read'))return;
+    const controller=new AbortController();
+    function fail(){if(!controller.signal.aborted)setSummaryError(true);}
+    const timeout=window.setTimeout(()=>{fail();controller.abort();},12000);
     setSummaryError(false);
-    void db.rpc('read_lead_console',{p_org:organization}).then(result=>{
-      if(!current) return;
-      if(result.error) setSummaryError(true);
+    void db.rpc('read_lead_console',{p_org:organization}).abortSignal(controller.signal).then(result=>{
+      window.clearTimeout(timeout);
+      if(controller.signal.aborted)return;
+      if(result.error||!result.data)fail();
       else setSummary({organization,data:result.data as unknown as LeadConsoleMetrics});
-    });
-    return ()=>{current=false;};
+    },()=>{window.clearTimeout(timeout);fail();});
+    return ()=>{controller.abort();window.clearTimeout(timeout);};
   },[db,organization,permissions,summaryRevision]);
   useEffect(()=>{
     const interval=window.setInterval(()=>{if(!document.hidden) refreshSummary();},60000);
@@ -198,7 +201,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   if (can('task','task.create')) quickActions.push('follow-up');
   function launch(action: QuickAction, lead?: QuickLaunch['lead']) {
     const destination = { 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'qr':'leads', 'contacts':'leads', 'check-in':'visit',
-      'record-visit':'visit', 'add-hospital':'accounts', 'add-contact':'contact',
+      'plan-visit':'visit_plan', 'record-visit':'visit', 'add-hospital':'accounts', 'add-contact':'contact',
       'expense':'expenses', 'follow-up':'task' } as const;
     go(destination[action]);
     setQuick({ action, id: ++quickId.current, lead });
@@ -298,7 +301,8 @@ export function IntakeWorkspace({ db, signOut, busy }: {
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
-          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} clearSearch={()=>setLeadSearch('')}
+          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} setSearch={setLeadSearch} clearSearch={()=>setLeadSearch('')}
+          scheduleVisit={can('visit_plan','visit_plan.read')&&can('visit_plan','visit_plan.create') ? lead=>launch('plan-visit',lead) : undefined}
           logVisit={can('visit','visit.read')&&can('visit','visit.create') ? lead=>launch('check-in',lead) : undefined} />}
         {screen==='accounts'&&permissions&&<section aria-label="Customers">
           <nav className="lead-detail-tabs" aria-label="Customer workspace">

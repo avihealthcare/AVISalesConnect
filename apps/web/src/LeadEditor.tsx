@@ -26,7 +26,7 @@ type CardReview = {
 type EditorProps = {
   capture?: { fields: CardFields; source: 'qr_code_scan' | 'phone_contacts'; message: string };
   db?: SupabaseClient<Database>; organization?: string; workspace: Workspace; lead?: LeadDetail; save: (payload: Json, scanAnother?: boolean) => Promise<void>;
-  onClose: () => void; busy: boolean; error: string; card?: CardReview;
+  onClose: () => void; busy: boolean; error: string; card?: CardReview; startProduct?:boolean;
 };
 export function LeadEditor(props: EditorProps) {
   return <LeadDialog title={props.lead ? `Edit ${props.lead.number}` : 'Add New Lead'} onClose={props.onClose}>
@@ -34,7 +34,7 @@ export function LeadEditor(props: EditorProps) {
   </LeadDialog>;
 }
 
-export function LeadForm({ workspace, lead, save, onClose, busy, error, card, capture, db, organization }: EditorProps) {
+export function LeadForm({ workspace, lead, save, onClose, busy, error, card, capture, db, organization, startProduct }: EditorProps) {
   const data = lead?.data;
   const [catalogue,setCatalogue]=useState<ProductLibrary['rows']>([]);
   const [modelSearch,setModelSearch]=useState('');
@@ -49,7 +49,20 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, ca
     },modelSearch?150:0);
     return ()=>{current=false;window.clearTimeout(timer);};
   },[lead,db,organization,modelSearch]);
-  const [products, setProducts] = useState(() => lead?.products.map(product => ({ id:crypto.randomUUID(), product })) ?? []);
+  const [products, setProducts] = useState(() => {
+    const current=lead?.products??[];
+    return (startProduct&&current.length<100?[...current,newProduct()]:current).map(product=>({id:crypto.randomUUID(),product}));
+  });
+  const productSection=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(!startProduct)return;
+    const frame=requestAnimationFrame(()=>{
+      const firstNewInput=productSection.current?.querySelector<HTMLInputElement>('fieldset:last-of-type input');
+      if(firstNewInput){firstNewInput.focus({preventScroll:true});firstNewInput.scrollIntoView({block:'center'});}
+      else productSection.current?.scrollIntoView({block:'start'});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[startProduct]);
   const [stage, setStage] = useState(data?.sales_stage ?? 'new');
   const [attachments, setAttachments] = useState(false);
   const behavior = workspace.catalog.find(item => item.kind === 'stage' && item.code === stage)?.behavior;
@@ -199,7 +212,7 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, ca
         </label>)}
         {lead&&<label>Reason for missing contact details<input name="missing_contact_reason" defaultValue={data?.missing_contact_reason ?? ''} maxLength={500} /></label>}
       </div></section>
-      <section><div className="card-heading"><h3>{lead?'Products and Requirements':'Product Interest'}</h3>
+      <section ref={productSection}><div className="card-heading"><h3>{lead?'Products and Requirements':'Product Interest'}</h3>
         <button type="button" className="secondary" disabled={products.length >= 100} onClick={() =>
           setProducts(current => [...current,{id:crypto.randomUUID(),product:newProduct()}])}>Add product</button></div>
         {!lead&&<datalist id={modelList}>{[...new Set(catalogue.map(item=>item.model_number))].map(model=><option key={model} value={model}/>)}</datalist>}

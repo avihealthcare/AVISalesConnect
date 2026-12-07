@@ -6,7 +6,7 @@ export type LeadRow = {
   account_id?: string | null; alternate_mobile?: string | null; equipment?: Pick<Product,'model'|'quantity'>[];
   mobile: string | null; city: string | null; state: string | null; city_tier?: string | null; demo_at?: string | null; source: string; stage: string; behavior: string;
   priority: string; owner: string | null; owner_name: string | null; territory_name: string | null; value: string | null;
-  received_at: string; updated_at: string; follow_up: string | null; first_response_overdue: boolean; products: string | null;
+  received_at: string; updated_at: string; follow_up: string | null; next_action?: string | null; first_response_overdue: boolean; products: string | null;
 };
 export type LeadData = {
   id: string; row_version: number; source_key: string; external_reference: string | null; prospect_name: string; customer_type: string | null;
@@ -48,6 +48,15 @@ const indiaTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeSt
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency',currency: 'INR',maximumFractionDigits: 2 });
 export const dateTime = (value?: string | null) => value ? indiaTime.format(new Date(value)) + ' IST' : '—';
 export const money = (value?: string | number | null) => value == null || value === '' ? '—' : inr.format(Number(value));
+const compactInr = new Intl.NumberFormat('en-IN',{maximumFractionDigits:1});
+export function compactLeadValue(value?: string | number | null) {
+  if(value==null||value==='')return '—';
+  const amount=Number(value);
+  if(!Number.isFinite(amount))return '—';
+  const units=Math.abs(amount);
+  const [ratio,suffix]=units>=1e7?[1e7,'Cr']:units>=1e5?[1e5,'L']:units>=1e3?[1e3,'K']:[1,''];
+  return '₹'+compactInr.format(amount/Number(ratio))+suffix;
+}
 export const inputTime = (value?: string | null) => value
   ? new Date(Date.parse(value) - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0,16) : '';
 export const readTime = (value: string) => value ? new Date(value).toISOString() : '';

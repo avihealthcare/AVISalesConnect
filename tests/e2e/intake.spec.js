@@ -100,10 +100,10 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   await expect(edit).toHaveCount(0);
   expect(pageErrors).toEqual([]);
   if (info.project.name === 'desktop') {
-    await page.getByRole('button',{name:'Products and Requirements',exact:true}).click();
-    await expect(page.getByRole('cell',{name:'Synthetic warmer',exact:true})).toBeVisible();
-    await expect(page.getByRole('cell',{name:'Synthetic monitor',exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'Activity Timeline',exact:true}).click();
+    await page.getByRole('button',{name:'Equipment & Quotes',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Equipment Requirements',exact:true}).locator('..').getByText('Synthetic warmer',{exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Equipment Requirements',exact:true}).locator('..').getByText('Synthetic monitor',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Activity & Visits',exact:true}).click();
     await page.getByRole('button',{name:'Log Activity',exact:true}).click();
     await page.getByLabel('Activity type').selectOption('Call');
     await page.getByLabel('Activity summary').fill('Synthetic response to inquiry');
@@ -118,6 +118,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await expect(page.getByLabel('Search hospitals and leads')).toBeFocused();
     await expect(page.getByRole('region',{name:'Lead performance'})).toContainText('₹12.5L');
     await page.getByRole('row',{name:/Synthetic Inquiry/}).hover();
+    await page.getByLabel('Actions for Synthetic Inquiry',{exact:true}).click();
     await page.getByRole('button',{name:'Schedule demo for Synthetic Inquiry'}).click();
     const demo=page.getByRole('dialog',{name:'Schedule Demo',exact:true});
     await demo.getByLabel('Demo date and time').fill('2036-12-02T14:00');
@@ -142,12 +143,13 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await page.getByRole('button',{name:'Filters',exact:true}).click();
     await page.getByRole('combobox',{name:'Source',exact:true}).selectOption('indiamart');
     await expect(page.getByText('Two, quoted items')).toHaveCount(0);
+    await page.locator('summary').filter({hasText:'More Views'}).click();
     await page.getByRole('button',{name:'Split',exact:true}).click();
     const queue=page.getByRole('navigation',{name:'Leads in this view',exact:true});
     await queue.getByRole('button',{name:/Synthetic Inquiry/}).click();
     await expect(page.getByRole('heading',{name:'Synthetic Inquiry',exact:true})).toBeVisible();
     await expect(queue.getByRole('button',{name:/Synthetic Inquiry/})).toHaveAttribute('aria-current','page');
-    await expect(page.locator('.avi-lead-path [aria-current=step]')).toHaveText('Demonstration Requested');
+    await expect(page.locator('.lead-desktop-path [aria-current=step]')).toHaveText('Demo');
 
     await page.getByRole('button',{name:'Schedule Follow-up',exact:true}).click();
     const schedule=page.getByRole('dialog',{name:'Schedule Follow-up',exact:true});
@@ -157,6 +159,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await expect(schedule).toHaveCount(0);
     await expect(page.locator('.avi-lead-work')).toContainText('Confirm synthetic follow-up');
     await page.getByRole('button',{name:/Back to leads/}).click();
+    await page.locator('summary').filter({hasText:'More Views'}).click();
     await page.getByRole('button',{name:'Save View',exact:true}).click();
     const saved=page.getByRole('dialog',{name:'Save Lead View',exact:true});
     await saved.getByLabel('View name').fill('IndiaMART split queue');
@@ -166,8 +169,8 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await page.reload();
     await open('Leads');
     await expect(page.locator('summary').filter({hasText:'IndiaMART split queue'})).toBeVisible();
-    await expect(page.getByRole('button',{name:'Split',exact:true})).toHaveAttribute('aria-pressed','true');
     await page.locator('summary').filter({hasText:'IndiaMART split queue'}).click();
+    await expect(page.getByRole('button',{name:'Split',exact:true})).toHaveAttribute('aria-pressed','true');
     await page.getByRole('button',{name:'Unpin Default',exact:true}).click();
     await page.getByRole('button',{name:'Remove Saved View',exact:true}).click();
 
@@ -187,6 +190,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await move.getByLabel('Move to stage').selectOption('qualified');
     await move.getByRole('button',{name:'Update Stage',exact:true}).click();
     await page.getByRole('region',{name:'Qualified',exact:true}).getByText('Synthetic Inquiry',{exact:true}).click();
+    await page.getByLabel('More lead actions',{exact:true}).click();
     await page.getByRole('button',{name:'Convert Lead',exact:true}).click();
     await page.getByRole('dialog',{name:'Convert Lead',exact:true}).getByRole('button',{name:'Create Opportunity',exact:true}).click();
     await expect(page.getByText('Opportunity created.',{exact:true})).toBeVisible();
@@ -213,4 +217,88 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   await page.getByLabel('User profile',{exact:true}).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+test('desktop list recovers from a missing response and lead controls fit narrower desktop widths', async ({page},info)=>{
+  test.setTimeout(60000);
+  test.skip(info.project.name!=='desktop','This test exercises the desktop presentation at multiple widths');
+  const account=execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable','--pilot-admin'],{
+    encoding:'utf8',stdio:['ignore','pipe','pipe'],
+  });
+  const email=/^Email: (.+)$/m.exec(account)?.[1];
+  const password=/^Password: (.+)$/m.exec(account)?.[1];
+  if(!email||!password)throw new Error('Expected a disposable account');
+  await page.route('**/rest/v1/rpc/read_lead_management',async route=>{
+    const input=route.request().postDataJSON();
+    if(input.p_id){await route.continue();return;}
+    await route.fulfill({status:200,contentType:'application/json',body:'null'});
+  });
+  await page.goto('/leads');
+  await page.getByLabel('Email',{exact:true}).fill(email);
+  await page.getByLabel('Password',{exact:true}).fill(password);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('Unable to load leads.');
+  await page.unroute('**/rest/v1/rpc/read_lead_management');
+  await page.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'No leads match this view',exact:true})).toBeVisible();
+  await page.locator('summary').filter({hasText:'Add New Lead'}).click();
+  await page.getByRole('button',{name:'Manual Lead Entry',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Add New Lead',exact:true});
+  const hospital='Synthetic Hospital for Desktop Layout';
+  await editor.getByRole('combobox',{name:'Lead source',exact:true}).selectOption({label:'Email'});
+  await editor.getByLabel('Hospital / Organization Name').fill(hospital);
+  await editor.getByLabel('Email Address').fill('desktop-layout@example.invalid');
+  await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
+  await expect(page.getByRole('heading',{name:hospital,exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('lead-detail.png')});
+  await page.getByRole('button',{name:/Back to leads/}).click();
+  await page.locator('summary').filter({hasText:'Add New Lead'}).click();
+  await page.getByRole('button',{name:'Manual Lead Entry',exact:true}).click();
+  await editor.getByRole('combobox',{name:'Lead source',exact:true}).selectOption({label:'Email'});
+  await editor.getByLabel('Hospital / Organization Name').fill('Synthetic Duplicate Hospital');
+  await editor.getByLabel('Email Address').fill('desktop-layout@example.invalid');
+  await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
+  await expect(page.getByText('1 Potential Duplicate Found',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'View Match & Merge →',exact:true}).click();
+  const merge=page.getByRole('dialog',{name:'Merge Duplicate Inquiry',exact:true});
+  await expect(merge.getByRole('heading',{name:'Main lead',exact:true})).toBeVisible();
+  await expect(merge.getByRole('heading',{name:'Potential duplicate',exact:true})).toBeVisible();
+  await merge.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Dismiss duplicate alert',exact:true}).click();
+  await expect(page.getByText('1 Potential Duplicate Found',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Add Product',exact:true}).click();
+  const edit=page.getByRole('dialog',{name:/Edit LD-/});
+  await expect(edit.getByRole('group',{name:'Product 1',exact:true}).getByLabel('Product category')).toBeFocused();
+  await edit.getByRole('button',{name:'Cancel',exact:true}).click();
+  const pipeline=page.getByRole('region',{name:'Sales path',exact:true});
+  await expect(pipeline.locator('li')).toHaveCount(6);
+  const inactiveStyle=await pipeline.getByRole('button',{name:'Contacted',exact:true})
+    .evaluate(element=>({fill:getComputedStyle(element).backgroundColor,card:getComputedStyle(element.closest('header')).backgroundColor}));
+  expect(inactiveStyle.fill).not.toBe(inactiveStyle.card);
+
+  await pipeline.getByRole('button',{name:'Contacted',exact:true}).click();
+  const change=page.getByRole('dialog',{name:'Change Sales Stage',exact:true});
+  await expect(change.getByLabel('Move to stage')).toHaveValue('contacted');
+  await change.getByRole('button',{name:'Cancel',exact:true}).click();
+
+  const fits=selector=>page.locator(selector).evaluate(element=>element.scrollWidth<=element.clientWidth+1);
+  for (const width of [1440,1024,768]) {
+    await page.setViewportSize({width,height:900});
+    expect(await fits('.lead-desktop-path ol')).toBe(true);
+    expect(await fits('.lead-desktop-tabs')).toBe(true);
+    expect(await fits('.sales-content')).toBe(true);
+  }
+  await page.getByRole('button',{name:/Back to leads/}).click();
+  const table=page.getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveCount(6);
+  await page.getByRole('searchbox',{name:'Filter leads',exact:true}).fill('desktop layout');
+  await expect(table.getByRole('row',{name:new RegExp(hospital)})).toBeVisible();
+  expect(await fits('.avi-data-card')).toBe(true);
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:info.outputPath('lead-list.png')});
+  await page.getByRole('button',{name:`Open lead for ${hospital}`,exact:true}).click();
+  await page.getByRole('button',{name:'Schedule Visit',exact:true}).click();
+  const planner=page.getByRole('dialog',{name:'Plan Visit',exact:true});
+  await expect(planner.getByText(hospital,{exact:false}).first()).toBeVisible();
+  await planner.getByRole('button',{name:'Cancel',exact:true}).click();
 });

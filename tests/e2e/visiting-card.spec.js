@@ -116,7 +116,7 @@ test('scanned leads support review, duplicate linking, batch capture and manual 
   await scanner.getByLabel('Email Address').fill('manual-card@example.invalid');
   await scanner.getByRole('button',{name:'Save & Create Lead',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Synthetic Manual Card',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Documents',exact:true}).click();
+  await page.getByRole('button',{name:'Documents & Duplicates',exact:true}).click();
   await expect(page.getByText('Original front side', {exact:true})).toBeVisible();
   expect(cardRequests.map(request=>request.headers()['x-avi-card-action'])).toEqual(['upload','upload']);
 });

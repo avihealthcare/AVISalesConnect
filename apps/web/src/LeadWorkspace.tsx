@@ -12,10 +12,10 @@ import { LeadDialog, LeadEditor } from './LeadEditor';
 import { VisitingCardScanner } from './VisitingCardScanner';
 import { LeadDetailView, StageChange } from './LeadDetailView';
 import { LeadSettings } from './LeadSettings';
-import { commandError, dateTime, label, money, priorities, readFields, readTime, type LeadConsoleMetrics, type LeadDetail, type LeadRow, type Workspace } from './leadModel';
+import { commandError, compactLeadValue, dateTime, label, money, priorities, readFields, readTime, type LeadConsoleMetrics, type LeadDetail, type LeadRow, type Workspace } from './leadModel';
 
-const views = [
-  ['all','All Leads'], ['mine','My Leads'], ['hot_tenders','Hot Tenders'], ['demo_week','Demos This Week'], ['team','Team Leads'], ['unassigned','Unassigned Leads'], ['new','New Leads'],
+const views: [string,string][] = [
+  ['all','All Leads'], ['mine','My Leads'], ['hot_tenders','Hot Tenders'], ['needs_follow_up','Needs Follow-up'], ['demo_week','Demos This Week'], ['team','Team Leads'], ['unassigned','Unassigned Leads'], ['new','New Leads'],
   ['hot','Hot Leads'], ['active','Active Leads'], ['overdue','Overdue Follow-ups'], ['inactive','Inactive Leads'], ['won','Won Leads'],
   ['lost','Lost Leads'], ['escalated','Response Escalations'],
 ];
@@ -55,9 +55,9 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
 }
 
-export function LeadWorkspace({ db, organization, membership, canEditOwn, canConvertOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, clearSearch, logVisit }: {
+export function LeadWorkspace({ db, organization, membership, canEditOwn, canConvertOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
   db: SupabaseClient<Database>; organization: string; membership:string; canEditOwn:boolean; canConvertOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
-  notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string; quick?: QuickLaunch; search: string; clearSearch:()=>void; logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
+  notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string; quick?: QuickLaunch; search: string; setSearch:(value:string)=>void; scheduleVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void; clearSearch:()=>void; logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
   const preferenceKey=`avi-lead-views:${organization}:${membership}`;
   const [preferences,setPreferences]=useState(()=>getPreferences(preferenceKey));
@@ -87,6 +87,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [stageChoice,setStageChoice]=useState('');
   const [startCall,setStartCall]=useState(false);
+  const [startProduct,setStartProduct]=useState(false);
   const [movingCard,setMovingCard]=useState(false);
   const [page,setPage]=useState(0);
   const [selected,setSelected]=useState<Pick<LeadRow,'id'|'version'>[]>([]);
@@ -124,33 +125,43 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const queryKey=JSON.stringify(query);
 
   useEffect(() => {
-    let active=true;
+    const controller=new AbortController();
+    let current=true;
     setLoading(true);
     setListError('');
-    const timer=window.setTimeout(() => {
-      void db.rpc('read_lead_management',{p_org:organization,p_query:{search:search.trim(),view,source,stage,priority,owner,territory,city,product_category:productCategory,sort,mode:display,offset:page*pageSize}}).then(result => {
-        if (!active) return;
-        setLoading(false);
-        if (result.error) setListError('Unable to load leads.');
-        else {
-          appliedQuery.current=JSON.stringify({search:search.trim(),view,source,stage,priority,owner,territory,city,product_category:productCategory,sort,mode:display,offset:page*pageSize});
-          setListing(result.data as unknown as Workspace);
-        }
-      },() => { if (active) { setLoading(false);setListError('Unable to load leads.'); } });
+    const fail=()=>{window.clearTimeout(deadline);if(current){setListError('Unable to load leads.');setLoading(false);}};
+    const timer=window.setTimeout(()=>{
+      void db.rpc('read_lead_management',{p_org:organization,p_query:JSON.parse(queryKey)})
+        .abortSignal(controller.signal).then(result=>{
+          if(!current||controller.signal.aborted)return;
+          const data=result.data as unknown as Workspace|null;
+          if(result.error||!Array.isArray(data?.rows)){fail();return;}
+          window.clearTimeout(deadline);
+          appliedQuery.current=queryKey;
+          setListing(data);
+          setLoading(false);
+        },fail);
     },120);
-    return () => { active=false;window.clearTimeout(timer); };
-  },[db,organization,search,view,source,stage,priority,owner,territory,city,productCategory,sort,display,page,pageSize,revision]);
+    const deadline=window.setTimeout(()=>{controller.abort();fail();},12000);
+    return ()=>{current=false;controller.abort();window.clearTimeout(timer);window.clearTimeout(deadline);};
+  },[db,organization,queryKey,revision]);
 
   useEffect(() => {
-    if (!leadId) return;
+    if(!leadId)return;
+    const controller=new AbortController();
     let current=true;
     setDetailError('');
-    void db.rpc('read_lead_management',{p_org:organization,p_id:leadId}).then(result => {
-      if (!current) return;
-      if (result.error) setDetailError(result.error.code==='PT404'?'You do not have permission to view this lead, or it is no longer available.':'Unable to load this lead.');
+    const fail=()=>{window.clearTimeout(deadline);if(current)setDetailError('Unable to load this lead.');};
+    const deadline=window.setTimeout(()=>{controller.abort();fail();},12000);
+    void db.rpc('read_lead_management',{p_org:organization,p_id:leadId}).abortSignal(controller.signal).then(result=>{
+      if(!current||controller.signal.aborted)return;
+      window.clearTimeout(deadline);
+      if(result.error?.code==='PT404'||result.error?.code==='42501'){
+        setDetailError('You do not have permission to view this lead, or it is no longer available.');
+      }else if(result.error||!result.data){fail();}
       else setDetail(result.data as unknown as LeadDetail);
-    },() => { if (current) setDetailError('You do not have permission to view this lead, or it is no longer available.'); });
-    return () => { current=false; };
+    },fail);
+    return ()=>{current=false;controller.abort();window.clearTimeout(deadline);};
   },[db,organization,leadId,revision]);
 
   useEffect(() => {
@@ -162,7 +173,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
     else if(detailError) refresh(value=>value+1);
     setStartCall(false);setTab(destination);setError('');setMessage('');closeNotifications();
   }
-  function clearInFlight() { if(movingCard) openLead(undefined);setMovingCard(false);setDialog(undefined);setError(''); }
+  function clearInFlight() { setStartProduct(false); if(movingCard) openLead(undefined);setMovingCard(false);setDialog(undefined);setError(''); }
   function filter<T extends string>(set: (next:T) => void, next:T) { set(next);setPage(0);setSelected([]);setActiveSaved('');if(!mobile&&mode==='split')openLead(undefined); }
   function applyFilters(next:Filters) {
     setView(next.view);setSource(next.source);setStage(next.stage);setPriority(next.priority);
@@ -199,7 +210,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   function changeStage(code='') { setStageChoice(code);setDialog('stage');setError(''); }
   function quick(row:LeadRow,action:QuickAction,code='') {
     open(row.id,action==='call'?'Activity Timeline':'Overview');
-    if(action==='edit') setDialog('edit');
+    if(action==='edit') {setStartProduct(false);setDialog('edit');}
     if(action==='demo') {setMovingCard(true);setDialog('demo');}
     if(action==='call') setStartCall(true);
     if(action==='stage') {setMovingCard(mode==='kanban');changeStage(code);}
@@ -286,7 +297,8 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
     chooseCapture(action);
   }, [quickLaunch, listing?.can_create]);
   const canImport=listing?.can_create&&listing.catalog.some(item=>item.kind==='source'&&item.code==='csv'&&item.active);
-  const mainViews=views.filter(([code])=>['all','mine','hot_tenders'].includes(code));
+  const mainViews: [string,string][] = mobile ? views.filter(([code])=>['all','mine','hot_tenders'].includes(code)) :
+    [['all','All Leads'],['mine','My Leads'],['hot_tenders','Hot Tenders'],['needs_follow_up','Needs Follow-up']];
   const currentView=views.find(([code])=>code===view)?.[1]??'Lead views';
   async function scheduleDemo(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -307,10 +319,15 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const activeDetail=detail?.data.id===leadId?detail:undefined;
   const selectedView=preferences.saved.find(item=>item.id===activeSaved);
   const editable=(row:LeadRow)=>Boolean(listing?.can_manage||(canEditOwn&&row.owner===membership));
-  const detailPane=leadId ? detailError ? <p role="alert">{detailError} <button className="link" onClick={()=>openLead(undefined)}>Back to leads</button></p>
+  const detailProblem=detailError || (!listing ? listError : '');
+  const detailPane=leadId ? detailProblem ? <p role="alert">{detailProblem} <button className="link" onClick={()=>refresh(value=>value+1)}>Retry</button> <button className="link" onClick={()=>openLead(undefined)}>Back to leads</button></p>
     : listing && activeDetail ? <LeadDetailView key={activeDetail.data.id} db={db} organization={organization} lead={activeDetail}
       workspace={listing} tab={tab} setTab={setTab} back={()=>{openLead(undefined);setError('');setMessage('');}}
-      edit={()=>{setDialog('edit');setError('');}} changeStage={changeStage} mutate={mutate} busy={busy} error={error} startCall={startCall} canConvert={canConvertOwn&&activeDetail.owner===membership} />
+      edit={addProduct=>{setStartProduct(Boolean(addProduct));setDialog('edit');setError('');}} changeStage={changeStage} mutate={mutate} busy={busy} error={error} startCall={startCall} desktop={!mobile}
+      scheduleVisit={scheduleVisit?()=>scheduleVisit({id:activeDetail.data.id,name:activeDetail.data.prospect_name,number:activeDetail.number,account:activeDetail.data.account_id}):undefined}
+      reassign={listing.can_manage?()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}:undefined}
+      archive={listing.can_manage?()=>setDialog('archive'):undefined}
+      canConvert={canConvertOwn&&activeDetail.owner===membership} />
     : <p role="status">Loading lead…</p> : null;
   const files=(canImport||listing?.can_export)&&<details className="avi-action-menu" ref={fileMenu}>
     <summary>Import / Export <AviIcon name="chevron" size={13}/></summary>
@@ -333,7 +350,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const settings=listing?.can_settings&&<button className="secondary avi-with-icon" type="button" aria-expanded={settingsOpen}
     onClick={()=>{setMobileSheet(undefined);setSettingsOpen(!settingsOpen);setError('');}}><AviIcon name="gear"/>Lead Settings</button>;
   const saveViewButton=<button className="secondary avi-with-icon" type="button" disabled={preferences.saved.length>=20}
-    onClick={()=>{setMobileSheet(undefined);setError('');setDialog('save-view');}}><AviIcon name="add" size={14}/>Save View</button>;
+    onClick={()=>{if(viewsMenu.current)viewsMenu.current.open=false;setMobileSheet(undefined);setError('');setDialog('save-view');}}><AviIcon name="add" size={14}/>Save View</button>;
   const viewTabs=<>{mainViews.map(([key,title])=><button className="secondary" type="button" key={key}
     aria-current={!activeSaved&&view===key?'page':undefined} onClick={()=>chooseView(key)}>{title}</button>)}</>;
   const moreViews=<details className="avi-action-menu" ref={viewsMenu}>
@@ -341,6 +358,9 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
     <div>
       {views.filter(([key])=>!mainViews.some(([id])=>id===key)).map(([key,title])=><button className="secondary" key={key} type="button"
         aria-current={!activeSaved&&view===key?'page':undefined} onClick={()=>chooseView(key)}>{title}</button>)}
+      {!mobile&&<button className="secondary" type="button" aria-pressed={mode==='split'}
+        onClick={()=>{filter(setMode,'split');openLead(undefined);if(viewsMenu.current)viewsMenu.current.open=false;}}>Split</button>}
+      {!mobile&&saveViewButton}
       {preferences.saved.map(item=><button className="secondary" key={item.id} type="button"
         aria-current={activeSaved===item.id?'page':undefined} onClick={()=>chooseView(item.id)}>{item.name}</button>)}
       {selectedView&&<><button className="secondary" type="button" onClick={()=>savePreferences({...preferences,pinned:
@@ -352,7 +372,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
     </div>
   </details>;
   const presentation=<div className="avi-segment" aria-label={mobile?'Desktop lead presentation':'Lead presentation'}>
-    {([['table','Table','table'],['kanban','Kanban','kanban'],['split','Split','split']] as const).map(([value,title,icon])=>
+    {([['table','Table','table'],['kanban','Kanban','kanban'],['split','Split','split']] as const).filter(([value])=>mobile||value!=='split').map(([value,title,icon])=>
       <button key={value} type="button" className="secondary avi-with-icon" aria-pressed={mode===value}
         onClick={()=>{if(mobile)setMode(value);else{filter(setMode,value);openLead(undefined);}}}><AviIcon name={icon} size={14}/>{title}</button>)}
   </div>;
@@ -383,7 +403,8 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
   const filterCount=[source,stage,priority,owner,territory||city,productCategory,view==='all'?'':view].filter(Boolean).length;
   const listVisible=!leadId||display==='split'||movingCard;
   return <div className="lead-workspace avi-lead-console">
-    {listVisible && <div className="page-heading avi-lead-hero"><h1>Hospital &amp; Institutional Leads</h1>
+    {listVisible && <div className="page-heading avi-lead-hero lead-list-hero"><div><h1>Hospital &amp; Institutional Leads</h1>
+      {!mobile&&<p>Manage healthcare inquiries, equipment requirements, and clinical demonstrations</p>}</div>
       {!mobile&&<div className="lead-actions">
         {files}{settings}
         {listing?.can_create&&<details ref={createMenu} className="avi-action-menu avi-create-lead-menu"
@@ -421,33 +442,43 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
         : <p className="muted">No allocation notifications.</p>}
     </section>}
     {!listVisible?detailPane:<>
-      <LeadKpis metrics={metrics} error={metricsError} choose={chooseView} />
-      <section className="avi-data-card" aria-label="Lead records">
+      <LeadKpis desktop={!mobile} metrics={metrics} error={metricsError} choose={chooseView} />
+      <section className="avi-data-card" aria-label="Lead records" aria-busy={loading}>
         {mobile?<nav className="lead-mobile-filters avi-view-tabs" aria-label="Lead views">
           {viewTabs}
           <button type="button" className="secondary lead-mobile-filter-button" onClick={()=>setMobileSheet('filters')}>
             Filters &amp; Views {filterCount>0&&<span className="avi-queue-count">{filterCount}</span>}
           </button>
         </nav>:<>
-          <div className="avi-data-toolbar" aria-label="Lead list controls">
-            <nav className="avi-view-tabs" aria-label="Lead views">{viewTabs}{moreViews}{saveViewButton}</nav>{presentation}
+          <div className="lead-desktop-controls" aria-label="Lead list controls">
+            <nav className="avi-view-tabs" aria-label="Lead views">{viewTabs}{moreViews}</nav>
+            {presentation}
+            <div className="lead-desktop-filters">
+              <label className="lead-inline-search"><AviIcon name="search"/><input type="search" aria-label="Filter leads"
+                placeholder="Filter leads by hospital, city, equipment, or ID…" value={search} onChange={event=>setSearch(event.target.value)}/></label>
+              <LeadFilter label="Stage" value={stage} options={(listing?.catalog??[]).filter(item=>item.kind==='stage').map(item=>[item.code,item.label])} change={value=>filter(setStage,value)}/>
+              <LeadFilter label="Owner" value={owner} options={(listing?.staff??[]).map(item=>[item.id,item.name])} change={value=>filter(setOwner,value)}/>
+              <LeadFilter label="City" value={city} options={(metrics?.cities??[]).map(value=>[value,value])} change={value=>{filter(setCity,value);setTerritory('');}}/>
+              <button className="secondary avi-with-icon" type="button" aria-expanded={filtersOpen} aria-controls="avi-lead-filter-options"
+                onClick={()=>setFiltersOpen(!filtersOpen)}><AviIcon name="filter"/>Filters</button>
+              <button className="secondary avi-icon-button" type="button" aria-label="Refresh" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button>
+            </div>
+            <div id="avi-lead-filter-options" className="avi-lead-filter-options" hidden={!filtersOpen}>
+              {extraFilters}
+              <LeadFilter label="Territory" value={territory} options={(listing?.territories??[]).map(item=>[item.id,item.name])}
+                change={value=>{filter(setTerritory,value);setCity('');}}/>
+              <LeadFilter label="Product Category" value={productCategory} options={(metrics?.categories??[]).map(value=>[value,value])}
+                change={value=>filter(setProductCategory,value)}/>
+            </div>
           </div>
-          <div className="avi-data-filters"><div className="avi-filter-pills">
-            {primaryFilters}
-            <button className="secondary avi-with-icon" type="button" aria-expanded={filtersOpen} aria-controls="avi-lead-filter-options"
-              onClick={()=>setFiltersOpen(!filtersOpen)}><AviIcon name="filter"/>Filters</button>
-            <button className="secondary avi-icon-button" type="button" aria-label="Refresh" onClick={()=>refresh(value=>value+1)}>
-              <AviIcon name="refresh"/></button>
-          </div></div>
-          <div id="avi-lead-filter-options" className="avi-lead-filter-options" hidden={!filtersOpen}>{extraFilters}</div>
         </>}
       {!mobile&&selected.length>0 && <div className="lead-selection"><span>{selected.length} selected</span>
         <button type="button" onClick={()=>{setDialog('assignment');setError('');}}>Assign Selected</button>
         <button className="link" type="button" onClick={()=>setSelected([])}>Clear selection</button></div>}
       {listError ? <p role="alert">{listError} <button className="link" onClick={()=>refresh(value=>value+1)}>Retry</button></p>
-        : loading||!listing ? (mobile?<p className="lead-mobile-loading" role="status">Loading leads…</p>:<LeadSkeleton selectable={Boolean(listing?.can_manage)}/>)
+        : !listing || appliedQuery.current!==queryKey ? <p className="lead-mobile-loading lead-list-state" role="status">Loading leads…</p>
         : <div>
-          {listing.rows.length===0 ? <div className="panel lead-empty"><h2>{loading?'Loading leads…':'No leads match this view'}</h2>
+          {listing.rows.length===0 ? <div className="panel lead-empty"><h2>No leads match this view</h2>
             </div>
             : mobile ? <MobileLeadCards listing={listing} open={open} logVisit={logVisit}/>
             : display==='kanban' ? <Pipeline listing={listing} open={open} editable={editable} move={(row,code)=>quick(row,'stage',code)} />
@@ -459,9 +490,9 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
               </button>)}</nav>
               <div className="avi-lead-record-pane">{detailPane??<p className="panel muted">Select a lead to view its details.</p>}</div>
             </div>
-            : <LeadTable listing={listing} selected={selected} toggle={toggle} open={open} editable={editable} quick={quick} toggleAll={()=>
+            : <LeadTable listing={listing} logVisit={logVisit} selected={selected} toggle={toggle} open={open} editable={editable} quick={quick} toggleAll={()=>
                 setSelected(selected.length===listing.rows.length?[]:listing.rows)} />}
-          {listing.total>0 && <div className="lead-pagination"><span>{mobile?'Showing ':''}{page*pageSize+1}–{Math.min((page+1)*pageSize,listing.total)} of {listing.total} leads</span>
+          {listing.total>0 && <div className="lead-pagination"><span>Showing {page*pageSize+1}–{Math.min((page+1)*pageSize,listing.total)} of {listing.total} leads</span>
             <button className="secondary" disabled={page===0||loading} onClick={()=>{setSelected([]);setPage(value=>value-1);}}>Previous</button>
             <button className="secondary" disabled={(page+1)*pageSize>=listing.total||loading} onClick={()=>{setSelected([]);setPage(value=>value+1);}}>Next</button>
           </div>}
@@ -493,7 +524,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
       setCapture({fields,message,source:'phone_contacts'});setDialog('create');
     }}/>}
     {listing && (dialog==='create' || (dialog==='edit'&&activeDetail?.can_edit)) &&
-      <LeadEditor key={dialog} capture={dialog==='create'?capture:undefined} db={db} organization={organization} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
+      <LeadEditor key={dialog} startProduct={dialog==='edit'&&startProduct} capture={dialog==='create'?capture:undefined} db={db} organization={organization} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
     {dialog==='stage'&&listing&&activeDetail?.can_edit && <StageChange workspace={listing} lead={activeDetail} initialStage={stageChoice} busy={busy} error={error} onClose={clearInFlight}
       save={async (action,input)=>{if(await mutate(action,input)) {if(movingCard) openLead(undefined);setMovingCard(false);setDialog(undefined);}}} />}
     {movingCard&&!activeDetail&&!detailError&&<p role="status">Loading selected lead…</p>}
@@ -506,7 +537,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
         {error&&<p role="alert" className="error">{error}</p>}
         <div className="lead-form-actions"><button className="secondary" type="button" onClick={clearInFlight}>Cancel</button><button>Save View</button></div>
       </form></LeadDialog>}
-    {activeDetail&&listing?.can_manage&&!dialog&&<div className="lead-actions">
+    {mobile&&activeDetail&&listing?.can_manage&&!dialog&&<div className="lead-actions">
       <button type="button" className="secondary" onClick={()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}}>Reassign Lead</button>
       <button type="button" className="secondary" onClick={()=>setDialog('archive')}>Delete Lead</button>
     </div>}
@@ -547,18 +578,25 @@ function FilterPill({ label,value,options,change }: {
     <AviIcon name="chevron" size={12}/>
   </label>;
 }
-function LeadKpis({metrics,error,choose}:{metrics?:LeadConsoleMetrics;error:boolean;choose:(view:string)=>void}) {
-  const amount=Number(metrics?.pipeline??0);
-  const ratio=amount>=1e7?1e7:amount>=1e5?1e5:amount>=1e3?1e3:1;
+function LeadFilter({ label,value,options,change }: {label:string;value:string;options:string[][];change:(value:string)=>void}) {
+  const disclosure=useRef<HTMLDetailsElement>(null);
+  return <details ref={disclosure} className="avi-action-menu lead-filter-popover" onKeyDown={event=>{
+    if(event.key==='Escape'&&disclosure.current?.open){event.stopPropagation();disclosure.current.open=false;disclosure.current.querySelector('summary')?.focus();}
+  }}>
+    <summary>{label}: {value ? options.find(([code])=>code===value)?.[1]??'Selected' : 'All'} <AviIcon name="chevron" size={12}/></summary>
+    <div>{[['','All'],...options].map(([code,title])=><button type="button" className="secondary" key={code}
+      aria-pressed={value===code} onClick={()=>{change(code);if(disclosure.current){disclosure.current.open=false;disclosure.current.querySelector('summary')?.focus();}}}>{title}</button>)}</div>
+  </details>;
+}
+function LeadKpis({desktop,metrics,error,choose}:{desktop:boolean;metrics?:LeadConsoleMetrics;error:boolean;choose:(view:string)=>void}) {
   const number=new Intl.NumberFormat('en-IN',{maximumFractionDigits:2});
-  const compact=new Intl.NumberFormat('en-IN',{maximumFractionDigits:1});
-  const value=`₹${compact.format(ratio===1?Math.round(amount):amount/ratio)}${ratio===1e7?'Cr':ratio===1e5?'L':ratio===1e3?'K':''}`;
+  const value=compactLeadValue(metrics?.pipeline??0);
   const change=metrics&&metrics.previous_month>0?Math.round((metrics.current_month-metrics.previous_month)/metrics.previous_month*100):undefined;
   const trend=change!==undefined?`${change>0?'+':''}${change}% MoM`:metrics?.current_month?'New this month':'No prior baseline';
   const items=[
-    {title:'Total Active Leads',value:metrics?.active, badge:metrics?trend:undefined, detail:'Active lead intake this month compared with last month',view:'active'},
-    {title:'Estimated Pipeline Value',value,badge:'Open pipeline',detail:'Estimated value across visible active leads in INR',view:'active'},
-    {title:'Demos / Trials Scheduled',value:metrics?.week_demos,badge:'This week',detail:'Scheduled demos and trials for active leads this calendar week',view:'demo_week'},
+    {title:desktop?'Active Leads':'Total Active Leads',value:metrics?.active, badge:metrics?trend:undefined, detail:'Active lead intake this month compared with last month',view:'active'},
+    {title:desktop?'Pipeline Value':'Estimated Pipeline Value',value,badge:'Open pipeline',detail:'Estimated value across visible active leads in INR',view:'active'},
+    {title:desktop?'Demos Scheduled':'Demos / Trials Scheduled',value:metrics?.week_demos,badge:'This week',detail:'Scheduled demos and trials for active leads this calendar week',view:'demo_week'},
     {title:'Overdue Follow-ups',value:metrics?.overdue,badge:metrics?.overdue?'Needs attention':'On track',detail:'Active leads with a past-due next follow-up',view:'overdue',warning:Boolean(metrics?.overdue)},
   ];
   return <section className="avi-kpis" aria-label="Lead performance">
@@ -622,50 +660,58 @@ function MobileLeadCards({listing,open,logVisit}:{
   })}</div>;
 }
 
-const leadColumns=['Hospital / Institution','City & Tier','Equipment Interest','Est. Value','Stage','Assigned Rep','Next Follow-up','Actions'];
-function LeadSkeleton({selectable}:{selectable:boolean}) {
-  return <div className="table-scroll avi-data-table" aria-busy="true" aria-label="Loading lead records">
-    <span className="avi-sr-only" role="status">Loading lead records…</span>
-    <table className="lead-table" aria-hidden="true"><thead><tr>
-      {selectable&&<th/>}{leadColumns.map(title=><th key={title}>{title}</th>)}</tr></thead>
-      <tbody>{Array.from({length:5},(_,row)=><tr key={row}>{(selectable?['Select',...leadColumns]:leadColumns).map((title,i)=>
-        <td key={title}><span className="avi-skeleton" data-width={i%3}/>{i<2&&<span className="avi-skeleton avi-skeleton-subline"/>}</td>)}</tr>)}</tbody>
-    </table>
-  </div>;
-}
-function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick }: {
-  listing:Workspace;selected:Pick<LeadRow,'id'|'version'>[];toggle:(row:LeadRow)=>void;toggleAll:()=>void;open:(id:string)=>void;editable:(row:LeadRow)=>boolean;quick:(row:LeadRow,action:QuickAction)=>void;
+const leadColumns=['Hospital & Lead ID','Contact & City','Equipment Interest','Est. Value','Stage','Next Action & Actions'];
+
+function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick, logVisit }: {
+  listing:Workspace;selected:Pick<LeadRow,'id'|'version'>[];toggle:(row:LeadRow)=>void;toggleAll:()=>void;open:(id:string)=>void;
+  editable:(row:LeadRow)=>boolean;quick:(row:LeadRow,action:QuickAction)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
-  return <div className="table-scroll avi-data-table"><table className="lead-table">
-    <thead><tr>
-      {listing.can_manage && <th scope="col"><input type="checkbox" aria-label="Select all leads on this page" checked={listing.rows.length===selected.length} onChange={toggleAll} /></th>}
-      {leadColumns.map(title=><th key={title} scope="col">{title}</th>)}
-    </tr></thead>
+  return <table className="lead-table lead-desktop-table">
+    <colgroup>{leadColumns.map(title=><col key={title}/>)}</colgroup>
+    <thead><tr>{leadColumns.map((title,index)=><th key={title} scope="col">
+      {index===0&&listing.can_manage&&<input type="checkbox" aria-label="Select all leads on this page"
+        checked={listing.rows.length===selected.length} onChange={toggleAll}/>}
+      {title}</th>)}</tr></thead>
     <tbody>{listing.rows.map(row=>{
-      const pastDue=row.follow_up&&new Date(row.follow_up).valueOf()<Date.now()&&!['won','lost','closed'].includes(row.behavior);
-      const stageLabel=leadStageLabel(listing,row);
-      return <tr key={row.id}>
-      {listing.can_manage&&<td><input type="checkbox" aria-label={`Select ${row.number}`} checked={selected.some(item=>item.id===row.id)} onChange={()=>toggle(row)} /></td>}
-      <td><button className="link lead-customer" onClick={()=>open(row.id)}>{row.customer}</button>
-        <small>{row.number} · {label(listing,'source',row.source)}</small>{row.contact&&<small>{row.contact}</small>}</td>
-      <td>{[row.city,row.state].filter(Boolean).join(', ')||'—'}{row.city_tier&&<small>{row.city_tier}</small>}</td>
-      <td>{row.products??'—'}</td><td className="lead-value">{money(row.value)}</td>
-      <td><div className="lead-tags"><span className="lead-badge" data-tone={row.behavior} data-stage={row.stage}>{stageLabel}</span>
-        {row.priority==='Hot'&&<span className="lead-badge" data-tone="hot">Hot</span>}
-        {row.first_response_overdue&&<small className="avi-past-due">First response overdue</small>}</div></td>
-      <td>{row.owner_name??'Unassigned'}</td>
-      <td className={pastDue?'avi-past-due':undefined}>{row.follow_up?dateTime(row.follow_up):'—'}</td>
-      <td>{editable(row)?<div className="avi-row-quick">
-        <button className="secondary avi-icon-button" aria-label={`Log call for ${row.customer}`} title="Log Call" onClick={()=>quick(row,'call')}><AviIcon name="call"/></button>
-        {!['won','lost','closed'].includes(row.behavior)&&<button className="secondary avi-icon-button" aria-label={`Schedule demo for ${row.customer}`}
-          title="Schedule Demo" onClick={()=>quick(row,'demo')}><AviIcon name="calendar"/></button>}
-        <details className="avi-lead-row-actions"><summary aria-label={`Actions for ${row.customer}`}>More</summary>
-          <button className="link" onClick={()=>quick(row,'edit')}>Edit</button>
-          {!['won','lost','closed'].includes(row.behavior)&&<button className="link" onClick={()=>quick(row,'stage')}>Change Stage</button>}
-        </details>
-      </div>:<button className="link" onClick={()=>open(row.id)}>Open</button>}</td>
-    </tr>;})}</tbody>
-  </table></div>;
+      const closed=['won','lost','closed'].includes(row.behavior);
+      const pastDue=row.follow_up&&Date.parse(row.follow_up)<Date.now()&&!closed;
+      const canEdit=editable(row);
+      const equipment=row.equipment?.map(item=>item.model).filter(Boolean)??[];
+      const products=equipment.length?equipment:row.products?[row.products]:[];
+      return <tr key={row.id} onClick={event=>{if(!(event.target as Element).closest('button,a,input,summary,details'))open(row.id);}}>
+        <td><div className="lead-table-name">
+          {listing.can_manage&&<input type="checkbox" aria-label={`Select ${row.number}`} checked={selected.some(item=>item.id===row.id)} onChange={()=>toggle(row)}/>}
+          <div><button className="link lead-customer" type="button" onClick={()=>open(row.id)}>{row.customer}</button><small>{row.number}</small></div>
+        </div></td>
+        <td>{row.contact&&<strong>{row.contact}</strong>}
+          <small>{[row.designation,row.city||row.state].filter(Boolean).join(' · ')||'—'}</small></td>
+        <td>{products.length?<ul className="lead-equipment-pills" aria-label="Equipment interest">{products.map((model,index)=>
+          <li key={index} data-tone={index%3}>{model}</li>)}</ul>:'—'}</td>
+        <td className="lead-value" title={money(row.value)}>{compactLeadValue(row.value)}</td>
+        <td><span className="lead-badge" data-tone={row.behavior} data-stage={row.stage}>{leadStageLabel(listing,row)}</span>
+          {row.first_response_overdue&&<small className="avi-past-due">First response overdue</small>}</td>
+        <td><div className="lead-table-next">
+          <div className={pastDue?'avi-past-due':undefined}>
+            {row.next_action||(!closed&&row.follow_up?'Follow-up':!closed&&row.demo_at?'Demonstration':'—')}
+            {row.follow_up&&<small>{dateTime(row.follow_up)}</small>}
+          </div>
+          <div className="avi-row-quick">
+            {canEdit&&<button type="button" className="secondary avi-icon-button" aria-label={`Log call for ${row.customer}`} title="Log call" onClick={()=>quick(row,'call')}><AviIcon name="call"/></button>}
+            {logVisit&&!closed&&<button type="button" className="secondary avi-icon-button" aria-label={`Check in for ${row.customer}`} title="Check in"
+              onClick={()=>logVisit({id:row.id,name:row.customer,number:row.number,account:row.account_id??null})}><AviIcon name="pin"/></button>}
+            <button type="button" className="secondary avi-icon-button" aria-label={`Open lead for ${row.customer}`} title="Open lead" onClick={()=>open(row.id)}><AviIcon name="open-record"/></button>
+            {canEdit&&<details className="avi-lead-row-actions"><summary aria-label={`Actions for ${row.customer}`}>⋯</summary>
+              <div>
+                <button className="link" type="button" onClick={()=>quick(row,'edit')}>Edit Lead</button>
+                {!closed&&<><button className="link" type="button" aria-label={`Schedule demo for ${row.customer}`} onClick={()=>quick(row,'demo')}>Schedule Demo</button>
+                  <button className="link" type="button" onClick={()=>quick(row,'stage')}>Change Stage</button></>}
+              </div>
+            </details>}
+          </div>
+        </div></td>
+      </tr>;
+    })}</tbody>
+  </table>;
 }
 function Pipeline({ listing, open, editable, move }: {
   listing:Workspace; open:(id:string)=>void; editable:(row:LeadRow)=>boolean; move:(row:LeadRow,code:string)=>void;

@@ -6,6 +6,7 @@ const actionDetails = {
   qr: ['Scan QR Code', 'qr'],
   contacts: ['Import from Phone Contacts', 'users'],
   'check-in': ['Check In', 'pin'],
+  'plan-visit': ['Schedule Visit', 'calendar'],
   'record-visit': ['Record Visit', 'tasks'],
   'add-hospital': ['Add Hospital', 'building'],
   'add-contact': ['Add Contact', 'users'],

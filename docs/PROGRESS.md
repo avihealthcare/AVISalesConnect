@@ -424,3 +424,11 @@ AVI authorized the Netlify release. Applied `20261206114748_field_workspace_rede
 ### 2026-12-06 — Task and visit dialog clipping fix
 
 The pilot screenshots showed the headers of Create Task, Plan Visit and Check In to Visit with their bodies and footers clipped. The dialogs used an auto-height flex shell around a nested scroll region. The shared CSS now sizes the dialog from its contents, uses one scroll area under the viewport cap, and keeps the header and footer sticky. The fix is entirely in the frontend. The new geometry regression verifies the first input, reachable notes and visible actions in all three forms, including a 520px-high viewport. The original layout failed the short-viewport check in WebKit. The corrected layout passed in WebKit at desktop and phone widths. `npm run check` passed all 32 unit and database tests and the production build. This is an M3.2 pilot hotfix. Physical smartphone GPS acceptance remains open.
+
+### 2026-12-07 — Desktop Leads redesign
+
+M2.2 desktop follow-up is implemented and verified locally. The list now has four KPI cards, saved views and filters in one card, a six-column table, quick actions and an explicit retry state for stalled lead reads. The detail workspace has six stage milestones, four tabs and a sticky summary rail. Stage milestones open the existing confirmation dialog with the full stage catalog. The duplicate comparison uses the existing matching and merge commands. Mobile keeps its own presentation. Migration `20261207072608_desktop_lead_next_action.sql` returns the existing next-action text and applies the IST cutoff for Needs Follow-up. It was applied to disposable local Postgres.
+
+`npm run check` passed 32 database and unit tests, TypeScript and the production build. Chrome passed the three focused desktop intake and invitation cases, and WebKit passed the focused Leads layout and workflow case at 768, 1024 and 1440 px. Broader Chrome coverage passed for tablet and phone intake and mobile navigation, lead capture and linked check-in. Worker-dependent cases skipped without the local file worker. The build retains the existing large-bundle warning. `git diff --check` passed.
+
+Netlify and hosted Supabase were untouched for this redesign. The release runbook puts the migration before the frontend. Signed-in production checks are pending an authorized rollout.

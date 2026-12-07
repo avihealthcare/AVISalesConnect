@@ -257,6 +257,8 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
     if(!quick||!snapshot||loading||openedQuick.current===quick.id)return;
     if(kind==='task'&&quick.action==='follow-up'&&snapshot.can_create) {
       setEdit({action:'create',day:today});
+    } else if(kind==='visit_plan'&&quick.action==='plan-visit'&&snapshot.can_create) {
+      setEdit({action:'create',day:today,lead:quick.lead});
     } else if(kind==='visit'&&quick.action==='record-visit') {
       if(active&&snapshot.can_update)setEdit({action:'finish',entry:active});
       else setMessage('Check in to a hospital before recording the visit.');

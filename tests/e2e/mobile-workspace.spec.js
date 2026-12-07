@@ -85,7 +85,7 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   }
   await page.getByRole('button',{name:'Open quick actions'}).click();
   await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Submit Expense',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Log expense',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Quick Log Expense',exact:true})).toBeVisible();
   await expect(page.getByLabel('Camera Photo')).toHaveAttribute('capture','environment');
 });
 
@@ -158,6 +158,7 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
   await expect(page.getByRole('region',{name:'New Inquiry'})).toContainText('Synthetic QR Hospital');
   await page.getByRole('button',{name:'Table',exact:true}).click();
   await expect(page.getByRole('row',{name:/Synthetic QR Hospital/})).toBeVisible();
+  await page.locator('summary').filter({hasText:'More Views'}).click();
   await page.getByRole('button',{name:'Split',exact:true}).click();
   await expect(page.getByRole('navigation',{name:'Leads in this view'})).toContainText('Synthetic QR Hospital');
   await page.setViewportSize({width:390,height:844});

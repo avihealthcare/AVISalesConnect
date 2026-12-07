@@ -474,6 +474,9 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const filtered=await leadRead({view:'hot_tenders',city:'Mumbai',product_category:'Synthetic monitors'});
     assert.equal(filtered.total,1);
     assert.equal(filtered.rows[0].id,metricsLead.id);
+    assert.equal(filtered.rows[0].next_action,'Test follow-up');
+    assert.equal((await leadRead({view:'needs_follow_up',search:'Synthetic console demo'})).total,0);
+
     for(const format of ['csv','excel']){
       const exported=await leadCommand('export',{format,query:{view:'hot_tenders',city:'Mumbai',product_category:'Synthetic monitors',
         search:'Synthetic console demo',stage:'demo_requested',owner:masterOwner}});
@@ -585,8 +588,13 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const changedFollowup={id:metricsLead.id,version:firstFollowup.version,stage:'demo_requested',
       next_action:'Confirm device trial',follow_up:new Date(Date.now()+2*86_400_000).toISOString()};
     await assert.rejects(leadCommand('stage',changedFollowup),/reschedule reason/i);
-    await leadCommand('stage',{...changedFollowup,reschedule_reason:'Hospital requested a later call'});
+    const rescheduled=await leadCommand('stage',{...changedFollowup,reschedule_reason:'Hospital requested a later call'});
     assert.ok((await leadRead({},metricsLead.id)).timeline.some(entry=>entry.details?.summary==='Hospital requested a later call'));
+    await leadCommand('stage',{id:metricsLead.id,version:rescheduled.version,stage:'demo_requested',
+      next_action:'Collect demo feedback',follow_up:new Date(Date.now()-60_000).toISOString(),reschedule_reason:'Synthetic test adjustment'});
+    const followUpQueue=await leadRead({view:'needs_follow_up',search:'Synthetic console demo'});
+    assert.equal(followUpQueue.rows[0]?.id,metricsLead.id);
+    assert.equal(followUpQueue.rows[0]?.next_action,'Collect demo feedback');
     const qrLead=await leadCommand('create',{fields:{customer:'Synthetic QR prospect',source:'qr_code_scan',
       mobile:'+919000000002',routing:'self'}});
     const phoneLead=await leadCommand('create',{fields:{customer:'Synthetic phone prospect',source:'phone_contacts',
