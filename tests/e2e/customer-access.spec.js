@@ -58,13 +58,7 @@ test('admin provisions a scoped user, assigns a customer, and exchanges Excel wo
     await expect(page.getByRole('heading',{name:'Synthetic Partner Account',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Assign as Lead',exact:true}).click();
     const assignment=page.getByRole('dialog',{name:'Assign Customer as Lead'});
-    await assignment.getByRole('button',{name:'+ Quick Add Site'}).click();
-    const site=page.getByRole('dialog',{name:'Quick Add Site'});
-    await site.getByLabel('Site name').fill('Synthetic Warehouse');
-    await site.getByLabel('Address').fill('1 Test Road');
-    await site.getByLabel('City').fill('Mumbai');
-    await site.getByRole('button',{name:'Save site',exact:true}).click();
-    await expect(assignment.getByLabel('Site / Branch').locator('option:checked')).toHaveText('Synthetic Warehouse');
+    await expect(assignment.getByLabel('Site / Branch')).toHaveCount(0);
     await assignment.getByRole('button',{name:'+ Quick Add Contact'}).click();
     const contact=page.getByRole('dialog',{name:'Quick Add Contact'});
     await contact.getByLabel('Contact name').fill('Synthetic Partner Rep');
@@ -130,4 +124,72 @@ test('admin provisions a scoped user, assigns a customer, and exchanges Excel wo
       await expect(resetPage.getByLabel('New password',{exact:true})).toBeVisible();
     } finally {await resetPage.close();}
   } finally {await rep.close();}
+});
+
+test('admin bulk assigns customer owners and a replaced salesperson loses access',async({page,browser},info)=>{
+  test.skip(info.project.name!=='desktop');
+  test.setTimeout(70_000);
+  page.setDefaultTimeout(8000);
+  function provision(admin=false) {
+    const fixture=execFileSync(process.execPath,['scripts/bootstrap-local.mjs','--disposable',...(admin?['--pilot-admin']:[])],{encoding:'utf8'});
+    return {email:/^Email: (.+)$/m.exec(fixture)[1],password:/^Password: (.+)$/m.exec(fixture)[1]};
+  }
+  const admin=provision(true), first=provision(), second=provision();
+  const fixtureId=account=>/^demo-([\da-f-]{36})@example\.invalid$/.exec(account.email)[1];
+  const org=fixtureId(admin);
+  const names=['Synthetic Owner Alpha','Synthetic Owner Beta'];
+  execFileSync('docker',['exec','-i','supabase_db_avi-salesconnect-local','psql','-X','-1','-v','ON_ERROR_STOP=1','-U','postgres','-d','postgres'],{
+    input:[first,second].map((person,index)=>`
+      select private.provision_intake_staff('${org}',id,'${names[index]}',null,gen_random_uuid()) from auth.users where email='${person.email}';
+      update public.profiles set display_name='${names[index]}' where id=(select id from auth.users where email='${person.email}');
+      update public.memberships set status='Inactive' where organization_id='${fixtureId(person)}';
+    `).join(''),stdio:['pipe','pipe','pipe'],
+  });
+  async function login(tab,account) {
+    await tab.goto('http://127.0.0.1:5173/customers');
+    await tab.getByLabel('Email',{exact:true}).fill(account.email);
+    await tab.getByLabel('Password',{exact:true}).fill(account.password);
+    await tab.getByRole('button',{name:'Sign in',exact:true}).click();
+    await expect(tab.getByRole('heading',{name:'Customers & Partners',exact:true})).toBeVisible();
+  }
+  await login(page,admin);
+  const companies=['Synthetic Owner Test Hospital','Synthetic Owner Test Doctor'];
+  for(const [index,name] of companies.entries()){
+    await page.getByRole('button',{name:'Add Customer',exact:true}).click();
+    const editor=page.getByRole('dialog');
+    await editor.getByLabel('Customer name',{exact:true}).fill(name);
+    if(index){
+      await editor.getByRole('combobox',{name:'Customer category',exact:true}).selectOption('Doctors');
+      await expect(editor.getByLabel('Hospital beds',{exact:true})).toHaveCount(0);
+      await editor.getByLabel('Specialization',{exact:true}).fill('Neonatology');
+    }
+    await editor.getByRole('button',{name:'Save customer',exact:true}).click();
+    await expect(page.getByRole('heading',{name:index?'Professional Details':'Facility Metrics',exact:true})).toBeVisible();
+    await page.getByRole('button',{name:/Back to customers/}).click();
+  }
+  await expect(page.getByRole('columnheader',{name:'Sites / Branches',exact:true})).toHaveCount(0);
+  await page.getByRole('checkbox',{name:'Select all on page',exact:true}).check();
+  await page.getByRole('button',{name:'Assign Account Owners',exact:true}).click();
+  const modal=page.getByRole('dialog',{name:'Assign Account Owners',exact:true});
+  for(const name of names){
+    await modal.getByRole('searchbox',{name:'Search salespeople'}).fill(name);
+    await modal.getByRole('checkbox',{name,exact:true}).check();
+  }
+  await modal.getByRole('button',{name:'Save Account Owners',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Account owners updated for 2 customers.'})).toBeVisible();
+  const rep=await browser.newPage();
+  try {
+    await login(rep,first);
+    await expect(rep.getByRole('button',{name:companies[0],exact:true})).toBeVisible();
+    await expect(rep.getByRole('button',{name:companies[1],exact:true})).toBeVisible();
+    await expect(rep.getByRole('checkbox',{name:'Select all on page',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:companies[1],exact:true}).click();
+    await page.getByRole('button',{name:'Edit Owners',exact:true}).click();
+    await modal.getByRole('checkbox',{name:names[0],exact:true}).uncheck();
+    await modal.getByRole('button',{name:'Save Account Owners',exact:true}).click();
+    await expect(page.getByRole('status').filter({hasText:'Account owners updated for 1 customer.'})).toBeVisible();
+    await rep.reload();
+    await expect(rep.getByRole('button',{name:companies[0],exact:true})).toBeVisible();
+    await expect(rep.getByRole('button',{name:companies[1],exact:true})).toHaveCount(0);
+  } finally { await rep.close(); }
 });

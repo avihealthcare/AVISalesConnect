@@ -47,3 +47,5 @@ Travel & Expenses opens Daily Expenses for employees and Approval Queue for admi
 At 768 px and wider, Leads uses a six-column table and a compact toolbar with All Leads, My Leads, Hot Tenders and Needs Follow-up. That last view includes overdue and due-today follow-ups in IST. The toolbar switches directly between Table and Kanban. More Views retains Split, saved views and the other queues. Lead details use Overview, Equipment & Quotes, Activity & Visits, and Documents & Duplicates. Schedule Visit opens the existing Visit Planner form with the lead carried over.
 
 `/attendance` opens the personal workday tracker and attendance history for mobile and non-admin users. Desktop Admins open the team attendance and GPS log by default and can switch to My Workday. Both views keep the monthly calendar and correction flows.
+
+Customers exposes Accounts and Contacts. Legacy Customers site URLs open the Accounts directory. Existing site associations remain usable by field plan and visit records.

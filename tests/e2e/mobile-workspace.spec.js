@@ -279,14 +279,13 @@ test('visit check-in resumes after permission changes and supports provisional e
   await expect(gps.getByRole('status')).toContainText('Location permission denied');
   expect(await page.evaluate(()=>window.visitWatchCalls)).toBe(0);
   await page.evaluate(()=>{window.visitPermission.state='granted';window.visitPermission.dispatchEvent(new Event('change'));});
-  await expect(gps.getByRole('status')).toContainText('Refining accuracy (±85m)');
+  await expect(gps.getByRole('status')).toContainText('Capturing GPS location');
   await expect.poll(()=>page.evaluate(()=>window.visitWatchCalls)).toBe(1);
   await page.evaluate(()=>window.emitVisitFix(14));
-  await expect(gps.getByRole('status')).toContainText('GPS Locked · ±14m accuracy');
-  await expect(gps.getByRole('status')).toContainText('Choose a hospital to check distance');
+  await expect(gps.getByRole('status')).toContainText('GPS captured · ±14m accuracy');
   expect(await page.evaluate(()=>window.visitCleared)).toEqual([1]);
-  await visit.getByRole('button',{name:'Refresh',exact:true}).click();
-  await expect(gps.getByRole('status')).toContainText('GPS Locked · ±18m accuracy');
+  await visit.getByRole('button',{name:'Refresh GPS',exact:true}).click();
+  await expect(gps.getByRole('status')).toContainText('GPS captured · ±18m accuracy');
   await visit.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.visitWatchCalls)).toBe(2);

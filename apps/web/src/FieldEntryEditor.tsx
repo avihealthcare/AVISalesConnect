@@ -1,5 +1,5 @@
 import { useLocationCapture } from './LocationCapture';
-import { toGps } from './lib/geolocation';
+import { formatCoordinates, toGps } from './lib/geolocation';
 import { RecordFiles } from './RecordFiles';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Json} from '../../../packages/domain/database.types';
@@ -7,7 +7,7 @@ import type {QuickLaunch} from './MobileNavigation';
 import {ScheduleFields} from './FieldControls';
 import {LeadDialog} from './LeadEditor';
 import {addDays,attendanceStatuses,clockInput,emptyReferences,fields,gpsCondition,indiaDay,localInstant,saveField,
-  visitOutcomes,type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Gps,type Option,type References,type Site} from './fieldModel';
+  visitOutcomes,type Entry,type FieldDb,type FieldKind,type FieldSnapshot,type Option,type References} from './fieldModel';
 
 export type FieldEdit={action:'start'|'finish'|'create'|'correction'|'review'|'review_location'|'acknowledge'|'begin'|'complete'|'cancel'|'reschedule';
   entry?:Entry;correction?:{id:string;member_name:string;day:string};plan?:Entry;day?:string;owner?:string;lead?: QuickLaunch['lead']};
@@ -18,37 +18,11 @@ function Choices({label,name,choices}:{label:string;name:string;choices:Option[]
     <label key={item.id} className="lead-check"><input type="checkbox" name={name} value={item.id}/>{item.name}</label>)
     :<p className="muted">No records available.</p>}</fieldset>;
 }
-function ChoiceChips({label,name,values}:{label:string;name:string;values:string[]}) {
+function ChoiceChips({label,name,values,required=false}:{label:string;name:string;values:string[];required?:boolean}) {
   return <fieldset className="field-radio-chips"><legend>{label}</legend><div>
-    {values.map((value,index)=><label key={value}><input type="radio" name={name} value={value==='Keep existing status'?'':value} defaultChecked={!index}/><span>{value}</span></label>)}
+    {values.map((value,index)=><label key={value}><input type="radio" name={name} value={value==='Keep existing status'?'':value} required={required} defaultChecked={!required&&!index}/><span>{value}</span></label>)}
   </div></fieldset>;
 }
-function LocationCheck({site,visit,radius,onChange}:{site?:Site;visit:boolean;radius:number;
-  onChange:(data:{gps?:Gps;permission:string;allowed:boolean})=>void}) {
-  const {result,capturing,capture}=useLocationCapture();
-  const gps=toGps(result?.permission==='granted'?result.fix:undefined);
-  const permission=result?.permission??'skipped';
-  const guidance=result&&result.permission!=='granted'?result.message:'';
-  const [exception,setException]=useState(false);
-  const [reason,setReason]=useState('');
-  const condition=gpsCondition(gps,visit,site,radius);
-  const verified=condition==='Verified On-Site'||condition==='GPS captured';
-  useEffect(()=>{onChange({gps,permission,allowed:!capturing&&(verified&&!exception||exception&&reason.trim().length>=3)});},
-    [result,permission,verified,exception,reason,capturing,onChange]);
-  return <fieldset className="field-location"><legend>Location evidence</legend>
-    <p className="muted">Capture your location once for this event. Your browser may ask for permission.</p>
-    <button className="secondary" type="button" onClick={()=>void capture()} disabled={capturing}>{capturing?'Acquiring GPS lock…':'Capture Location'}</button>
-    <p role="status">{capturing ? 'Acquiring GPS lock…' : <span className="lead-badge" data-tone={verified&&!exception?'won':'warm'}>
-      {exception?'Location Exception':condition}{gps?` (±${Math.round(gps.accuracy)} m)`:permission==='denied'?' · Permission denied':''}
-    </span>}</p>
-    {guidance&&<p className="field-warning">{guidance}</p>}
-    {!verified&&<p className="field-warning">{visit?`Site tolerance is ${radius} m. `:''}You can continue with a location exception.</p>}
-    <label className="lead-check"><input type="checkbox" checked={exception} onChange={event=>setException(event.target.checked)}/>Log Location Exception</label>
-    {exception&&<label>Location exception reason<textarea name="exception" rows={2} required minLength={3} maxLength={500}
-      value={reason} onChange={event=>setReason(event.target.value)} placeholder="Poor indoor signal, new wing, off-site meeting…"/></label>}
-  </fieldset>;
-}
-
 export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:FieldDb;org:string;kind:FieldKind;edit:FieldEdit;
   workspace:FieldSnapshot;close:()=>void;onSaved:(result:{id:string|null;lead?:{id:string;number:string}|null})=>void}) {
   const {action,entry,plan,correction}=edit;
@@ -64,13 +38,15 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
   const [quickContact,setQuickContact]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [point,setPoint]=useState<{gps?:Gps;permission:string;allowed:boolean}>({permission:'skipped',allowed:false});
   const [revision,refresh]=useState(0);
   const [requestError,setRequestError]=useState(false);
   const command=useRef<{key:string;body:string}|undefined>(undefined);
   const contactRequest=useRef<{key:string;body:string}|undefined>(undefined);
-  const gps=kind==='visit'||kind==='attendance_session';
-  const punch=gps&&['start','finish'].includes(action);
+  const checkout=kind==='visit'&&action==='finish';
+  const location=useLocationCapture(checkout,'visit');
+  const checkoutFix=location.result?.permission==='granted'?location.result.fix:undefined;
+  const locationError=location.result&&location.result.permission!=='granted'?location.result.message:'';
+  const submitting=useRef(false);
   const requiresRefs=kind==='visit'&&action==='finish';
   useEffect(()=>{
     if(!requiresRefs)return;
@@ -86,23 +62,17 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     return ()=>{current=false;window.clearTimeout(timer);};
   },[db,org,kind,account,requiresRefs,revision]);
   const core=action==='create'||action==='start';
-  const customer=refs.accounts.find(item=>item.id===account);
-  const onSite=refs.sites.find(item=>item.id===site)??(!site&&customer?{
-    id:customer.id,name:customer.name,lat:customer.lat??null,lon:customer.lon??null,
-  }:undefined);
   const headline=action==='finish'?(kind==='visit'?'Check Out & Complete Report':'End Working Day'):
     action==='correction'?'Request Correction':action==='review'?'Review Attendance Correction':action==='review_location'?'Review Location Exception':
       action==='acknowledge'?'Acknowledge Report':core?startTitles[kind]:
         ({begin:'Start Task',complete:'Complete Task',cancel:'Cancel Task',reschedule:'Reschedule'} as const)[action];
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(busy||punch&&!point.allowed||quickContact)return;
+    if(busy||submitting.current||location.capturing||quickContact)return;
     const form=event.currentTarget;
     const values=fields(form);
-    if(punch&&!values.exception&&gpsCondition(point.gps,kind==='visit',onSite,workspace.radius)==='Stale GPS'){
-      setError('This location reading expired. Capture Location again or log an exception.');return;
-    }
-    const list=(name:string)=>new FormData(form).getAll(name).map(String);
+    const formValues=new FormData(form);
+    const list=(name:string)=>formValues.getAll(name).map(String);
     const purpose=values.purpose||plan?.title;
     const requestedOutDay=overnight?addDays(correctionDay,1):correctionDay;
     const startsAt=action==='reschedule'?scheduleDay+'T'+scheduleTime:action==='correction'&&values.starts_at?correctionDay+'T'+values.starts_at:values.starts_at;
@@ -110,25 +80,31 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
     const plannedEnd=action==='reschedule'&&kind==='visit_plan'&&Number.isFinite(startMs)
       ? new Date(startMs+duration*60_000).toISOString():null;
     const endsAt=action==='correction'&&values.ends_at?requestedOutDay+'T'+values.ends_at:values.ends_at;
-    const input:Json={
-      ...values,
-      id:entry?.id??correction?.id??null,version:entry?.version??null,plan:plan?.id??null,
-      title:values.title??purpose??null,
-      account:account||null,site:site||null,
-      related:values.related||null,owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
-      starts_at:localInstant(startsAt),ends_at:plannedEnd??localInstant(endsAt),follow_up:localInstant(values.follow_up),
-      ...(punch?{gps:point.gps??null,permission:point.permission}:{}),
-      contacts:list('contacts'),products:list('products'),leads:list('leads'),new_lead:values.new_lead==='on',
-    };
-    const serialized=JSON.stringify(input);
-    if(command.current?.body!==serialized)command.current={key:crypto.randomUUID(),body:serialized};
-    setBusy(true);setError('');
+    submitting.current=true;setBusy(true);setError('');
     try {
+      let evidence=location.result;
+      const fix=toGps(checkoutFix);
+      if(checkout&&(!evidence||fix&&gpsCondition(fix,false,undefined,0)==='Stale GPS')){
+        evidence=await location.capture();
+        if(!evidence||evidence.permission!=='granted')return;
+      }
+      const input:Json={
+        ...values,
+        id:entry?.id??correction?.id??null,version:entry?.version??null,plan:plan?.id??null,
+        title:values.title??purpose??null,
+        account:account||null,site:site||null,
+        related:values.related||null,owner:edit.owner??values.owner??null,day:values.day||edit.day||null,
+        starts_at:localInstant(startsAt),ends_at:plannedEnd??localInstant(endsAt),follow_up:localInstant(values.follow_up),
+        ...(checkout?{gps:toGps(evidence?.permission==='granted'?evidence.fix:undefined)??null,permission:evidence?.permission??'skipped'}:{}),
+        contacts:list('contacts'),products:list('products'),leads:list('leads'),new_lead:values.new_lead==='on',
+      };
+      const serialized=JSON.stringify(input);
+      if(command.current?.body!==serialized)command.current={key:crypto.randomUUID(),body:serialized};
       const result=await saveField(db,org,kind,action,command.current.key,input);
       if(result.error){setError(result.error.message);return;}
       onSaved(result.data as {id:string|null;lead?:{id:string;number:string}|null});
     } catch {setError('The save could not be confirmed. Try again with the same details.');}
-    finally {setBusy(false);}
+    finally {submitting.current=false;setBusy(false);}
   }
   async function addContact(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -154,9 +130,10 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
           {action==='reschedule'&&<div className="lead-span"><ScheduleFields day={scheduleDay} time={scheduleTime}
             onDay={setScheduleDay} onTime={setScheduleTime} duration={kind==='visit_plan'?duration:undefined} onDuration={setDuration}/></div>}
           {kind==='visit'&&action==='finish'&&<>
-            <div className="lead-span"><ChoiceChips name="outcome" label="Meeting outcome" values={visitOutcomes}/></div>
+            <div className="lead-span"><ChoiceChips name="outcome" label="Meeting Outcome *" values={visitOutcomes} required/></div>
             <label>Next action<input name="next_action" maxLength={200}/></label>
             <label>Next follow-up date and time (IST)<input type="datetime-local" name="follow_up"/></label>
+            <label className="lead-span">Checkout notes<textarea name="checkout_notes" rows={2} maxLength={2500}/></label>
             <label>Customer requirements<textarea name="requirements" rows={3} maxLength={2500}/></label>
             <label>Competitor information<textarea name="competition" rows={3} maxLength={1500}/></label>
           </>}
@@ -188,10 +165,18 @@ export function FieldEntryEditor({db,org,kind,edit,workspace,close,onSaved}:{db:
           {workspace.can_lead&&<label className="lead-check"><input name="new_lead" type="checkbox"/>Create New Lead from Visit</label>}
 
         </>}
-        {punch&&<LocationCheck site={onSite} visit={kind==='visit'} radius={workspace.radius} onChange={setPoint}/>}
+        {checkout&&<fieldset className="field-location"><legend>Location evidence</legend>
+          <p role="status">{location.capturing?'Capturing GPS location…':checkoutFix?
+            `GPS captured (±${Math.round(checkoutFix.accuracy)} m) · ${formatCoordinates(checkoutFix.latitude,checkoutFix.longitude)}`:
+            locationError||'Location can be captured when you check out.'}</p>
+          <button className="secondary" type="button" disabled={location.capturing||busy} onClick={()=>void location.capture()}>
+            {locationError?'Retry GPS':'Capture Location'}</button>
+          {locationError&&<p className="field-warning">You can finish checkout without coordinates. The visit will show a location exception.</p>}
+          {(locationError||checkoutFix&&checkoutFix.accuracy>100)&&<label>Location exception note (optional)<textarea name="exception" rows={2} maxLength={500}/></label>}
+        </fieldset>}
         {requestError&&<p className="muted">Related records could not be loaded.</p>}
         <div className="lead-form-actions"><button className="secondary" type="button" onClick={close} disabled={busy}>Cancel</button>
-          <button disabled={busy||punch&&!point.allowed}>{busy?'Saving…':headline}</button></div>
+          <button disabled={busy||location.capturing}>{busy?'Saving…':headline}</button></div>
       </form>
       {kind==='visit'&&action==='finish'&&entry&&!quickContact&&(workspace.can_attach||workspace.can_download)&&
         <RecordFiles db={db} organization={org} record={entry.id} canUpload={workspace.can_attach}/>}

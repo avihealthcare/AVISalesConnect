@@ -15,7 +15,7 @@ export type Entry={
   contact_name?:string|null;contact_role?:string|null;visit_lead_title?:string|null;visit_lead_value?:string|null;
   parent_id:string|null;site_name:string|null;plan_id:string|null;lead_ids:string[];
   details:{provisional_contact?:string;provisional_city?:string;work_mode?:string;start_accuracy?:number;purpose?:string;priority?:string;notes?:string;
-    duration_minutes?:number;overnight?:boolean;requirements?:string;competition?:string;next_action?:string;follow_up?:string;
+    checkout_notes?:string;duration_minutes?:number;overnight?:boolean;requirements?:string;competition?:string;next_action?:string;follow_up?:string;
     contacts?:string[];completion?:{meeting_contacts?:string};products?:{model:string;category:string}[];task_type?:string;automation?:string;description?:string;outcome?:string;lead?:string;contact?:string;
     location_review?:{decision:string;reviewer:string;reason:string};start_evidence?:Evidence;end_evidence?:Evidence;completion_notes?:string};
   history?:{when:string;actor:string|null;details:{reason:string;previous_due_date:string|null;new_due_date:string|null}}[];

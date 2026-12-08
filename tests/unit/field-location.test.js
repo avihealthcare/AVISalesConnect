@@ -47,3 +47,14 @@ test('an aborted capture ignores late callbacks and does not fall back', async c
   assert.deepEqual(await pending,{permission:'unavailable',message:''});
   assert.equal(attempts,1);
 });
+
+test('visit capture always starts with a fresh high-accuracy position', async context=>{
+  const requests=[];
+  mockBrowser(context,{getCurrentPosition(success,_failure,options){
+    requests.push(options);
+    success({coords:{latitude:19.08,longitude:72.83,accuracy:14},timestamp:Date.now()});
+  }});
+  const result=await captureCurrentLocation(undefined,'visit');
+  assert.equal(result.permission,'granted');
+  assert.deepEqual(requests,[{enableHighAccuracy:true,timeout:15_000,maximumAge:0}]);
+});

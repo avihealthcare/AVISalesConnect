@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AviIcon } from './AviIcon';
 import { captureCurrentLocation, formatCoordinates, locationErrors, queryLocationPermission, type LocationResult } from './lib/geolocation';
 
-export function useLocationCapture(auto = false) {
+export function useLocationCapture(auto = false, mode: 'standard'|'visit' = 'standard') {
   const controller = useRef<AbortController | null>(null);
   const [result, setResult] = useState<LocationResult>();
   const [capturing, setCapturing] = useState(false);
@@ -12,13 +12,13 @@ export function useLocationCapture(auto = false) {
     controller.current = request;
     setResult(undefined);
     setCapturing(true);
-    const next = await captureCurrentLocation(request.signal);
+    const next = await captureCurrentLocation(request.signal,mode);
     if (request.signal.aborted) return;
     controller.current = null;
     setResult(next);
     setCapturing(false);
     return next;
-  }, []);
+  }, [mode]);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!auto) return;

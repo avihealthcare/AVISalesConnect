@@ -112,3 +112,9 @@ The supplied AVI screenshots guide the visual design. Retain required completion
 ### 2026-12-07 — Attendance and Field Operations location capture
 
 Desktop Admins open the team log. Mobile users and other staff open their own workday. Admins retain access to their own workday. Attendance and visit punch evidence continues to use server timestamps, immutable events and the existing private GPS retention. The UI can check GPS when browser permission is already granted and requests a fix directly from a punch or Capture Location action. It records attendance and visit evidence only when the employee submits the event. Visit planning and quick expenses offer optional on-device previews. These previews do not write employee coordinates to plan or expense records.
+
+### 2026-12-08 — Customer owners and Field Visits locations
+
+Account ownership now uses an organization-bound set of active membership assignments. The existing resource owner remains the compatibility primary. Active salespeople see only customers in their owner set. The existing read-only Manager workflow follows active direct-report assignments across all owners. Admins may add or replace a batch, including explicitly clearing an account. Existing site and branch data stays available to legacy relations. Customer navigation and maintenance forms omit those controls.
+
+Visit check-in and checkout both request a fresh high-accuracy fix. Coordinates indicate where a reading was captured and carry no site-verification claim. Checkout requires the meeting outcome. Optional follow-up details are independent, and a task is generated only when both action and date are supplied. A missing or insufficient fix records an exception and retains applicable review workflows.

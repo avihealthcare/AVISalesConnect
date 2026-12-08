@@ -171,3 +171,9 @@ For an authorized rollout, apply `20261207072608_desktop_lead_next_action.sql` b
 ### Attendance and shared location capture release
 
 On an authorized release, apply `20261207115042_attendance_staff_log.sql` before publishing the frontend. Verify the HTTPS response permits `geolocation=(self)`. Use synthetic attendance records on the hosted smoke test and validate both punch links, the filtered CSV, Admin access, and ordinary staff denial. Check a permitted, blocked and weak GPS flow in Safari and Chrome on physical devices. Keep the additive database projection and duration field if reversing the frontend.
+
+### Customer ownership and checkout
+
+Apply `20261208064052_customer_owners_and_visit_evidence.sql` before an authorized frontend release. Review the legacy primary-owner backfill and identify accounts without an active sales owner before enabling staff verification. With synthetic users, assign two reps to a customer, confirm direct, list and picker access, replace one rep, and confirm the removed user loses access. Check that the Admin can still view both accounts. Verify fresh check-in and checkout coordinates with a customer without registered coordinates, and verify outcome-only checkout after an unavailable GPS attempt.
+
+Retain the ownership relation, audit events and legacy site records when reverting the frontend. Restore an earlier access policy only through a reviewed forward migration because it may broaden access. Use the retained primary owner when recovering legacy integrations.

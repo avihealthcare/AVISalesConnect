@@ -1,4 +1,4 @@
-export const customerCategories = ['Private Hospital','Government Hospital','Medical College','Nursing Home',
+export const customerCategories = ['Doctors','Hospital','Private Hospital','Government Hospital','Medical College','Nursing Home',
   "Children's Hospital",'Neonatal Centre','Maternity Hospital','Clinic','Distributor','Government Department','Procurement Agency','Other'];
 export const customerStatuses = ['Active','Prospect','Inactive','On Hold'];
 export const contactDesignations = ['Neonatologist','Paediatrician','Intensivist','Anaesthesiologist','Biomedical Engineer','Purchase Manager',
@@ -8,10 +8,11 @@ export const decisionRoles = ['Decision Maker','Technical Evaluator','Influencer
 type Details = Record<string, string | null | undefined>;
 export type Department = { key: string; name: string };
 export type Option = { id: string; name: string };
+export type CustomerOwner = Option & { primary?: boolean };
 export type AccountOption = Option & { departments: Department[] };
 type Access = { can_edit: boolean; can_attach: boolean; can_download: boolean };
 export type Customer = Option & { number: string; version: number; category: string; group: string | null; city: string | null; state: string | null;
-  status: string; segment?:string; subtype?:string; lifecycle?:string; site_count?:number; active_count?:number;
+  status: string; segment?:string; subtype?:string; lifecycle?:string; owners?:CustomerOwner[]; active_count?:number;
   primary_contact?:{name:string; designation:string|null; phone:string|null}|null; owner: string | null; owner_name: string | null; territory: string | null; territory_name: string | null; details: Details; zoho_id: string | null };
 export type Contact = Access & Option & { version: number; created_at: string; details: Details;
   accounts: (Option & { primary: boolean; department: string | null; department_key: string | null })[] };
@@ -25,7 +26,7 @@ export type CustomerInfo = Access & Customer & {
   timeline: { title: string; created_at: string; actor: string | null }[];
 };
 export type Directory = { rows: (Customer|Contact)[]; can_create: boolean; can_contact: boolean; manage: boolean; actor_name: string;
-  summary?:{total:number;healthcare:number;partners:number;active:number}; subtypes?:string[]; states?:string[];
+  summary?:{total:number;hospitals:number;doctors:number;active:number}; owner_staff?:Option[]|null; subtypes?:string[]; states?:string[];
   staff: Option[]; territories: Option[]; accounts: AccountOption[] };
 
 export function telephone(value: string | null | undefined) {
@@ -51,4 +52,11 @@ export function customerSegment(customer:Pick<Customer,'details'|'category'>) {
   return accountSegments.find(item=>item===customer.details.segment) ??
     (customer.category==='Distributor'?'Dealer / Distributor':['Government Department','Procurement Agency'].includes(customer.category)
       ?'Government / Tender Body':'Healthcare Institution');
+}
+
+export const doctorFields = [['specialization','Specialization'],['qualification','Qualification'],
+  ['clinical_affiliation','Clinic / Hospital Affiliation'],['registration_number','Registration Number']] as const;
+export function accountOwners(customer: Customer): CustomerOwner[] {
+  return customer.owners ?? (customer.owner && customer.owner_name
+    ? [{ id:customer.owner,name:customer.owner_name,primary:true }] : []);
 }

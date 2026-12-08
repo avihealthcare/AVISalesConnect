@@ -11,9 +11,9 @@ type StaffOption={id:string;name:string;designation?:string|null;region?:string|
 type CreatedLead={id:string;number:string};
 const contexts=['Direct Hospital Requirement','Dealer / Stocking / Tender Inquiry'] as const;
 
-export function CustomerLeadAssignment({db,organization,customers,membership,manage,onClose,onSaved,canAddSite,canAddContact}:{
+export function CustomerLeadAssignment({db,organization,customers,membership,manage,onClose,onSaved,canAddContact}:{
   db:SupabaseClient<Database>;organization:string;customers:Customer[];membership?:string;manage:boolean;
-  onClose:()=>void;onSaved:(leads:CreatedLead[])=>void;canAddSite:boolean;canAddContact:boolean;
+  onClose:()=>void;onSaved:(leads:CreatedLead[])=>void;canAddContact:boolean;
 }) {
   const single=customers.length===1?customers[0]:undefined;
   const [details,setDetails]=useState<CustomerInfo>();
@@ -24,9 +24,8 @@ export function CustomerLeadAssignment({db,organization,customers,membership,man
   const [catalogPage,setCatalogPage]=useState(0);
   const [moreProducts,setMoreProducts]=useState(false);
   const [items,setItems]=useState<CatalogItem[]>([]);
-  const [site,setSite]=useState('');
   const [contact,setContact]=useState('');
-  const [quick,setQuick]=useState<'site'|'contact'>();
+  const [quick,setQuick]=useState<'contact'>();
   const [revision,refresh]=useState(0);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(Boolean(single));
@@ -77,15 +76,11 @@ export function CustomerLeadAssignment({db,organization,customers,membership,man
     const values=readFields(event.currentTarget);
     pending.current=true;setBusy(true);setError('');
     try {
-      const result=quick==='site'
-        ? await db.rpc('run_sales_field',{p_org:organization,p_kind:'site',p_action:'create',p_key:crypto.randomUUID(),
-          p_data:{parent_id:single.id,title:values.name,details:{address:values.address,city:values.city,pin:values.pin}}})
-        : await db.rpc('command_customer_master',{p_org:organization,p_action:'contact_create',p_key:crypto.randomUUID(),
-          p_input:{fields:{name:values.name,account:single.id,site_id:site,phone:values.phone,email:values.email,designation:values.designation},
+      const result=await db.rpc('command_customer_master',{p_org:organization,p_action:'contact_create',p_key:crypto.randomUUID(),
+          p_input:{fields:{name:values.name,account:single.id,phone:values.phone,email:values.email,designation:values.designation},
             links:[{account:single.id}]}});
       if(result.error){setError(result.error.message);return;}
       const id=(result.data as {id?:string}).id;
-      if(id && quick==='site')setSite(id);
       if(id && quick==='contact')setContact(id);
       setQuick(undefined);refresh(value=>value+1);
     } finally {pending.current=false;setBusy(false);}
@@ -96,7 +91,7 @@ export function CustomerLeadAssignment({db,organization,customers,membership,man
     const values=readFields(event.currentTarget);
     const products:Product[]=items.map(item=>({model:item.title,category:item.details.category??'Other',
       quantity:'1',estimated_unit_price:null,requirements:null}));
-    const body={customers:customers.map(item=>item.id),owner,site,contact,context:values.context,priority:values.priority,
+    const body={customers:customers.map(item=>item.id),owner,contact,context:values.context,priority:values.priority,
       value:values.value,notes:values.notes,follow_up:readTime(values.follow_up),products};
     const serialized=JSON.stringify(body);
     if(operation.current?.body!==serialized)operation.current={body:serialized,key:crypto.randomUUID()};
@@ -108,23 +103,18 @@ export function CustomerLeadAssignment({db,organization,customers,membership,man
     } catch {setError('Unable to confirm the assignment. Retry with the same details.');}
     finally {pending.current=false;setBusy(false);}
   }
-  const sites=details?.related.filter(item=>item.kind==='site')??[];
   const suggested=customers.every(item=>customerSegment(item)==='Healthcare Institution')?contexts[0]:contexts[1];
   const reps=staff.filter(item=>item.id===owner||[item.name,item.designation,item.region].filter(Boolean).join(' ').toLowerCase().includes(staffFilter.toLowerCase()));
 
-  return <LeadDialog title={quick?quick==='site'?'Quick Add Site':'Quick Add Contact':'Assign Customer as Lead'} onClose={()=>{if(!busy)onClose();}}>
+  return <LeadDialog title={quick?'Quick Add Contact':'Assign Customer as Lead'} onClose={()=>{if(!busy)onClose();}}>
     <div className="lead-form">
       <ul className="records">{customers.map(item=><li key={item.id}><strong>{item.name}</strong> <span className="lead-badge">{customerSegment(item)}</span></li>)}</ul>
       <form hidden={Boolean(quick)} onSubmit={submit}>
         <div className="lead-form-grid">
           {single&&<>
-            <label>Site / Branch<select value={site} onChange={event=>setSite(event.target.value)} disabled={loading}>
-              <option value="">No site selected</option>{sites.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
-            </select></label>
             <label>Primary contact<select value={contact} onChange={event=>setContact(event.target.value)} disabled={loading}>
               <option value="">No contact selected</option>{details?.contacts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
             </select></label>
-            {canAddSite&&<button type="button" className="secondary" onClick={()=>setQuick('site')}>+ Quick Add Site</button>}
             {canAddContact&&<button type="button" className="secondary" onClick={()=>setQuick('contact')}>+ Quick Add Contact</button>}
           </>}
           {manage ? <>
@@ -151,14 +141,9 @@ export function CustomerLeadAssignment({db,organization,customers,membership,man
           <button disabled={busy||loading}>Assign {customers.length===1?'as Lead':`${customers.length} Leads`}</button></div>
       </form>
       {quick&&<form onSubmit={addRelated} className="lead-form-grid">
-        <label>{quick==='site'?'Site name':'Contact name'}<input name="name" required maxLength={200}/></label>
-        {quick==='site'?<>
-          <label>Address<input name="address" required maxLength={500}/></label>
-          <label>City<input name="city" maxLength={120}/></label><label>PIN code<input name="pin" maxLength={16}/></label>
-        </>:<>
+        <label>Contact name<input name="name" required maxLength={200}/></label>
           <label>Designation<input name="designation" maxLength={120}/></label>
           <label>Phone<input name="phone" type="tel" maxLength={30}/></label><label>Email<input name="email" type="email" maxLength={254}/></label>
-        </>}
         <div className="lead-form-actions lead-span"><button type="button" className="secondary" disabled={busy} onClick={()=>{setQuick(undefined);setError('');}}>Back</button>
           <button disabled={busy}>Save {quick}</button></div>
       </form>}

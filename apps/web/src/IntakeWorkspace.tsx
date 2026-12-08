@@ -56,15 +56,15 @@ const moduleForScreen:Partial<Record<Screen,string>>={
 const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks',demo:'demonstrations',product:'products'};
 const fieldScreens = new Set<Screen>(['attendance_session','visit_plan','visit','task']);
 const detailScreens = new Set<Screen>(['leads','visit','tenders','demo','product']);
-function readRoute():{screen:Screen;customerTab:'accounts'|'site'|'contact';name:string} {
+function readRoute():{screen:Screen;customerTab:'accounts'|'contact';name:string} {
   const [,slug,detail]=window.location.pathname.split('/');
   const saved=navigation.find(item=>(routes[item.id]??item.id)===slug||item.id===slug)?.id ?? 'home';
-  const customerTab=slug==='contacts'||detail==='contacts'?'contact':slug==='customer-sites'||detail==='sites'?'site':'accounts';
+  const customerTab=slug==='contacts'||detail==='contacts'?'contact':'accounts';
   return {screen:['hospitals','accounts','contacts','customer-sites','distributors'].includes(slug)?'accounts':saved,
     customerTab,name:detailScreens.has(saved)&&detail&&/^[0-9a-f-]{36}$/i.test(detail)?detail:''};
 }
 function routePath(screen:Screen,name:string,destination:Screen) {
-  if(screen==='accounts'&&(destination==='contact'||destination==='site'))return '/customers/'+(destination==='contact'?'contacts':'sites');
+  if(screen==='accounts'&&destination==='contact')return '/customers/contacts';
   return '/'+(routes[screen]??screen)+(detailScreens.has(screen)&&/^[0-9a-f-]{36}$/i.test(name)?'/'+name:'');
 }
 
@@ -79,7 +79,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const [quick,setQuick] = useState<QuickLaunch>();
   const quickId = useRef(0);
   const [screen, setScreen] = useState<Screen>(()=>readRoute().screen);
-  const [customerTab,setCustomerTab]=useState<'accounts'|'site'|'contact'>(()=>readRoute().customerTab);
+  const [customerTab,setCustomerTab]=useState<'accounts'|'contact'>(()=>readRoute().customerTab);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const searchInput=useRef<HTMLInputElement>(null);
@@ -153,7 +153,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   function go(destination: Screen, name = '', view: LeadView = 'all') {
     const customerSection=destination==='contact'||destination==='site'||destination==='distributors';
     const next=customerSection?'accounts':destination;
-    setCustomerTab(destination==='contact'||destination==='site'?destination:'accounts');
+    setCustomerTab(destination==='contact'?'contact':'accounts');
     const path=routePath(next,name,destination);
     if(window.location.pathname!==path)window.history.pushState(null,'',path);
     setScreen(next);setNotificationOpen(false);setQuick(undefined);
@@ -182,7 +182,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     if(access.admin)return true;
     const slug=moduleForScreen[item.id];
     return Boolean(slug&&(access.modules.includes(slug)||!access.userManagement&&
-      (item.permission&&permissions.has(item.permission)||item.id==='accounts'&&(permissions.has('site.read')||permissions.has('contact.read')))));
+      (item.permission&&permissions.has(item.permission)||item.id==='accounts'&&(permissions.has('contact.read')))));
   };
   const restricted=Boolean(selected&&!allowed(selected));
   const labelFor=(item:typeof navigation[number])=>item.id==='administration'&&!access?.userManagement?'Administration':item.label;
@@ -306,19 +306,17 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           logVisit={can('visit','visit.read')&&can('visit','visit.create') ? lead=>launch('check-in',lead) : undefined} />}
         {screen==='accounts'&&permissions&&<section aria-label="Customers">
           <nav className="lead-detail-tabs" aria-label="Customer workspace">
-            {([['accounts','Accounts','account.read'],['site','Sites & Branches','site.read'],['contact','Contacts','contact.read']] as const)
+            {([['accounts','Accounts','account.read'],['contact','Contacts','contact.read']] as const)
               .filter(([, , permission])=>permissions.has(permission)).map(([id,label])=>
                 <button key={id} type="button" className="secondary" aria-current={customerTab===id?'page':undefined}
                   onClick={()=>go(id)}>{label}</button>)}
           </nav>
-          {(customerTab==='site'||!permissions.has('account.read')&&!permissions.has('contact.read'))&&permissions.has('site.read') ?
-            <SalesField key={organization+'site'} db={db} organization={organization} kind="site"/>
-          : customerTab==='contact'&&permissions.has('contact.read')||!permissions.has('account.read') ?
+          {customerTab==='contact'&&permissions.has('contact.read')||!permissions.has('account.read') ?
             <CustomerWorkspace key={organization+'contact'+initialName} db={db} organization={organization} initialName={initialName}
               mode="contacts" quick={quick?.action==='add-contact'?quick.id:undefined} openLead={reference=>go('leads',reference)}/>
           : <CustomerWorkspace key={organization+initialName} db={db} organization={organization} initialName={initialName} mode="accounts" quick={quick?.action==='add-hospital'?quick.id:undefined}
               canAssign={permissions.has('lead.create')&&permissions.has('lead.read')} canManageLeads={permissions.has('lead.manage')}
-              canAddSite={permissions.has('site.create')&&permissions.has('site.read')}
+              isAdmin={access.admin}
               membership={current?.id} openLead={reference=>go('leads',reference)}/>}
         </section>}
         </>}

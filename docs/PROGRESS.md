@@ -444,3 +444,11 @@ The migration replayed from baseline in the test suite and was exercised on disp
 After the visual review, strengthened the mobile card surfaces and tightened the Admin filter toolbar. The final six focused Chrome cases passed at desktop, tablet and phone widths, including the complete four-module workflow and the no-overflow route checks. `git diff --check` passed.
 
 The production deployment applied the SQL originally reviewed as migration `20261207113518`. Supabase recorded it as `20261207115042`. The release filename matches the recorded version so future migration runs recognize the applied SQL.
+
+### 2026-12-08 — Customers ownership and Field Visits checkout
+
+M2 and M3.2 local acceptance after the established M1 gate. Customers now shows Accounts and Contacts, four scoped KPIs, a table with bulk Admin owner assignment, and a grouped 360° view. Doctors and Hospital are validated categories. The Doctor editor and detail display professional fields without exposing hospital metrics. Removed site navigation, create actions and detail sections while keeping legacy data and field links. Existing Manager direct-report scope follows active assigned owners. New salesperson visibility is tested for direct reads and shared lead and visit lookup boundaries.
+
+Migration `20261208064052_customer_owners_and_visit_evidence.sql` backfills primary owners in a non-destructive tenant-bound relation, protects direct reads, and adds an atomic audited idempotent owner command. Visit capture uses fresh high accuracy, retains private expiring GPS evidence, and does not require site verification. Checkout saves with only an outcome, including after unsuccessful capture. A location exception still marks missing evidence for review.
+
+Applied the migration to disposable PostgreSQL. `npm run check` passed 37 tests, TypeScript and the production build. Chrome passed the full field workflow at desktop, tablet and phone widths. The final desktop checks passed both bulk ownership and outcome-only checkout with failed GPS. QA navigation and the phone GPS permission regression also passed. `git diff --check` passed. No hosted changes were made. Next steps are migration-first rollout after authorization, verification with assigned pilot customers, and physical-device GPS validation.

@@ -3,7 +3,7 @@ import type { Json } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
 import { AutoNotes, PriorityPicker, ScheduleFields } from './FieldControls';
 import { LocationPreview, useLocationCapture } from './LocationCapture';
-import { locationErrors, type LocationResult } from './lib/geolocation';
+import { formatCoordinates, locationErrors, type LocationResult } from './lib/geolocation';
 import { LeadDialog } from './LeadEditor';
 import type { LeadDetail } from './leadModel';
 import type { FieldEdit } from './FieldEntryEditor';
@@ -30,40 +30,28 @@ const leadValueFormat=new Intl.NumberFormat('en-IN',{style:'currency',currency:'
 const notesInserts=['Brochure','Demo Unit','Quotation'];
 type SaveResult={id:string|null;lead?:{id:string;number:string}|null};
 
-function locationMessage(point:VisitLocation,radius:number) {
+function locationMessage(point:VisitLocation) {
   if(point.status==='permission_denied')return locationErrors[1];
   if(point.status==='timeout')return locationErrors[3];
   if(point.status==='unavailable')return locationErrors[2];
-  if(point.status==='outside_geofence')return `Outside ${radius}m geofence · ${Math.round(point.distanceToSiteMeters!)}m from hospital (${radius}m limit)`;
-  if(point.accuracyMeters!=null&&point.accuracyMeters>100)return `GPS accuracy too low · ±${Math.round(point.accuracyMeters)}m`;
   return '';
 }
-function LocationCard({point,radius,retry,exception,change,reason,changeReason,sitePending,targetReady}:{
-  point:VisitLocation;radius:number;retry:()=>void;exception:boolean;change:(value:boolean)=>void;reason:string;changeReason:(value:string)=>void;sitePending:boolean;targetReady:boolean;
+function LocationCard({point,retry,exception,change,reason,changeReason}:{
+  point:VisitLocation;retry:()=>void;exception:boolean;change:(value:boolean)=>void;reason:string;changeReason:(value:string)=>void;
 }) {
-  const awaiting=point.status==='awaiting_permission';
-  const acquiring=point.status==='acquiring'||awaiting;
-  const warning=acquiring?'':locationMessage(point,radius);
-  const hint=point.status==='permission_denied'?'Allow Location in this site’s browser settings.':
-    point.status==='unavailable'?'Check Location Services and use a secure HTTPS connection.':'';
-  const coordinates=(value:number,positive:string,negative:string)=>Math.abs(value).toFixed(4)+'° '+(value<0?negative:positive);
-  const position=point.latitude!=null&&point.longitude!=null
-    ? [point.distanceToSiteMeters==null?(!targetReady?'Choose a hospital to check distance':sitePending?'Checking site coordinates':'No site coordinates'):`${Math.round(point.distanceToSiteMeters)}m from hospital site`,
-      coordinates(point.latitude,'N','S')+', '+coordinates(point.longitude,'E','W')].join(' · ') : '';
-  const noSite=targetReady&&!sitePending&&!acquiring&&!warning&&point.distanceToSiteMeters===null;
-  const title=awaiting?'Allow location access to continue':acquiring?(point.accuracyMeters!=null?`Refining accuracy (±${Math.round(point.accuracyMeters)}m)…`:'Acquiring high-accuracy GPS lock…'):
-    warning||`GPS Locked · ±${Math.round(point.accuracyMeters!)}m accuracy`;
+  const acquiring=point.status==='acquiring';
+  const warning=locationMessage(point);
+  const hasFix=point.latitude!=null&&point.longitude!=null;
+  const title=acquiring?'Capturing GPS location…':warning||(hasFix?
+    `GPS captured · ±${Math.round(point.accuracyMeters!)}m accuracy`:'Location can be captured when you check in.');
   return <section className="visit-gps" data-tone={acquiring?'acquiring':warning?'warning':'locked'} aria-label="Location evidence">
     <div className="visit-gps-main">
       <span className="visit-gps-icon"><AviIcon name="satellite" size={23}/></span>
-      <div role="status"><strong>{title}{!acquiring&&!warning&&<span className="visit-gps-lock-dot" aria-hidden="true"/>}</strong>{position&&<p>{position}</p>}{hint&&<p>{hint}</p>}
-        {noSite&&<p>GPS will be saved with a location exception because the site could not be verified.</p>}
-      </div>
-      <button type="button" className="secondary" onClick={retry}><AviIcon name="refresh" size={14}/>{warning||awaiting?'Retry GPS':'Refresh'}</button>
+      <div role="status"><strong>{title}</strong>{hasFix&&<p>{formatCoordinates(point.latitude!,point.longitude!)}</p>}</div>
+      <button type="button" className="secondary" disabled={acquiring} onClick={retry}><AviIcon name="refresh" size={14}/>{warning?'Retry GPS':hasFix?'Refresh GPS':'Capture Location'}</button>
     </div>
-    {(warning||exception||acquiring)&&<label className="visit-exception">
-      <input type="checkbox" checked={exception} onChange={event=>change(event.target.checked)}/> Log Location Exception
-    </label>}
+    <label className="visit-exception"><input type="checkbox" checked={exception}
+      onChange={event=>change(event.target.checked)}/> Log Location Exception</label>
     {exception&&<label>Location exception reason (optional)<input maxLength={500}
       value={reason} onChange={event=>changeReason(event.target.value)} placeholder="e.g. Basement NICU"/></label>}
   </section>;
@@ -129,27 +117,18 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved,planning=false
   const selectedRefs=refAccount===account?refs:emptyReferences;
   const selectedSite=site ?? (selectedRefs.sites.length===1&&!plan ? selectedRefs.sites[0].id : '');
   const selectedAccount=selectedRefs.accounts.find(item=>item.id===account);
-  const activeSite=selectedSite?selectedRefs.sites.find(item=>item.id===selectedSite):
-    selectedAccount?.lat!=null&&selectedAccount.lon!=null?
-      {id:selectedAccount.id,name:selectedAccount.name,lat:selectedAccount.lat,lon:selectedAccount.lon}:undefined;
-  const radius=workspace.radius||500;
-  const {telemetry}=useResilientGeolocation(activeSite,radius,!planning);
-  const location=useLocationCapture();
+  const {telemetry}=useResilientGeolocation(undefined,workspace.radius||500,!planning);
+  const location=useLocationCapture(false,'visit');
   function directPoint(result:LocationResult):VisitLocation {
     if(result.permission!=='granted')return {status:result.permission==='denied'?'permission_denied':
       result.message===locationErrors[3]?'timeout':'unavailable',distanceToSiteMeters:null};
     const {latitude,longitude,accuracy,timestamp}=result.fix;
-    const distance=activeSite?.lat!=null&&activeSite.lon!=null?
-      distanceInMeters(latitude,longitude,activeSite.lat,activeSite.lon):null;
-    return {latitude,longitude,accuracyMeters:accuracy,capturedAt:timestamp,distanceToSiteMeters:distance,
-      status:distance!==null&&distance>radius?'outside_geofence':'locked'};
+    return {latitude,longitude,accuracyMeters:accuracy,capturedAt:timestamp,distanceToSiteMeters:null,status:'locked'};
   }
   const point:VisitLocation=location.capturing?{...telemetry,status:'acquiring'}:
     location.result?directPoint(location.result):telemetry;
-  const sitePending=Boolean(account&&(refAccount!==account||refError));
   const hasTarget=Boolean(plan||(mode==='provisional'?provisionalName.trim():target));
-  const warning=locationMessage(point,radius);
-  const canSubmit=hasTarget&&(planning||exception||!sitePending&&!location.capturing&&!warning)&&!addingContact&&!busy;
+  const canSubmit=hasTarget&&(planning||!location.capturing)&&!addingContact&&!busy;
   const activePurpose=purposes.find(([value])=>value===purpose);
   const shownPurposes=extraPurposes?purposes:purposes.slice(0,6);
   const accountTitle=selectedAccount?.name??target?.name??plan?.account_name??plan?.title;
@@ -229,24 +208,22 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved,planning=false
           input={...fields,starts_at:start,ends_at:new Date(startMs+duration*60_000).toISOString()};
         }else{
           let candidate=point;
-          if(!exception){
+          if(!exception&&(!location.result||location.result.permission==='granted')){
             const reading=await location.capture();
             if(!reading)return;
             candidate=directPoint(reading);
-            const warning=locationMessage(candidate,radius);
+            const warning=locationMessage(candidate);
             if(warning){setError(reading.permission==='granted'?warning:reading.message);return;}
           }
           const gps=candidate.latitude!=null&&candidate.longitude!=null&&candidate.accuracyMeters!=null&&candidate.capturedAt&&
             Date.now()-Date.parse(candidate.capturedAt)<180_000?
             {lat:candidate.latitude,lon:candidate.longitude,accuracy:candidate.accuracyMeters,captured_at:candidate.capturedAt}:null;
-          const missingSite=Boolean(gps&&candidate.distanceToSiteMeters===null);
-          const exceptionReason=exception||missingSite
+          const exceptionReason=exception
             ? writtenReason.length>=3?writtenReason:writtenReason?'Note: '+writtenReason:
-              locationMessage(candidate,radius)||(missingSite?'Site coordinates unavailable':'Location exception requested during check-in')
+              locationMessage(candidate)||'Location exception requested during check-in'
             : null;
           input={...fields,gps,permission:gps?'granted':candidate.status==='permission_denied'?'denied':'unavailable',
             exception:exceptionReason,latitude:gps?.lat??null,longitude:gps?.lon??null,gps_accuracy_m:gps?.accuracy??null,
-            distance_from_site_m:gps?candidate.distanceToSiteMeters:null,
             location_exception:Boolean(exceptionReason),location_exception_reason:exceptionReason};
         }
         request={key:crypto.randomUUID(),signature,input};
@@ -282,7 +259,7 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved,planning=false
   const recent=!query.trim()&&mode==='account'?choices.filter(item=>item.last_visit&&!nearby.some(entry=>entry.id===item.id)).slice(0,3):[];
   const cancel=()=>{if(!pending.current&&!contactPending.current)close();};
 
-  return <LeadDialog title={planning?"Plan Visit":"Check In to Visit"} subtitle={planning?"Schedule an upcoming hospital or institutional visit":"Record hospital visit & verify on-site presence"} className="visit-check-in" onClose={cancel}>
+  return <LeadDialog title={planning?"Plan Visit":"Check In to Visit"} subtitle={planning?"Schedule an upcoming hospital or institutional visit":"Record a hospital visit and capture your location"} className="visit-check-in" onClose={cancel}>
     <form className="visit-check-form" onSubmit={submit}>
       <div className="visit-check-body">
         {!plan&&<div className="visit-segments" role="group" aria-label="Visit target">
@@ -407,7 +384,7 @@ export function VisitCheckIn({db,org,edit,workspace,close,onSaved,planning=false
           </div>
         </>}
         {planning&&<LocationPreview label="Check Current Location"/>}
-        {!planning&&<LocationCard point={point} radius={radius} retry={()=>void location.capture()} sitePending={sitePending} targetReady={hasTarget}
+        {!planning&&<LocationCard point={point} retry={()=>void location.capture()}
           exception={exception} change={setException} reason={reason} changeReason={setReason}/>}
         {error&&<p role="alert" className="error">{error}</p>}
       </div>

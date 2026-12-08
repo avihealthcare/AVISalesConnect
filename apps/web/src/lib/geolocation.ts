@@ -42,14 +42,16 @@ export async function queryLocationPermission() {
 }
 
 const high = { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 };
+const visitHigh = { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 };
 const network = { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 };
 
-export function captureCurrentLocation(signal?: AbortSignal): Promise<LocationResult> {
+export function captureCurrentLocation(signal?: AbortSignal, mode: 'standard'|'visit' = 'standard'): Promise<LocationResult> {
   if (typeof window === 'undefined' || !window.isSecureContext)
     return Promise.resolve({ permission: 'unavailable', message: 'Location requires the secure HTTPS SalesConnect site.' });
   const geo = navigator.geolocation;
   if (!geo) return Promise.resolve({ permission: 'unavailable', message: locationErrors[2] });
 
+  const initial = mode==='visit'?visitHigh:high;
   return new Promise(resolve => {
     let timer: ReturnType<typeof setTimeout>;
     let attempt = 0;
@@ -68,7 +70,7 @@ export function captureCurrentLocation(signal?: AbortSignal): Promise<LocationRe
       function failure(code: number) {
         if (!current()) return;
         clearTimeout(timer);
-        if (options === high && (code === 2 || code === 3)) request(network);
+        if (options === initial && (code === 2 || code === 3)) request(network);
         else finish({ permission: code === 1 ? 'denied' : 'unavailable',
           message: code === 1 ? locationErrors[1] : code === 3 ? locationErrors[3] : locationErrors[2] });
       }
@@ -76,7 +78,7 @@ export function captureCurrentLocation(signal?: AbortSignal): Promise<LocationRe
       try {
         geo.getCurrentPosition(position => {
           if (!current()) return;
-          const fix = readLocationFix(position, options.maximumAge!);
+          const fix = readLocationFix(position, Math.max(1000,options.maximumAge!));
           if (fix) finish({ permission: 'granted', fix });
           else failure(2);
         }, error => failure(error.code), options);
@@ -86,6 +88,6 @@ export function captureCurrentLocation(signal?: AbortSignal): Promise<LocationRe
     }
     if (signal?.aborted) { abort(); return; }
     signal?.addEventListener('abort', abort, { once: true });
-    request(high);
+    request(initial);
   });
 }

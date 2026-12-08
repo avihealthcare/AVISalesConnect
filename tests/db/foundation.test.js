@@ -438,21 +438,53 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const picker=await customerRead({kind:'contact_choices',search:'mumbai'});
     assert.ok(picker.some(account=>account.id===west.id&&account.departments.some(d=>d.key==='nicu')));
     const masterOwner=(await customerRead({},west.id)).owner;
-    const scopedContactRole=crypto.randomUUID();
+    const scopedContactRole=crypto.randomUUID(), scopedContactSession=crypto.randomUUID();
     await db.exec(`reset role;
+      insert into auth.sessions(id,user_id,aal) values ('${scopedContactSession}','${u3}','aal1');
       insert into public.roles(id,organization_id,code,name) values ('${scopedContactRole}','${o1}','customer_fixture','Synthetic account reader');
-      insert into public.role_permissions values ('${o1}','${scopedContactRole}','account.read'),('${o1}','${scopedContactRole}','contact.read');
+      insert into public.role_permissions(organization_id,role_id,permission_code)
+      select '${o1}','${scopedContactRole}',code from public.permissions
+      where code in ('account.read','contact.read','lead.read','visit.read','visit.create');
       insert into public.member_roles(organization_id,membership_id,role_id,effective_from)
         values ('${o1}','${m3}','${scopedContactRole}',now());
       insert into private.crm_record_shares(organization_id,resource_id,resource_type,owner_membership_id,recipient_membership_id,expires_at)
         values ('${o1}','${east.id}','account','${masterOwner}','${m3}',now()+interval '1 day');
       set role authenticated;
-      select set_config('request.jwt.claim.sub','${u3}',false);`);
+      select set_config('request.jwt.claim.sub','${u3}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${scopedContactSession}"}',false);`);
+    await assert.rejects(customerRead({kind:'contacts'},linked.id),{code:'PT404'});
+    await assert.rejects(customerWrite('assign_owners',{accounts:[east.id],owners:[m3],mode:'add'}),{code:'42501'});
+    assert.equal((await db.query('select id from public.accounts where id=$1',[east.id])).rows.length,0);
+    await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${adminSession}"}',false);`);
+    const doctors=await customerWrite('create',{fields:{name:'Synthetic doctor',category:'Doctors',status:'Active',specialization:'Neonatology'}});
+    const hospital=await customerWrite('create',{fields:{name:'Synthetic customer taxonomy hospital',category:'Hospital',status:'Active',beds:'120'}});
+    const key=crypto.randomUUID(), assignment={accounts:[east.id,doctors.id],owners:[m3],mode:'add'};
+    assert.deepEqual(await customerWrite('assign_owners',assignment,key),{updated:2});
+    assert.deepEqual(await customerWrite('assign_owners',assignment,key),{updated:2});
+    assert.equal((await customerRead({},east.id)).owners.length,2);
+    await assert.rejects(customerWrite('assign_owners',{accounts:[east.id,hospital.id],owners:[m2],mode:'replace'}),{code:'22023'});
+    await db.exec(`select set_config('request.jwt.claim.sub','${u3}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${scopedContactSession}"}',false);`);
+    assert.equal((await db.query('select id from public.accounts where id=$1',[east.id])).rows.length,1);
+    assert.equal((await customerRead({},doctors.id)).details.specialization,'Neonatology');
+    const leadAccounts=(await db.query("select public.read_lead_management($1,'{}') as data",[o1])).rows[0].data.accounts;
+    assert.ok(leadAccounts.some(account=>account.id===east.id));
+    assert.ok(!leadAccounts.some(account=>account.id===hospital.id));
+    const visitAccounts=(await db.query("select public.visit_check_in_targets($1,'account','Synthetic') as data",[o1])).rows[0].data;
+    assert.ok(visitAccounts.some(account=>account.id===east.id));
+    assert.ok(!visitAccounts.some(account=>account.id===hospital.id));
+    assert.equal((await db.query('select public.enterprise_customer_directory($1,$2) as listing',[o1,{category:'Doctors'}]))
+      .rows[0].listing.rows[0].id,doctors.id);
+    await assert.rejects(customerRead({},hospital.id),{code:'PT404'});
     const scopedContact=await customerRead({kind:'contacts'},linked.id);
     assert.deepEqual(scopedContact.accounts.map(a=>a.id),[east.id]);
     assert.equal(scopedContact.can_edit,false);
     await assert.rejects(customerRead({},west.id),{code:'PT404'});
-    await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);`);
+    await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${adminSession}"}',false);`);
+    await customerWrite('assign_owners',{accounts:[doctors.id],owners:[m3],mode:'replace'});
+    assert.equal((await customerRead({},doctors.id)).owner,m3);
     await customerWrite('contact_edit',{...contactBody,id:linked.id,version:person.version,links:[contactBody.links[0]]});
     assert.equal((await customerRead({},east.id)).contacts.length,0);
     const fileStage = () => db.query("select public.reserve_file_stage($1,$2,$3,'Synthetic card.pdf','business_document','application/pdf',100) as id",
@@ -564,12 +596,13 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal((await fieldRead('visit')).rows.find(item=>item.id===temporaryVisit.id).details.location_review.reason,'Synthetic review confirmed');
     const adminVisit=await fieldAction('visit','start',{title:'Synthetic visit for attachments',purpose:'Other',
       account:west.id,gps:{lat:19.075,lon:72.8777,accuracy:14,captured_at:new Date().toISOString()}});
-    const accountGeofence=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id).details.start_evidence;
-    assert.equal(accountGeofence.verdict,'Verified On-Site');
-    assert.equal(accountGeofence.distance_meters,0);
+    const accountEvidence=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id).details.start_evidence;
+    assert.equal(accountEvidence.verdict,'GPS captured');
+    assert.equal(accountEvidence.distance_meters,null);
     assert.ok((await db.query("select public.reserve_file_stage($1,$2,$3,'Synthetic visit.pdf','business_document','application/pdf',50) as id",
       [o1,adminVisit.id,crypto.randomUUID()])).rows[0].id);
     assert.equal((await db.query('select status from public.crm_record_files($1,$2,0)',[o1,adminVisit.id])).rows[0].status,'Pending upload');
+    await assert.rejects(fieldAction('visit','finish',{id:adminVisit.id,version:1}),{code:'22023'});
     const relatedLeads=[];
     for(const name of ['Synthetic visit inquiry A','Synthetic visit inquiry B']){
       relatedLeads.push(await leadCommand('create',{fields:{customer:name,account:west.id,source:'hospital_visit',
@@ -581,6 +614,13 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       new_lead:true,next_action:'Send demonstration details',follow_up:new Date(Date.now()+86_400_000).toISOString()});
     assert.ok(visitReport.lead?.id);
     const linkedVisit=(await fieldRead('visit')).rows.find(row=>row.id===adminVisit.id);
+    const outcomeOnlyVisit=await fieldAction('visit','start',{account:doctors.id,title:'Synthetic unregistered location',purpose:'Other',
+      gps:{lat:12.9,lon:77.5,accuracy:16,captured_at:new Date().toISOString()}});
+    await fieldAction('visit','finish',{id:outcomeOnlyVisit.id,version:1,outcome:'No Decision'});
+    const outcomeOnly=(await fieldRead('visit')).rows.find(item=>item.id===outcomeOnlyVisit.id);
+    assert.ok(outcomeOnly.ended_at);
+    assert.equal(outcomeOnly.details.start_evidence.verdict,'GPS captured');
+    assert.equal(outcomeOnly.details.end_evidence.verdict,'Location Exception');
     assert.deepEqual(new Set(linkedVisit.lead_ids),new Set([...relatedLeads.map(lead=>lead.id),visitReport.lead.id]));
     assert.equal((await fieldRead('task')).rows.filter(row=>row.parent_id===adminVisit.id&&row.title==='Send demonstration details').length,1);
     await fieldAction('attendance_session','review',{id:correction.id,status:'Approved',reason:'Checked with the supervisor'});

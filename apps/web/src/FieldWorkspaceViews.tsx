@@ -96,7 +96,7 @@ function VisitDetails({entry,workspace,db,org,close}:{entry:Entry;workspace:Fiel
         ['Requirements',entry.details.requirements],['Competitor information',entry.details.competition],['Next action',entry.details.next_action],
         ['Follow-up',entry.details.follow_up?dateTime(entry.details.follow_up)+' IST':null],['Preparation notes',entry.details.notes],
         ['GPS exception',entry.details.start_evidence?.exception],['Check-out GPS exception',entry.details.end_evidence?.exception],
-        ['Location review',entry.details.location_review&&Object.values(entry.details.location_review).join(' · ')],
+        ['Checkout notes',entry.details.checkout_notes],['Location review',entry.details.location_review&&Object.values(entry.details.location_review).join(' · ')],
       ].filter(([,value])=>value!=null&&value!=='').map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
     {entry.details.end_evidence&&<p>Check-out <EvidenceBadge evidence={entry.details.end_evidence}/></p>}

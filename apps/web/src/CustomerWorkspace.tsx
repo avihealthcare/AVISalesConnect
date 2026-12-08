@@ -1,32 +1,32 @@
 import { ProvisionalCustomer } from './ProvisionalCustomer';
 import { FieldLinkedRecords } from './FieldLinkedRecords';
 import { DemoHistory } from './DemoHistory';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import {CustomerImport} from './CustomerImport';
 import {CustomerLeadAssignment} from './CustomerLeadAssignment';
 import {downloadWorkbook} from './spreadsheets';
 import {LeadDialog} from './LeadEditor';
+import { CustomerOwners, OwnerChips } from './CustomerOwners';
 import { CustomerEditor, ContactEditor } from './CustomerEditors';
 import { AviIcon } from './AviIcon';
 import { RecordFiles } from './RecordFiles';
 import { commandError, dateTime, money, readFields } from './leadModel';
-import { accountSegments, accountLifecycles, accountSubtypes, customerSegment, telephone, waLink, type Contact, type Customer, type CustomerInfo, type Directory } from './customerModel';
+import { accountSegments, accountLifecycles, accountOwners, customerCategories, customerSegment, doctorFields, telephone, waLink, type Contact, type Customer, type CustomerInfo, type Directory } from './customerModel';
 
-const customerTabs=['Overview','Sites & Branches','Contacts','Leads & Opportunities','Field Visits','Demonstrations','Payments','Documents','Activity Timeline'];
+const customerTabs=['Overview','Contacts','Leads & Opportunities','Field Visits','Demonstrations','Payments','Documents','Activity Timeline'];
 const relation = new Map([
   ['Field Visits',['visit']],
-  ['Demonstrations',['demo']],['Payments',['Receipt']],['Sites & Branches',['site']],
+  ['Demonstrations',['demo']],['Payments',['Receipt']],
 ]);
 const auditLabels: Record<string,string> = {'account.create':'Customer created','customer.create':'Customer created',
-  'customer.edit':'Customer profile updated','customer.department':'Department added','resource.owner.transfer':'Salesperson reassigned'};
-const kindLabels: Record<string,string> = {visit:'Field visit',demo:'Demonstration',
-  site:'Customer site'};
+  'customer.edit':'Customer profile updated','customer.department':'Department added','resource.owner.transfer':'Salesperson reassigned','customer.assign_owners':'Account owners updated'};
+const kindLabels: Record<string,string> = {visit:'Field visit',demo:'Demonstration'};
 
-type Props = { db:SupabaseClient<Database>; organization:string; mode:'accounts'|'distributors'|'contacts'; initialName?:string;quick?:number; openLead:(reference:string)=>void;canAssign?:boolean;canManageLeads?:boolean;canAddSite?:boolean;membership?:string };
+type Props = { db:SupabaseClient<Database>; organization:string; mode:'accounts'|'distributors'|'contacts'; initialName?:string;quick?:number; openLead:(reference:string)=>void;canAssign?:boolean;canManageLeads?:boolean;isAdmin?:boolean;membership?:string };
 type Destination = {kind:'accounts'|'contacts';id:string};
-type Modal = 'create'|'edit'|'contact_create'|'contact_edit'|'site'|'import';
+type Modal = 'create'|'edit'|'contact_create'|'contact_edit'|'import';
 
 function contactActions(contact: Contact) {
   const mobile=telephone(contact.details.phone);
@@ -45,7 +45,7 @@ function Facts({ entries }: { entries: [string,string|null|undefined][] }) {
   return <dl className="lead-facts">{entries.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'—'}</dd></div>)}</dl>;
 }
 
-export function CustomerWorkspace({ db, organization, mode, initialName='', quick, openLead, canAssign=false,canManageLeads=false,canAddSite=false,membership }: Props) {
+export function CustomerWorkspace({ db, organization, mode, initialName='', quick, openLead, canAssign=false,canManageLeads=false,isAdmin=false,membership }: Props) {
   const [search,setSearch]=useState(initialName);
   const [category,setCategory]=useState('');
   const [status,setStatus]=useState('');
@@ -53,6 +53,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
   const [state,setState]=useState('');
   const [owner,setOwner]=useState('');
   const [selection,setSelection]=useState<Customer[]>([]);
+  const [assignOwners,setAssignOwners]=useState<Customer[]>();
   const [assigning,setAssigning]=useState<Customer[]>();
   const [created,setCreated]=useState<{id:string;number:string}[]>([]);
   const [actionCustomer,setActionCustomer]=useState<Customer>();
@@ -82,7 +83,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
     setLoading(true);setLoadingError('');
     const timer=window.setTimeout(()=>{
       const request=mode==='accounts'?db.rpc('enterprise_customer_directory',{p_org:organization,
-        p_query:{search:search.trim(),segment:category,lifecycle:status,subtype:subType,state,owner,offset:page*25}})
+        p_query:{search:search.trim(),...(accountSegments.some(value=>value===category)?{segment:category}:{category}),lifecycle:status,subtype:subType,state,owner,offset:page*25}})
         :db.rpc('read_customer_master',{p_org:organization,p_query:{kind:directoryKind,search:search.trim(),offset:page*25,distributors:mode==='distributors'}});
       void request.then(result=>{
         if (!live) return;
@@ -145,13 +146,13 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
   const heading=mode==='contacts'?'Contacts':mode==='distributors'?'Distributors':'Customers & Partners';
   const toggle=(record:Customer)=>setSelection(current=>current.some(item=>item.id===record.id)
     ? current.filter(item=>item.id!==record.id) : current.length<25?[...current,record]:current);
-  function addFor(next:'site'|'contact_create',item:Customer) {setActionCustomer(item);edit(next);}
+  function addFor(next:'contact_create'|'edit',item:Customer) {setActionCustomer(item);edit(next);}
   async function exportCustomers(rows:Customer[]) {
     if(!listing?.manage||exportBusy||!rows.length)return;
     setExportBusy(true);setError('');
     try {await downloadWorkbook([['Account','Category','Subtype','Lifecycle','City','State','GSTIN','Account owner'],
       ...rows.map(item=>[item.name,customerSegment(item),item.subtype??item.category,item.lifecycle??item.status,
-        item.city,item.state,item.details.gstin??'',item.owner_name])],'Customers','salesconnect-customers.xlsx');}
+        item.city,item.state,item.details.gstin??'',accountOwners(item).map(person=>person.name).join(', ')])],'Customers','salesconnect-customers.xlsx');}
     catch {setError('Unable to export the selected customer records.');}
     finally {setExportBusy(false);}
   }
@@ -167,7 +168,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
       </div>
     </div>}
     {!destination&&listing?.summary&&<div className="avi-kpis" aria-label="Customer summary">
-      {([['total','Total Accounts'],['healthcare','Hospitals & Clinics'],['partners','Dealers & Distributors'],['active','Active Accounts']] as const)
+      {([['total','Total Accounts'],['hospitals','Hospitals'],['doctors','Doctors'],['active','Active Accounts']] as const)
         .map(([key,label])=><div key={key} className="panel avi-kpi"><span>{label}</span><strong>{listing.summary?.[key]??0}</strong></div>)}
     </div>}
     {created.length>0&&<div role="status" className="lead-feedback">{created.length===1?'Lead assigned.':`${created.length} leads assigned.`}
@@ -179,9 +180,8 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
     {loadingError ? <p role="alert">{loadingError} <button className="link" onClick={()=>refresh(value=>value+1)}>Retry</button></p>
       : customer ? <CustomerDetail db={db} organization={organization} record={customer} tab={tab} setTab={setTab}
         open={open} edit={()=>edit('edit')} addContact={listing?.can_contact?()=>addFor('contact_create',customer):undefined}
-        addSite={canAddSite?()=>addFor('site',customer):undefined} assign={canAssign?()=>setAssigning([customer]):undefined}
-        addDepartment={async input=>save('department',input)} saveOverview={input=>save('edit',input)}
-        staff={listing?.manage?listing.staff:[]} busy={busy} openLead={openLead} refresh={()=>refresh(value=>value+1)}/>
+        assignOwners={isAdmin?()=>setAssignOwners([customer]):undefined} assign={canAssign?()=>setAssigning([customer]):undefined}
+        addDepartment={async input=>save('department',input)} busy={busy} openLead={openLead} refresh={()=>refresh(value=>value+1)}/>
       : contact ? <ContactDetail db={db} organization={organization} record={contact} tab={tab} setTab={setTab}
         openCustomer={id=>open('accounts',id)} onEdit={()=>edit('contact_edit')} />
       : destination ? <p role="status">Loading record…</p>
@@ -198,7 +198,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
           <div className="avi-directory-filters">
             {mode==='accounts'&&<>
               <select aria-label="Category" value={category} onChange={event=>{filters(setCategory,event.target.value);setSubType('');}}>
-                <option value="">All categories</option>{accountSegments.map(item=><option key={item}>{item}</option>)}</select>
+                <option value="">All categories</option>{[...accountSegments,...customerCategories].map(item=><option key={item}>{item}</option>)}</select>
               <select aria-label="Sub-Type" value={subType} onChange={event=>filters(setSubType,event.target.value)}>
                 <option value="">All sub-types</option>{listing?.subtypes?.map(item=><option key={item}>{item}</option>)}</select>
               <select aria-label="Lifecycle Stage" value={status} onChange={event=>filters(setStatus,event.target.value)}>
@@ -218,11 +218,18 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
         {mode==='contacts'
           ? <ContactTable contacts={(listing?.rows.slice(0,25)??[]) as Contact[]} loading={loading} open={id=>open('contacts',id)} />
           : <CustomerTable customers={(listing?.rows.slice(0,25)??[]) as Customer[]} loading={loading} open={id=>open('accounts',id)}
-              selected={selection} toggle={canAssign||listing?.manage?toggle:undefined} assign={canAssign?item=>setAssigning([item]):undefined}
-              addSite={canAddSite?item=>addFor('site',item):undefined}
+              selected={selection} toggle={isAdmin?toggle:undefined} assign={canAssign?item=>setAssigning([item]):undefined}
+              selectPage={isAdmin?()=>{
+                const pageRows=(listing?.rows.slice(0,25)??[]) as Customer[];
+                setSelection(current=>pageRows.every(item=>current.some(row=>row.id===item.id))?
+                  current.filter(row=>!pageRows.some(item=>item.id===row.id)):pageRows);
+              }:undefined}
+              edit={item=>{open('accounts',item.id);edit('edit');}}
+              canEdit={item=>Boolean(listing?.manage||listing?.can_create&&item.owner===membership)}
               addContact={listing?.can_contact?item=>addFor('contact_create',item):undefined}/>}
-        {selection.length>0&&<div className="lead-selection customer-selection"><strong>{selection.length} selected</strong>
-          {canAssign&&<button type="button" onClick={()=>setAssigning(selection)}>Assign to User as Lead</button>}
+        {isAdmin&&selection.length>0&&<div className="lead-selection customer-selection"><strong>{selection.length} selected</strong>
+          <button type="button" onClick={()=>setAssignOwners(selection)}>Assign Account Owners</button>
+          {canAssign&&<button className="secondary" type="button" onClick={()=>setAssigning(selection)}>Assign as Lead</button>}
           {listing?.manage&&<button className="secondary" type="button" disabled={exportBusy} onClick={()=>void exportCustomers(selection)}>Export Selected</button>}
           <button className="secondary" type="button" onClick={()=>setSelection([])}>Clear selection</button>
         </div>}
@@ -232,16 +239,16 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
           <button className="secondary" disabled={listing.rows.length<=25||loading} onClick={()=>setPage(value=>value+1)}>Next</button>
         </div>}
       </section>}
-    {listing&&(modal==='create'||modal==='edit')&&<CustomerEditor workspace={listing} record={modal==='edit'?customer:undefined}
+    {listing&&(modal==='create'||modal==='edit'&&customer)&&<CustomerEditor workspace={listing} record={modal==='edit'?customer:undefined}
       distributors={mode==='distributors'} busy={busy} error={error} close={()=>setModal(undefined)} save={input=>save(modal,input)}/>}
     {listing&&(modal==='contact_create'||modal==='contact_edit')&&<ContactEditor db={db} organization={organization} workspace={listing} customer={customer} account={actionCustomer} record={modal==='contact_edit'?contact:undefined}
       busy={busy} error={error} close={()=>{setModal(undefined);setActionCustomer(undefined);}} save={input=>save(modal,input)}/>}
     {modal==='import'&&listing?.can_create&&<CustomerImport db={db} organization={organization} close={()=>setModal(undefined)} refresh={()=>refresh(value=>value+1)}/>}
-    {modal==='site'&&actionCustomer&&<CustomerSiteDialog db={db} organization={organization} customer={actionCustomer}
-      close={()=>{setModal(undefined);setActionCustomer(undefined);}}
-      saved={()=>{setModal(undefined);setActionCustomer(undefined);refresh(value=>value+1);setNotice('Site added.');}}/>}
+    {assignOwners&&isAdmin&&<CustomerOwners db={db} organization={organization} customers={assignOwners}
+      staff={listing?.owner_staff??[]} close={()=>setAssignOwners(undefined)}
+      saved={count=>{setAssignOwners(undefined);setSelection([]);refresh(value=>value+1);setNotice(`Account owners updated for ${count} ${count===1?'customer':'customers'}.`);}}/>}
     {assigning&&<CustomerLeadAssignment db={db} organization={organization} customers={assigning} membership={membership} manage={canManageLeads}
-      canAddSite={canAddSite} canAddContact={Boolean(listing?.can_contact)} onClose={()=>setAssigning(undefined)}
+      canAddContact={Boolean(listing?.can_contact)} onClose={()=>setAssigning(undefined)}
       onSaved={leads=>{setCreated(leads);setAssigning(undefined);setSelection([]);refresh(value=>value+1);}}/>}
   </div>;
 }
@@ -252,81 +259,36 @@ function DirectoryPlaceholders({ loading, columns }: { loading:boolean; columns:
   </tr>) : <tr><td colSpan={columns}><div className="lead-empty"><h2>No matching records</h2></div></td></tr>;
 }
 
-function CustomerTable({customers,open,loading=false,selected=[],toggle,assign,addSite,addContact}: {
+function CustomerTable({customers,open,loading=false,selected=[],toggle,selectPage,assign,edit,canEdit,addContact}: {
   customers:Customer[];open:(id:string)=>void;loading?:boolean;selected?:Customer[];
-  toggle?:(record:Customer)=>void;assign?:(record:Customer)=>void;addSite?:(record:Customer)=>void;addContact?:(record:Customer)=>void;
+  toggle?:(record:Customer)=>void;selectPage?:()=>void;assign?:(record:Customer)=>void;edit?:(record:Customer)=>void;canEdit?:(record:Customer)=>boolean;addContact?:(record:Customer)=>void;
 }) {
   return <div className="avi-data-table table-scroll"><table className="lead-table customer-accounts-table"><thead><tr>
-    {toggle&&<th scope="col">Select</th>}<th scope="col">Account Name</th><th scope="col">Primary City &amp; State</th>
-    <th scope="col">Sites / Branches</th><th scope="col">Primary Contact</th><th scope="col">Active Leads / Deals</th>
+    {toggle&&<th scope="col"><input type="checkbox" aria-label="Select all on page" disabled={loading||!customers.length}
+      checked={Boolean(customers.length&&customers.every(item=>selected.some(row=>row.id===item.id)))}
+      ref={input=>{if(input)input.indeterminate=customers.some(item=>selected.some(row=>row.id===item.id))&&!input.checked;}}
+      onChange={selectPage}/></th>}<th scope="col">Account Name</th><th scope="col">Primary City &amp; State</th>
+    <th scope="col">Primary Contact</th><th scope="col">Active Leads / Deals</th>
     <th scope="col">Account Owner</th><th scope="col">Actions</th>
-  </tr></thead><tbody>{loading||!customers.length?<DirectoryPlaceholders loading={loading} columns={toggle?8:7}/>:customers.map(customer=><tr key={customer.id}>
+  </tr></thead><tbody>{loading||!customers.length?<DirectoryPlaceholders loading={loading} columns={toggle?7:6}/>:customers.map(customer=><tr key={customer.id} data-selected={selected.some(item=>item.id===customer.id)}>
     {toggle&&<td><input type="checkbox" aria-label={`Select ${customer.name}`} checked={selected.some(item=>item.id===customer.id)}
       disabled={selected.length>=25&&!selected.some(item=>item.id===customer.id)} onChange={()=>toggle(customer)}/></td>}
     <td><button className="link lead-customer" onClick={()=>open(customer.id)}>{customer.name}</button><small>{customer.number} · {customer.subtype??customer.category}</small>
       <span className="lead-badge" data-tone={customerSegment(customer)==='Dealer / Distributor'?'warm':'active'}>{customerSegment(customer)}</span></td>
     <td>{[customer.city,customer.state].filter(Boolean).join(', ')||'—'}</td>
-    <td>{customer.site_count==null?'—':`${customer.site_count} ${customer.site_count===1?'site':'sites'}`}</td>
     <td>{customer.primary_contact?.name??'—'}<small>{customer.primary_contact?.designation}</small><small>{customer.primary_contact?.phone}</small></td>
-    <td>{customer.active_count??'—'}</td><td>{customer.owner_name??'Unassigned'}</td>
+    <td>{customer.active_count??'—'}</td><td><OwnerChips owners={accountOwners(customer)}/></td>
     <td><div className="customer-row-actions" aria-label={`Actions for ${customer.name}`}>
-      <button className="link" onClick={()=>open(customer.id)}>View 360° Record</button>
-      {assign&&<button className="link" onClick={()=>assign(customer)}>Assign as Lead</button>}
-      {addSite&&<button className="link" onClick={()=>addSite(customer)}>Add Site</button>}
-      {addContact&&<button className="link" onClick={()=>addContact(customer)}>Add Contact</button>}
+      <button className="secondary" onClick={()=>open(customer.id)}>View 360°</button>
+      {(assign||addContact||canEdit?.(customer))&&<details className="avi-action-menu"><summary aria-label={`More actions for ${customer.name}`}>⋮</summary><div>
+        {assign&&<button className="secondary" onClick={()=>assign(customer)}>Assign as Lead</button>}
+        {addContact&&<button className="secondary" onClick={()=>addContact(customer)}>Add Contact</button>}
+        {edit&&canEdit?.(customer)&&<button className="secondary" onClick={()=>edit(customer)}>Edit</button>}
+      </div></details>}
     </div></td>
   </tr>)}</tbody></table></div>;
 }
 
-function CustomerSiteDialog({db,organization,customer,close,saved}:{
-  db:SupabaseClient<Database>;organization:string;customer:Customer;close:()=>void;saved:()=>void;
-}) {
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [account,setAccount]=useState(customer.id);
-  const [accounts,setAccounts]=useState<{id:string;title:string}[]>([{id:customer.id,title:customer.name}]);
-  useEffect(()=>{
-    let current=true;
-    void db.rpc('read_sales_field',{p_org:organization,p_kind:'site',p_offset:0}).then(result=>{
-      if(!current||result.error)return;
-      const visible=(result.data as {parents?:{id:string;title:string}[]}|null)?.parents??[];
-      setAccounts(visible.some(option=>option.id===customer.id)?visible:[{id:customer.id,title:customer.name},...visible]);
-    });
-    return ()=>{current=false;};
-  },[db,organization,customer.id,customer.name]);
-  const operation=useRef<{body:string;key:string}|undefined>(undefined);
-  return <LeadDialog title={`Add Site · ${customer.name}`} onClose={()=>{if(!busy)close();}}>
-    <form className="lead-form" onSubmit={async event=>{
-      event.preventDefault();if(busy)return;setBusy(true);setError('');
-      const {name,...details}=readFields(event.currentTarget);
-      const data={title:name,parent_id:account,details};
-      const body=JSON.stringify(data);
-      if(operation.current?.body!==body)operation.current={body,key:crypto.randomUUID()};
-      try {
-        const result=await db.rpc('run_sales_field',{p_org:organization,p_kind:'site',p_action:'create',p_key:operation.current.key,p_data:data});
-        if(result.error)setError(result.error.message);else saved();
-      } catch {setError('Unable to confirm the site save. Retry with the same details.');}
-      finally {setBusy(false);}
-    }}>
-      <div className="lead-form-grid">
-        <label>Customer / Account<select value={account} required onChange={event=>setAccount(event.target.value)}>
-          {accounts.map(option=><option key={option.id} value={option.id}>{option.title}</option>)}
-        </select></label>
-        <label>Site name<input name="name" required maxLength={200}/></label>
-        <label>Site type<select name="site_type"><option>Hospital Campus</option><option>Clinic Branch</option><option>Registered Office</option><option>Warehouse / Godown</option><option>Service Center</option></select></label>
-        <label className="lead-span">Address<input name="address" required maxLength={500}/></label>
-        <label>City<input name="city" maxLength={120}/></label><label>State<input name="state" maxLength={120}/></label>
-        <label>PIN code<input name="pin" maxLength={16}/></label>
-        <label>Site latitude<input name="latitude" type="number" min={-90} max={90} step="any"/></label>
-        <label>Site longitude<input name="longitude" type="number" min={-180} max={180} step="any"/></label>
-        {account===customer.id&&customerSegment(customer)==='Healthcare Institution'&&<label>Bed capacity<input name="beds" type="number" min="0" max="999999"/></label>}
-        <label>Primary site<select name="is_primary"><option value="false">No</option><option value="true">Yes</option></select></label>
-      </div>
-      {error&&<p className="error" role="alert">{error}</p>}
-      <div className="lead-form-actions"><button type="button" className="secondary" onClick={close} disabled={busy}>Cancel</button><button disabled={busy}>Save site</button></div>
-    </form>
-  </LeadDialog>;
-}
 function ContactTable({ contacts, open, loading = false }: { contacts:Contact[];open:(id:string)=>void;loading?:boolean }) {
   return <div className="avi-data-table table-scroll"><table className="lead-table customer-contact-table"><thead><tr>
     <th scope="col">Contact</th><th scope="col">Organisations</th><th scope="col">Decision-making role</th><th scope="col">Contact methods</th>
@@ -337,10 +299,10 @@ function ContactTable({ contacts, open, loading = false }: { contacts:Contact[];
   </tr>)}</tbody></table></div>;
 }
 
-function CustomerDetail({ db, organization, record, tab, setTab, open, edit, addContact, addSite, assign, addDepartment, saveOverview, staff, busy, openLead, refresh }: {
+function CustomerDetail({ db, organization, record, tab, setTab, open, edit, addContact, assignOwners, assign, addDepartment, busy, openLead, refresh }: {
   db:SupabaseClient<Database>;organization:string;record:CustomerInfo;tab:string;setTab:(tab:string)=>void;
-  open:(kind:Destination['kind'],id:string)=>void;edit:()=>void;addContact?:()=>void;addSite?:()=>void;assign?:()=>void;
-  addDepartment:(input:Json)=>Promise<boolean>;saveOverview:(input:Json)=>Promise<boolean>;staff:Directory['staff'];busy:boolean;openLead:(reference:string)=>void;refresh:()=>void;
+  open:(kind:Destination['kind'],id:string)=>void;edit:()=>void;addContact?:()=>void;assignOwners?:()=>void;assign?:()=>void;
+  addDepartment:(input:Json)=>Promise<boolean>;busy:boolean;openLead:(reference:string)=>void;refresh:()=>void;
 }) {
   const data=record.details;
   const phone=telephone(data.phone);
@@ -350,7 +312,6 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
   const [activityError,setActivityError]=useState('');
   const [logging,setLogging]=useState(false);
   const [copied,setCopied]=useState('');
-  const [editingSummary,setEditingSummary]=useState(false);
   const activityKey=useRef<{body:string;key:string}|undefined>(undefined);
   useEffect(()=>{
     let active=true;
@@ -363,44 +324,40 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
   const events=[...recorded,...record.timeline.map(item=>({...item,title:auditLabels[item.title]??item.title,summary:item.actor})),
     ...record.contacts.map(item=>({created_at:item.created_at,title:'Contact recorded',summary:item.name})),
     ...record.leads.map(item=>({created_at:item.created_at,title:'Inquiry received',summary:item.reference+' · '+item.title})),
-    ...record.related.map(item=>({created_at:item.created_at,title:kindLabels[item.kind]??item.kind,summary:item.title}))].sort(
+    ...record.related.filter(item=>item.kind!=='site').map(item=>({created_at:item.created_at,title:kindLabels[item.kind]??item.kind,summary:item.title}))].sort(
     (first,second)=>Date.parse(second.created_at)-Date.parse(first.created_at));
   return <section className="panel lead-profile">
     <div className="page-heading"><div><p className="lead-number">{record.number}</p><h1>{record.name}</h1>
       <div className="lead-tags"><span className="lead-badge" data-tone="active">{record.category}</span>
         <span className="lead-badge" data-tone={record.status==='Active'?'won':'hold'}>{record.status}</span>
         {data.is_provisional==='true'&&<span className="lead-badge" data-tone="hold">Provisional customer</span>}
-        {record.group&&<span>{record.group}</span>}{record.owner_name&&<span>{record.owner_name}</span>}</div></div>
-      <div className="lead-actions">{record.can_edit&&<button className="secondary" type="button" onClick={edit}>Edit Customer</button>}
+        {record.category!=='Doctors'&&record.group&&<span>{record.group}</span>}<OwnerChips owners={accountOwners(record)}/></div></div>
+      <div className="lead-actions">{assignOwners&&<button className="secondary" type="button" onClick={assignOwners}>Assign Owners</button>}{record.can_edit&&<button className="secondary" type="button" onClick={edit}>Edit Customer</button>}
         {assign&&<button className="avi-primary" type="button" onClick={assign}>Assign as Lead</button>}</div></div>
     <div className="customer-360">
-    <aside className="customer-360-card"><h2>About This Account</h2>
-      {editingSummary?<CustomerSummaryEditor record={record} staff={staff} busy={busy} close={()=>setEditingSummary(false)}
-        save={async input=>{if(await saveOverview(input))setEditingSummary(false);}}/>:<>
-        <Facts entries={[[ 'Account name',record.name],['Category',customerSegment(record)],['Sub-Type',data.sub_type??record.category],
-          ['Lifecycle',data.lifecycle??record.status],['GSTIN',data.gstin],['Drug licence',data.drug_license_no],
-          [customerSegment(record)==='Healthcare Institution'?'Bed capacity':'Territory coverage',customerSegment(record)==='Healthcare Institution'?data.beds:data.territory_coverage],
-          ['Account Owner',record.owner_name]]}/>
-        {record.can_edit&&<button className="link" type="button" onClick={()=>setEditingSummary(true)}>Edit account fields</button>}
-      </>}
-      <div className="customer-links">{record.can_edit&&<button className="secondary" onClick={()=>setActivity(true)}>+ Log Activity</button>}{addSite&&<button className="secondary" onClick={addSite}>+ Add Site</button>}
-        {addContact&&<button className="secondary" onClick={addContact}>+ Add Contact</button>}</div>
-    </aside>
     <div className="customer-360-center">
-    <nav className="lead-detail-tabs" aria-label="Customer details">{customerTabs.map(name=><button className="secondary" key={name}
+    <nav className="customer-detail-tabs" aria-label="Customer details">{customerTabs.map(name=><button className="secondary" key={name}
       aria-current={tab===name?'page':undefined} onClick={()=>setTab(name)}>{name}</button>)}</nav>
     {tab==='Overview'&&<>
-      <h2>Overview</h2>
-      {data.is_provisional==='true'&&<ProvisionalCustomer key={record.id} db={db} org={organization} id={record.id} onVerified={refresh}/>}
-      <Facts entries={ [
-        ['Hospital group or chain',record.group],['Address',data.address],['City',data.city],['District',data.district],['State',data.state],
-        ['PIN code',data.pin],['Country',data.country],['Latitude',data.latitude],['Longitude',data.longitude],
-        ['Hospital beds',data.beds],['NICU bed capacity',data.nicu],['PICU bed capacity',data.picu],['ICU bed capacity',data.icu],
-        ['Operating theatres',data.theatres],['Ownership type',data.ownership],['Assigned territory',record.territory_name],
-        ['Assigned salesperson',record.owner_name],['Customer classification',data.classification],['Zoho Books customer ID',record.zoho_id],
-      ] }/>
-      <div className="customer-links">{phone&&<a href={'tel:'+phone}>Call {phone}</a>}
-        {data.website&&/^https?:\/\//i.test(data.website)&&<a href={data.website} target="_blank" rel="noopener noreferrer">Website</a>}</div>
+      <section className="customer-overview-card">
+        <div className="card-heading"><h2>General Information</h2>
+          {data.is_provisional==='true'&&<ProvisionalCustomer key={record.id} db={db} org={organization} id={record.id} onVerified={refresh}/>}</div>
+        <Facts entries={[[ 'Account name',record.name],['Customer ID',record.number],['Category',record.category],['Sub-Type',data.sub_type],
+          ['Lifecycle',data.lifecycle??record.status],['GSTIN',data.gstin],['Drug licence',data.drug_license_no],
+          ['Customer classification',data.classification],['Zoho Books customer ID',record.zoho_id]]}/>
+        <div className="customer-links">{record.can_edit&&<button className="secondary" type="button" onClick={()=>setActivity(true)}>+ Log Activity</button>}
+          {phone&&<a href={'tel:'+phone}>Call {phone}</a>}
+          {data.website&&/^https?:\/\//i.test(data.website)&&<a href={data.website} target="_blank" rel="noopener noreferrer">Website</a>}</div>
+      </section>
+      {record.category==='Doctors'?<section className="customer-overview-card"><h2>Professional Details</h2>
+        <Facts entries={doctorFields.map(([key,label])=>[label,data[key]])}/></section>:
+        customerSegment(record)==='Healthcare Institution'&&<section className="customer-overview-card"><h2>Facility Metrics</h2>
+          <Facts entries={[['Hospital beds',data.beds],['NICU bed capacity',data.nicu],['PICU bed capacity',data.picu],['ICU bed capacity',data.icu],
+            ['Operating theatres',data.theatres],['Hospital group or chain',record.group],['Ownership type',data.ownership]]}/></section>}
+      <section className="customer-overview-card"><h2>Address &amp; Location</h2>
+        <Facts entries={ [['Address',data.address],['City',data.city],['District',data.district],['State',data.state],['PIN code',data.pin],
+          ['Country',data.country],['Latitude',data.latitude],['Longitude',data.longitude],['Assigned territory',record.territory_name],
+          ['Territory coverage',data.territory_coverage]] }/></section>
       <FieldLinkedRecords db={db} org={organization} id={record.id} linkedBy="account" kind="task"/>
       {data.notes&&<section className="lead-section"><h3>Notes</h3><p className="requirement">{data.notes}</p></section>}
       <section className="lead-section"><h3>Departments</h3>
@@ -410,10 +367,6 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
           void addDepartment({id:record.id,version:record.version,fields:readFields(form)}).then(success=>{if(success) form.reset();});
         }}><label>Department name<input name="name" required maxLength={120}/></label><button disabled={busy}>Add Department</button></form>}
       </section>
-      {record.branches.length>0&&<section className="lead-section"><h3>Other branches in this group</h3>
-        <CustomerTable customers={record.branches} open={id=>open('accounts',id)}/></section>}
-      {record.related.some(item=>item.kind==='site')&&<section className="lead-section"><h3>Customer sites</h3>
-        <RelatedRows items={record.related.filter(item=>item.kind==='site')}/></section>}
     </>}
     {tab==='Contacts'&&<><div className="card-heading"><h2>Contacts</h2>{addContact&&<button type="button" onClick={addContact}>Add Contact</button>}</div>
       {record.contacts.length?<ContactTable contacts={record.contacts} open={id=>open('contacts',id)}/>:<p className="muted">No contacts are visible for this customer.</p>}</>}
@@ -434,8 +387,9 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
       {event.summary&&<p>{event.summary}</p>}</li>)}</ul>:<p className="muted">No activity recorded.</p>}</>}
     </div>
     <aside className="customer-360-related">
-      <section className="customer-360-card"><div className="card-heading"><h2>Sites / Branches</h2>{addSite&&<button className="secondary" onClick={addSite}>+ Add</button>}</div>
-        {record.sites?.length?<ul className="records">{record.sites.map(site=><li key={site.id}>{site.title}<small>{[site.type,site.city,site.pin].filter(Boolean).join(' · ')}</small></li>)}</ul>:<p className="muted">No sites visible.</p>}
+      <section className="customer-360-card"><div className="card-heading"><h2>Account Owners</h2>
+        {assignOwners&&<button className="secondary" type="button" onClick={assignOwners}>Edit Owners</button>}</div>
+        <OwnerChips owners={accountOwners(record)} limit={50}/>
       </section>
       <section className="customer-360-card"><div className="card-heading"><h2>Contacts</h2>{addContact&&<button className="secondary" onClick={addContact}>+ Add</button>}</div>
         {record.contacts.length?<ul className="records">{record.contacts.map(item=><li key={item.id}><button className="link" onClick={()=>open('contacts',item.id)}>{item.name}</button>
@@ -472,40 +426,6 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
       </form>
     </LeadDialog>}
   </section>;
-}
-
-function CustomerSummaryEditor({record,staff,busy,close,save}:{
-  record:CustomerInfo;staff:Directory['staff'];busy:boolean;close:()=>void;save:(input:Json)=>Promise<void>;
-}) {
-  const data=record.details;
-  const previous=customerSegment(record);
-  const [segment,setSegment]=useState(previous);
-  return <form onSubmit={event=>{
-    event.preventDefault();
-    const values=readFields(event.currentTarget);
-    const legacy=segment==='Dealer / Distributor'?'Distributor':segment==='Government / Tender Body'?'Government Department':
-      previous===segment?record.category:'Private Hospital';
-    const status=values.lifecycle==='Inactive'?'Inactive':values.lifecycle==='Prospect'?'Prospect':'Active';
-    const original=Object.fromEntries(Object.entries(data).filter(([,value])=>typeof value==='string')) as Record<string,string>;
-    void save({id:record.id,version:record.version,fields:{...original,...values,category:legacy,status,segment,
-      gstin:values.gstin.toUpperCase(),group:record.group,zoho_id:record.zoho_id,territory:record.territory}});
-  }}>
-    <label>Account name<input name="name" required maxLength={200} defaultValue={record.name}/></label>
-    <label>Category<select value={segment} onChange={event=>setSegment(event.target.value as typeof segment)}>
-      {accountSegments.map(item=><option key={item}>{item}</option>)}</select></label>
-    <label>Sub-Type<select key={segment} name="sub_type" defaultValue={segment===previous?data.sub_type??'':''}>
-      <option value="">No sub-type</option>{accountSubtypes[segment].map(item=><option key={item}>{item}</option>)}</select></label>
-    <label>Lifecycle Stage<select name="lifecycle" defaultValue={data.lifecycle??(record.status==='Inactive'?'Inactive':record.status==='Prospect'?'Prospect':'Active Account')}>
-      {accountLifecycles.map(item=><option key={item}>{item}</option>)}</select></label>
-    <label>GSTIN<input name="gstin" maxLength={15} pattern="[0-9a-zA-Z]{15}" defaultValue={data.gstin??''}/></label>
-    <label>Drug Licence No.<input name="drug_license_no" maxLength={100} defaultValue={data.drug_license_no??''}/></label>
-    {segment==='Healthcare Institution'?<label>Bed Capacity<input name="beds" type="number" min="0" max="999999" defaultValue={data.beds??''}/></label>
-      :<label>Territory Coverage<input name="territory_coverage" maxLength={200} defaultValue={data.territory_coverage??''}/></label>}
-    {staff.length>0&&<label>Account Owner<select name="owner" defaultValue={record.owner??''}>
-      <option value="">Keep current owner</option>{staff.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
-    <div className="lead-actions"><button className="secondary" type="button" onClick={close} disabled={busy}>Cancel</button>
-      <button disabled={busy}>Save</button></div>
-  </form>;
 }
 
 function Documents({ db, organization, record }: { db:SupabaseClient<Database>;organization:string;record:{id:string;can_attach:boolean;can_download:boolean} }) {

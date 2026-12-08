@@ -96,7 +96,7 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
         ['Punch-in / punch-out',`${timeOnly(report.attendance?.starts)} → ${timeOnly(report.attendance?.ends)}`],
         ['Hours recorded',report.attendance?.minutes==null?'—':(report.attendance.minutes/60).toFixed(2)],
         ['Planned visits completed',`${report.plans_completed} of ${report.planned}`],['Total visits completed',`${report.completed} of ${report.visits}`],
-        ['Verified check-ins',report.verified],['Visits with location exceptions',report.exceptions],['Contacts met',report.contacts],
+        ['GPS-captured check-ins',report.verified],['Visits with location exceptions',report.exceptions],['Contacts met',report.contacts],
         ['Total visit time (minutes)',report.visit_minutes],['New leads generated',report.leads],['Follow-ups completed',report.followups],
       ] as const).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
