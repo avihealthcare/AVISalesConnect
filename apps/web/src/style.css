@@ -1765,3 +1765,63 @@ body { margin:0; }
   .demo-stepper li { font-size: .67rem; }
 }
 @media (max-width: 430px) { .product-grid { grid-template-columns: minmax(0,1fr); } }
+
+/* Government and Institutional Tenders */
+.sales-shell[data-theme="light"] .tender-console {
+  --tender-navy:#0f2544; --tender-dark:#0b1e38; --tender-blue:#1d63b8;
+  --heading:var(--tender-dark);
+}
+.sales-shell[data-theme="dark"] .tender-console { --tender-navy:#0f2544; --tender-blue:#1d63b8; }
+.tender-console .avi-lead-hero h1 { color:var(--heading,var(--ink)); }
+.sales-shell .tender-console .avi-primary { background:var(--tender-blue); border-color:var(--tender-blue); }
+.tender-directory-heading h2,.tender-console .card-heading h2 { margin:0; }
+.tender-console .avi-data-card { min-width:0; }
+.tender-console .tender-filters { display:grid; grid-template-columns:minmax(195px,2.1fr) repeat(6,minmax(0,1fr)); gap:.65rem; }
+.tender-console .tender-filters :is(input,select) { width:100%; min-width:0; text-overflow:ellipsis; }
+.tender-console .lead-table :is(th,td) { padding:.75rem; line-height:1.4; }
+.tender-console .lead-table td:last-child .link { white-space:nowrap; }
+.sales-shell .tender-console .tender-tabs { display:flex; flex-wrap:wrap; overflow:visible; padding:0 0 .75rem; gap:.4rem; border-bottom:1px solid var(--line); }
+.sales-shell .tender-console .tender-tabs button { margin:0; white-space:normal; }
+.sales-shell .tender-console .tender-tabs button[aria-current="page"] { color:#fff; background:var(--tender-navy); border-color:var(--tender-navy); }
+.tender-console .tender-detail { min-width:0; border-radius:12px; padding:clamp(.8rem,2vw,1.4rem); }
+.tender-detail .card-heading { margin-bottom:1rem; }
+.tender-disclosure { margin-top:1.25rem; padding:.8rem 1rem; border:1px solid var(--line); border-radius:8px; }
+.tender-disclosure > summary { cursor:pointer; font-weight:650; }
+.tender-line-note { display:block; margin-top:.25rem; color:var(--muted); max-width:45ch; }
+.tender-totals { display:flex; flex-wrap:wrap; gap:.55rem 1.35rem; align-items:center; padding:.75rem 1rem; margin:.7rem 0 1rem;
+  background:var(--soft-blue); border:1px solid var(--line); border-radius:8px; }
+.tender-totals strong { margin-inline-start:.2rem; }
+.sales-shell .tender-console .tender-delete { color:#a62232; }
+.sales-shell[data-theme="dark"] .tender-console .tender-delete { color:#ff9aa3; }
+.tender-pdf-pill { display:inline-flex; align-items:center; gap:.3rem; padding:.25rem .5rem; margin:0; border-radius:999px; font-size:.78rem; text-align:start; overflow-wrap:anywhere; }
+.tender-pdf-pill svg { flex:none; }
+.tender-preview-content { padding:1rem; }
+.tender-master-dialog { width:min(1000px,calc(100vw - 1.5rem)); }
+.tender-record-dialog { width:min(680px,calc(100vw - 1.5rem)); }
+.tender-dialog .lead-dialog-header { padding:1rem 1.25rem; z-index:4; }
+.tender-dialog .lead-dialog-header p { margin:.25rem 0 0; color:var(--muted); font-size:.85rem; }
+.tender-modal-form { display:block; padding:0; margin:0; }
+.tender-modal-body { display:grid; gap:1rem; padding:1rem 1.25rem; }
+.tender-form-card { min-inline-size:0; border:1px solid var(--line); border-radius:9px; padding:.85rem; margin:0; background:var(--soft-pane); }
+.tender-form-card h3 { margin:0 0 .65rem; font-size:.95rem; }
+.tender-form-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.9rem 1rem; align-items:start; }
+.tender-master-dialog .tender-form-card:not(:first-child) .tender-form-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.tender-record-dialog .tender-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.tender-form-grid label { display:grid; gap:.3rem; margin:0; min-width:0; font-size:.8rem; }
+.tender-form-grid :is(input,select,textarea) { width:100%; min-width:0; }
+.tender-form-wide { grid-column:1/-1; }
+.tender-modal-footer { display:flex; justify-content:flex-end; gap:.6rem; position:sticky; bottom:0; z-index:3;
+  background:var(--surface); border-top:1px solid var(--line); padding:.75rem 1.25rem; }
+.tender-modal-footer button { margin:0; }
+.sales-shell .tender-modal-footer button[type="submit"] { background:#0f2544; border-color:#0f2544; }
+@media(max-width:1130px) {
+  .tender-console .tender-filters { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .tender-console .tender-filters label:first-child { grid-column:span 2; }
+}
+@media(max-width:860px) { .tender-master-dialog .tender-form-card:not(:first-child) .tender-form-grid,.tender-form-grid {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:560px) {
+  .tender-console .tender-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tender-dialog .tender-form-card .tender-form-grid { grid-template-columns:minmax(0,1fr); }
+  .tender-dialog .lead-dialog-header,.tender-modal-body,.tender-modal-footer { padding-inline:.8rem; }
+  .tender-console .tender-tabs button { flex:1 1 42%; text-align:center; }
+}

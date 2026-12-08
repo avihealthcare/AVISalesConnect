@@ -4,7 +4,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AviIcon } from './AviIcon';
 import { LeadDialog } from './LeadEditor';
 import { lazy, Suspense } from 'react';
-import { downloadWorkbook } from './spreadsheets';
 import type { Database, Json } from '../../../packages/domain/database.types';
 
 type TenderRecord = {
@@ -29,21 +28,21 @@ type TenderFile = { id:string;name:string;status:string;title?:string;category?:
   replaces?:string;mime?:string;uploaded_at?:string;uploaded_by?:string };
 type Named={id:string;name:string};
 type TenderChoices={customers:(Named&{distributor:boolean})[];products:Named[];salespeople:Named[]};
-type ProductLine={id:string;product_id:string;category:string;model:string;quantity:number;unit_price?:string;line_total?:string;specifications?:string};
+type ProductLine={id:string;product_id:string|null;product_name?:string;quoted_model?:string;category:string;model:string;quantity:number;unit_price?:string;line_total?:string;specifications?:string;specifications_pdf?:string;compliance_pdf?:string};
 type ComplianceRow={id:string;line_id:string;serial:string;specification:string;parameter?:string;offered?:string;status:string;deviation?:string;evidence_id?:string;remarks?:string};
 type Competitor={id:string;company:string;model?:string;brand?:string;qualification:string;rank?:string;price?:number;remarks?:string};
 type DeadlineChange={id:string;field_name:string;previous_date:string|null;new_date:string;corrigendum_ref:string;issue_on:string;summary:string;file_id:string;changed_at:string};
 type Approval={id:string;kind:string;status:string;requester:string;reviewer?:string;requested_at:string;reviewed_at?:string;request_comments?:string;comments?:string};
 type SecurityIndex={id:string;tender_id:string;reference:string;kind:string;instrument:string;state:string;expires_on?:string;refund_due?:string;refunded_on?:string;amount?:string};
 type Metrics={active:number;pipeline:string|null;l1:number;awarded:number;decided:number;deadlines:number;exposure:string|null};
-type Bid={base_price:number;gst:number;freight:number;warranty:number;margin:number;final_value:number};
+type Bid={base_price:number;gst:number;freight:number;warranty:number;margin:number;final_value:number;submitted_on?:string;rank_status?:string;remarks?:string;bid_pdf?:string};
 type TenderSecurity = { id: string; kind: string; lot_id: string | null; instrument: string; amount: string;
   issuer: string; reference: string; issued_on: string | null; expires_on: string | null; state: string;
   refund_due?:string;refunded_on?:string;next_follow_up: string | null; expired: boolean; follow_up_due: boolean; exemption_evidence: string | null };
 type TenderExecution = { id: string; lot_id: string; kind: string; quantity: string; happened_at: string; reference: string };
 type TenderInvoice = { payment_status?:string;id: string; lot_id: string; reference: string; due_on: string; amount: string; paid: string; outstanding: string;
   invoice_on?:string;milestone?:string;next_follow_up: string | null; overdue: boolean };
-type PrebidQuery = { id: string; issue: string; change_requested: string; responsible_person: string;
+type PrebidQuery = { id: string; issue: string; change_requested: string; responsible_person: string; letter_pdf?:string;
   justification?:string;revised_specification?:string;corrigendum_reference?:string;response_status?:string;
   submitted_at: string | null; submission_reference: string | null; reply_at: string | null; reply: string | null };
 type TenderIndex={can_register:boolean;records:TenderRecord[];owners:Named[];choices:TenderChoices;metrics:Metrics;
@@ -66,13 +65,14 @@ type TenderCommand = 'register' | 'add_lot' | 'offer_lot' | 'add_checklist' | 'a
   'prebid_add' | 'prebid_submit' | 'prebid_reply' | 'observe_competitor' |
   'register_details'|'master'|'product_line'|'compliance'|'stage'|'deadline_change'|'financial_bid'|'competitor'|
   'document_metadata'|'approval_request'|'approval_review'|'checklist_status'|'prebid_details'|
-  'execution_terms'|'security_dates'|'invoice_terms'|'payment_milestone';
+  'execution_terms'|'security_dates'|'invoice_terms'|'payment_milestone'|
+  'product_requirement'|'product_requirement_delete'|'prebid_entry'|'financial_bid_delete';
 type Payload = Record<string, Json>;
-type Command = (action: TenderCommand, payload: Payload, request: string) => Promise<void>;
+type Command = (action: TenderCommand, payload: Payload, request: string, expectedVersion?:number) => Promise<void>;
 type Option = [string, string];
 type Field = {
-  name: string; label: string; required?: boolean; type?: 'text' | 'date' | 'datetime-local' | 'checkbox' | 'textarea' | 'url' | 'number';
-  min?:number;step?:number;
+  name: string; label: string; required?: boolean; type?: 'text' | 'date' | 'datetime-local' | 'checkbox' | 'textarea' | 'url' | 'number' | 'hidden' | 'file';
+  min?:number;step?:number;category?:string;readOnly?:boolean;
   choices?: Option[]; initial?: string; max?: number; help?: string;
 };
 type TenderProps = { db: SupabaseClient<Database>; organization: string; membership: string;selectedId?:string;navigate:(id?:string)=>void };
@@ -80,22 +80,22 @@ type TenderProps = { db: SupabaseClient<Database>; organization: string; members
 const stages=['Identified','Under Evaluation','Participation Approval Pending','Participating','Pre-Bid Representation Submitted',
   'Awaiting Corrigendum','Documentation In Progress','Bid Submitted','Technical Evaluation','Technical Qualified','Technical Rejected',
   'Financial Bid Opened','L1','L2','Other Ranking','Negotiation','Awarded','Lost','Cancelled','Not Participating','Order Execution','Completed'];
-const tabs=['Tender Overview','Product Requirements','Technical Compliance','Eligibility Checklist','Documents','Pre-Bid Clarifications',
-  'Corrigenda & Deadline Audit Log','EMD and Bank Guarantees','Financial Bid','Competitors','Approvals','Order Execution','Payment Status','Activity History'];
+const tabs=['Tender Overview','Product Requirements','Documents','Pre-Bid Clarifications',
+  'Corrigenda & Deadline','EMD and Bank Guarantee','Financial Bid','Competitors'];
 const portals=['GeM','CPPP / eProcure','State Medical Corp','Direct Institutional','Other'];
 const priorities=['Critical','High','Medium','Low'];
 const documentCategories=['Tender NIT / Bid Document','Technical Specifications','BoQ / Price Schedule','Corrigendum',
   'Pre-Bid Representation','Submitted Bid Packet','Authorization / Certificates','Other'];
 const approvalKinds=['Participation Approval','Special Pricing / Discount Approval','EMD / PBG Issuance Approval'];
-const complianceStates=['Complied','Partially Complied','Not Complied','Clarification Required','Not Applicable'];
 const stageTone=(stage:string)=>['L1','Awarded','Completed','Technical Qualified','Complied','Approved','Paid'].includes(stage)?'won':
   ['Lost','Cancelled','Technical Rejected','Not Complied','Rejected','Overdue','Expired'].includes(stage)?'lost':
   ['Clarification Required','Partially Complied','Awaiting Corrigendum','Negotiation','Pending','Critical'].includes(stage)?'warm':'active';
 const rupees=(value:number|string|undefined|null)=>value==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2}).format(Number(value));
 const mask='••••••••';
-const legacyTabs:Record<string,string>={'Tender Overview':'Overview','Product Requirements':'Lots and evaluation','Eligibility Checklist':'Checklist and submission',
- 'Corrigenda & Deadline Audit Log':'Dates','Pre-Bid Clarifications':'Pre-bid and market','Competitors':'Pre-bid and market',
- 'EMD and Bank Guarantees':'Securities and execution','Order Execution':'Securities and execution','Payment Status':'Securities and execution','Activity History':'Files and history'};
+const bidAmounts=['base_price','gst','freight','warranty','margin'];
+const legacyTabs:Record<string,string>={'Tender Overview':'Overview','Product Requirements':'Lots and evaluation',
+ 'Corrigenda & Deadline':'Dates','Pre-Bid Clarifications':'Pre-bid and market','Competitors':'Pre-bid and market',
+ 'EMD and Bank Guarantee':'Securities and execution','Documents':'Checklist and submission'};
 const zones = ['Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York'];
 const labels: Record<string, string> = {
   register: 'Registered', add_lot: 'Lot added', offer_lot: 'Lot offering revised', add_checklist: 'Requirement added',
@@ -108,7 +108,7 @@ const labels: Record<string, string> = {
   prebid_add: 'Pre-bid query created', prebid_submit: 'Query submission recorded', prebid_reply: 'Authority reply recorded',
   'file.stored':'Document uploaded','file.format.validated':'File format verified','file.scan.clean':'Document scan cleared','file.scan.rejected':'Document scan rejected',
   observe_competitor: 'Competitor observation recorded',register_details:'Tender registered',master:'Tender terms updated',
-  product_line:'Product line saved',compliance:'Technical compliance saved',stage:'Tender stage updated',deadline_change:'Corrigendum recorded',
+  product_line:'Product line saved',product_requirement:'Product requirement saved',product_requirement_delete:'Product requirement deleted',prebid_entry:'Pre-bid clarification saved',financial_bid_delete:'Financial bid deleted',compliance:'Technical compliance saved',stage:'Tender stage updated',deadline_change:'Corrigendum recorded',
   financial_bid:'Financial bid saved',competitor:'Competitor saved',document_metadata:'Document registered',approval_request:'Approval requested',
   approval_review:'Approval reviewed',checklist_status:'Checklist status updated',prebid_details:'Representation updated',execution_terms:'Execution details saved',security_dates:'Security dates saved',invoice_terms:'Invoice details saved',payment_milestone:'Billing milestone saved',
 };
@@ -157,6 +157,7 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
   const [index,setIndex]=useState<TenderIndex>();
   const [detail,setDetail]=useState<TenderDetail>();
   const [creating,setCreating]=useState(false);
+  const savingTender=useRef(false);
   const [startForm,setStartForm]=useState('');
   const [loading,setLoading]=useState(true);
   const [tab,setTab]=useState(tabs[0]);
@@ -165,7 +166,6 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
   const [revision,refresh]=useState(0);
   const [query,setQuery]=useState('');
   const [filters,setFilters]=useState<Record<string,string>>({});
-  const [register,setRegister]=useState<'directory'|'securities'>('directory');
   const [tick,setTick]=useState(Date.now());
 
   useEffect(()=>{
@@ -187,10 +187,10 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     return ()=>{current=false;};
   },[db,organization,selected,revision]);
 
-  const command:Command=async(action,payload,request)=>{
+  const command:Command=async(action,payload,request,expectedVersion)=>{
     const result=await db.rpc('execute_tender_command',{
       p_organization_id:organization,p_action:action,p_payload:payload,p_request_key:request,
-      p_tender_id:selected,p_expected_version:selected?detail?.record.version:undefined,
+      p_tender_id:selected,p_expected_version:selected?(expectedVersion??detail?.record.version):undefined,
     });
     const data=result.data as {id:string;version:number}|null;
     if(result.error||!data)throw new Error(result.error?.code==='23505'?'A record with the same tender reference, lot or item already exists.':
@@ -233,11 +233,9 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     {!selected&&index&&!error&&<>
       <TenderKpis index={index}/>
       <div className="avi-data-card" aria-label="Tender register">
-        <div className="avi-data-toolbar"><nav className="avi-view-tabs" aria-label="Tender views">
-          <button className="secondary" aria-current={register==='directory'?'page':undefined} onClick={()=>setRegister('directory')}>Tender Directory</button>
-          <button className="secondary" aria-current={register==='securities'?'page':undefined} onClick={()=>setRegister('securities')}>EMD &amp; BG Register</button>
-        </nav><button className="secondary avi-icon-button" aria-label="Refresh tenders" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button></div>
-        {register==='directory'?<>
+        <div className="avi-data-toolbar tender-directory-heading"><h2>Tender Directory</h2>
+          <button type="button" className="secondary avi-icon-button" aria-label="Refresh tenders" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button>
+        </div>
           <div className="avi-data-filters tender-filters">
             <label>Search tenders<input type="search" placeholder="Tender ID, reference, authority or model" value={query} onChange={event=>setQuery(event.target.value)}/></label>
             {([['stage','Status',stages],['geography','State',null],['portal','Tender Portal',null],['priority','Priority',priorities],
@@ -261,28 +259,24 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
               <td><button type="button" className="link" onClick={()=>open(record.id)}>Open tender</button></td>
             </tr>):<tr><td colSpan={9}>{query||Object.values(filters).some(Boolean)?'No tenders match these filters.':'No tenders have been added.'}</td></tr>}</tbody>
           </table></div>
-        </>:<TenderTable headers={['Tender','Instrument','Status','Expiry','Refund due','Refund received','Amount']}
-          rows={index.securities.map(item=>[<button className="link" onClick={()=>open(item.tender_id)}>{item.reference}</button>,
-            item.kind+' · '+item.instrument,<Stage value={item.state}/>,item.expires_on,item.refund_due,item.refunded_on,
-            index.can_view_tender_financials?rupees(item.amount):mask])} empty="No EMD or bank guarantees recorded."/>}
       </div>
-      {creating&&<LeadDialog className="tender-dialog" title="Add New Tender" onClose={()=>setCreating(false)}>
-        <CommandForm action="register_details" command={command} busy={loading} label="Save tender" dateZone="Asia/Kolkata"
-          fields={[field('authority','Procuring authority'),field('portal','Portal',{choices:options(portals),initial:'GeM'}),
-            field('reference','Bid reference',{max:160}),field('portal_url','Portal URL',{required:false,type:'url',max:2000}),zone(),
-            field('deadline','Submission deadline',{type:'datetime-local'}),field('geography','State',{required:false,max:150}),
-            ...(index.owners.length?[picker('owner','Tender executive',index.owners,'Assign to me')]:[]),
-            ...masterFields(index.choices,index.can_view_tender_financials),
-            ...(index.can_view_tender_financials?[moneyField('estimate','Estimated tender value (₹)'),moneyField('fees','Tender fee (₹)')]:[])]}/>
+      {creating&&<LeadDialog className="tender-dialog tender-master-dialog" title="Add New Tender"
+        subtitle="Create a new government or institutional tender entry" onClose={()=>{if(!savingTender.current)setCreating(false);}}>
+        <CommandForm action="register_details" command={command} busy={loading} label="Save Tender" dateZone="Asia/Kolkata"
+          onCancel={()=>setCreating(false)} onRunning={value=>{savingTender.current=value;}} fields={[]} groups={registrationGroups(index)}/>
       </LeadDialog>}
     </>}
     {current&&!error&&<>
-      <nav className="lead-detail-tabs" aria-label="Tender details">{tabs.map(name=><button key={name} type="button" className="secondary"
+      <nav className="lead-detail-tabs tender-tabs" aria-label="Tender details">{tabs.map(name=><button key={name} type="button" className="secondary"
         aria-current={tab===name?'page':undefined} onClick={()=>{setStartForm('');setTab(name);}}>{name}</button>)}</nav>
       <section className="panel tender-detail">
         <TenderSupplement key={current.record.id+':'+tab} {...{db,organization,tab,command}} detail={current} busy={loading} requestedForm={startForm} refresh={()=>refresh(value=>value+1)}/>
-        {legacyTabs[tab]&&<TenderSection key={'legacy:'+current.record.id+':'+tab} db={db} command={command} tab={legacyTabs[tab]}
-          sectionName={tab} detail={current} busy={loading}/>}
+        {legacyTabs[tab]&&(tab==='Product Requirements'||tab==='Documents'?<details className="tender-disclosure">
+          <summary>{tab==='Documents'?'Submission readiness and evidence review':'Lot evaluation and awards'}</summary>
+          <TenderSection key={'legacy:'+current.record.id+':'+tab} db={db} command={command} tab={legacyTabs[tab]}
+            sectionName={tab} detail={current} busy={loading}/></details>:
+          <TenderSection key={'legacy:'+current.record.id+':'+tab} db={db} command={command} tab={legacyTabs[tab]}
+            sectionName={tab} detail={current} busy={loading}/>)}
       </section>
     </>}
   </section>;
@@ -341,19 +335,53 @@ const masterFields=(choices:TenderChoices,finance:boolean,record?:TenderRecord):
     field('notes','Notes',{type:'textarea',required:false,max:2000,initial:record?.notes})];
 };
 
-function CommandForm({ action, command, label, fields, dateZone, busy }: {
+function registrationGroups(index:TenderIndex) {
+  const finance=index.can_view_tender_financials;
+  const master=masterFields(index.choices,finance);
+  const group=(title:string,names:string[],extra:Field[]=[])=>({
+    title,fields:[...names.map(name=>master.find(item=>item.name===name)).filter((item):item is Field=>!!item),...extra],
+  });
+  return [
+    group('Basic & Portal Details',['title'],[
+      field('reference','Bid reference',{max:160}),field('authority','Procuring authority'),
+      master.find(item=>item.name==='procurement_agency')!,field('portal','Portal',{choices:options(portals),initial:'GeM'}),
+      field('portal_url','Portal URL',{required:false,type:'url',max:2000}),field('geography','State',{required:false,max:150}),
+      master.find(item=>item.name==='priority')!,
+    ]),
+    group('Ownership & Stakeholders',[],[
+      picker('owner','Tender executive',index.owners,'Assign to me'),
+      ...['salesperson_id','customer_id','distributor_id'].map(name=>master.find(item=>item.name===name)!),
+    ]),
+    group('Key Milestones & Deadlines',[],[zone(),
+      ...['published_at','prebid_at','clarification_at'].map(name=>master.find(item=>item.name===name)!),
+      field('deadline','Submission deadline',{type:'datetime-local'}),
+      ...['technical_open_at','financial_open_at'].map(name=>master.find(item=>item.name===name)!),
+    ]),
+    group('Commercial & Terms',[],[
+      ...(finance?[moneyField('estimate','Estimated tender value (₹)'),moneyField('fees','Tender fee (₹)')]:[]),
+      ...master.filter(item=>['emd_amount','pbg_requirement','validity_days','delivery_days','payment_terms','warranty_requirement','notes'].includes(item.name)),
+    ]),
+  ];
+}
+
+function CommandForm({ action, command, label, fields, dateZone, busy, groups, onCancel, attachment, bidTotal, onRunning }: {
   action: TenderCommand; command: Command; label: string; fields: Field[]; dateZone?: string; busy: boolean;
+  groups?:{title:string;fields:Field[]}[];onCancel?:()=>void;attachment?:{db:SupabaseClient<Database>;org:string;tender:string;version:number};bidTotal?:boolean;onRunning?:(running:boolean)=>void;
 }) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState('');
   const last = useRef<{ payload: string; key: string } | undefined>(undefined);
   const id = useId();
+  const [total,setTotal]=useState('');
+  const versions=useRef(attachment?.version);
+  const reservations=useRef(new Map<File,{key:string;stage?:string;complete?:boolean;category:string}>());
 
   function updatePreview(form: HTMLFormElement) {
     const values = new FormData(form);
+    if(bidTotal)setTotal(rupees(bidAmounts.reduce((sum,key)=>sum+Number(values.get(key)||0),0)));
     const deadline = String(values.get('deadline') ?? '');
-    if (!deadline || !dateZone) return;
+    if (!deadline || !dateZone) {setPreview('');return;}
     const selectedZone = String(values.get('timezone') || dateZone);
     try {
       setPreview(`India time ${formatTime(zonedTime(deadline, selectedZone))} IST`);
@@ -366,12 +394,39 @@ function CommandForm({ action, command, label, fields, dateZone, busy }: {
     event.preventDefault();
     if (busy || running) return;
     const form = event.currentTarget;
-    setRunning(true);
+    setRunning(true);onRunning?.(true);
     setError('');
     try {
       const values = new FormData(form);
       const payload: Payload = {};
-      for (const entry of fields) {
+      for (const entry of (groups?.flatMap(group=>group.fields)??fields)) {
+        if(entry.type==='file'){
+          const input=form.elements.namedItem(entry.name);
+          const file=input instanceof HTMLInputElement?input.files?.[0]:undefined;
+          if(file instanceof File&&file.name&&attachment&&entry.category){
+            if(!file.size||file.size>52_428_800||attachmentMime(file.name)!=='application/pdf')throw new Error('Choose a PDF up to 50 MB.');
+            let saved=reservations.current.get(file);
+            if(!saved){
+              saved={key:crypto.randomUUID(),category:entry.category};
+              reservations.current.set(file,saved);
+            }
+            if(!saved.stage){
+              const reservation=await attachment.db.rpc('reserve_tender_document',{p_org:attachment.org,p_tender:attachment.tender,
+                p_key:saved.key,p_name:file.name,p_mime:'application/pdf',p_size:file.size,
+                p_metadata:{title:file.name.slice(0,200),category:saved.category,tag:entry.label}});
+              if(reservation.error||!reservation.data)throw new Error(reservation.error?.message??'Could not reserve the PDF.');
+              saved.stage=reservation.data;
+              versions.current=(versions.current??attachment.version)+1;
+            }
+            if(!saved.complete){
+              const result=await (await requestTenderFile(attachment.db,saved.stage,file,'application/pdf')).json() as {status:string};
+              if(result.status!=='available')throw new Error('The PDF is not available yet. Retry to finish saving.');
+              saved.complete=true;
+            }
+            payload[entry.name]=saved.stage;
+          }else payload[entry.name]=entry.initial??null;
+          continue;
+        }
         const value = String(values.get(entry.name) ?? '').trim();
         if (entry.type === 'checkbox') payload[entry.name] = values.has(entry.name);
         else if (entry.type === 'datetime-local' && value) payload[entry.name] = zonedTime(value, String(values.get('timezone') || dateZone || 'Asia/Kolkata'));
@@ -379,37 +434,54 @@ function CommandForm({ action, command, label, fields, dateZone, busy }: {
       }
       const serial = JSON.stringify(payload);
       if (last.current?.payload !== serial) last.current = { payload: serial, key: crypto.randomUUID() };
-      await command(action, payload, last.current.key);
+      await command(action, payload, last.current.key,versions.current);
       last.current = undefined;
       form.reset();
       setPreview('');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Unable to confirm the tender action.');
     } finally {
-      setRunning(false);
+      setRunning(false);onRunning?.(false);
     }
   }
 
-  return <form onSubmit={submit} onChange={event => updatePreview(event.currentTarget)} className="policy-form">
-    <fieldset disabled={busy || running}>
-      <legend>{label}</legend>
-      <div className="policy-fields">
-        {fields.map(entry => <label key={entry.name} htmlFor={id + entry.name}>{entry.label}
-          {entry.choices ? <select id={id + entry.name} name={entry.name} defaultValue={entry.initial ?? ''} required={entry.required}>
-            {entry.required && !entry.initial && <option value="">Choose one</option>}
-            {entry.choices.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
-          </select>
-            : entry.type === 'textarea' ? <textarea id={id + entry.name} name={entry.name} required={entry.required} maxLength={entry.max} defaultValue={entry.initial} />
-              : <input id={id + entry.name} name={entry.name} type={entry.type ?? 'text'} required={entry.type !== 'checkbox' && entry.required}
-                min={entry.min} step={entry.step} defaultChecked={entry.type === 'checkbox' && entry.initial === 'yes'} maxLength={entry.max} defaultValue={entry.type === 'checkbox' ? undefined : entry.initial} />}
-          {entry.help && <small>{entry.help}</small>}
-        </label>)}
+  if(onCancel){
+    return <form onSubmit={submit} onChange={event=>updatePreview(event.currentTarget)} className="tender-modal-form">
+      <div className="tender-modal-body">
+        {(groups??[{title:'',fields}]).map(group=><fieldset key={group.title} disabled={busy||running} className="tender-form-card">
+          {group.title&&<h3>{group.title}</h3>}
+          <div className="tender-form-grid">{group.fields.map(entry=><TenderInput key={entry.name} entry={entry} id={id+entry.name}/>)}</div>
+        </fieldset>)}
+        {bidTotal&&<p className="demo-info" role="status">Total quoted bid value {total||rupees(fields.reduce((sum,entry)=>sum+(bidAmounts.includes(entry.name)?Number(entry.initial??0):0),0))}</p>}
+        {preview&&<p role="status">{preview}</p>}
+        {error&&<p role="alert" className="error">{error}</p>}
       </div>
-      {preview && <p role="status">{preview}</p>}
-      <button type="submit">{running ? 'Saving…' : label}</button>
-      {error && <p role="alert">{error}</p>}
+      <footer className="tender-modal-footer"><button type="button" className="secondary" disabled={running} onClick={onCancel}>Cancel</button>
+        <button type="submit" disabled={busy||running}>{running?'Saving…':label}</button></footer>
+    </form>;
+  }
+  return <form onSubmit={submit} onChange={event=>updatePreview(event.currentTarget)} className="policy-form">
+    <fieldset disabled={busy||running}><legend>{label}</legend>
+      <div className="policy-fields">{fields.map(entry=><TenderInput key={entry.name} entry={entry} id={id+entry.name}/>)}</div>
+      {preview&&<p role="status">{preview}</p>}
+      <button type="submit">{running?'Saving…':label}</button>{error&&<p role="alert">{error}</p>}
     </fieldset>
   </form>;
+}
+
+function TenderInput({entry,id}:{entry:Field;id:string}){
+  if(entry.type==='hidden')return <input type="hidden" name={entry.name} value={entry.initial}/>;
+  return <label htmlFor={id} className={entry.type==='textarea'?'tender-form-wide':undefined}>{entry.label}
+    {entry.choices?<select id={id} name={entry.name} defaultValue={entry.initial??''} required={entry.required}>
+      {entry.required&&!entry.initial&&<option value="">Choose one</option>}
+      {entry.choices.map(([value,name])=><option value={value} key={value}>{name}</option>)}
+    </select>:entry.type==='textarea'?<textarea id={id} name={entry.name} required={entry.required} readOnly={entry.readOnly} maxLength={entry.max} defaultValue={entry.initial}/>:
+      entry.type==='file'?<input id={id} name={entry.name} type="file" accept="application/pdf,.pdf"/>:
+      <input id={id} name={entry.name} type={entry.type??'text'} readOnly={entry.readOnly} required={entry.type!=='checkbox'&&entry.required}
+        min={entry.min} step={entry.step} defaultChecked={entry.type==='checkbox'&&entry.initial==='yes'} maxLength={entry.max}
+        defaultValue={entry.type==='checkbox'?undefined:entry.initial}/>}
+    {entry.help&&<small>{entry.help}</small>}
+  </label>;
 }
 
 function TenderSection({ db, tab, sectionName, detail, command, busy }: {
@@ -435,11 +507,11 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
   const editableLots = lots.filter(item => !['Awarded', 'Lost', 'Technical Rejected'].includes(item.evaluation));
   const itemsById = Object.fromEntries(checklist.map(item => [item.id, item]));
   const lotsById = Object.fromEntries(lots.map(item => [item.id, item]));
-  const { securities, execution, invoices, prebid } = detail.tracking;
+  const { securities, prebid } = detail.tracking;
   const awarded = lotChoices.filter(([id]) => lotsById[id]?.evaluation === 'Awarded');
   const securitiesOpen = securities.filter(item => !['Released', 'Forfeited', 'Cancelled'].includes(item.state));
   const pbgExtendable = securitiesOpen.filter(item => item.kind === 'PBG' && item.state !== 'Draft' && item.expires_on);
-  const invoicesOpen = invoices.filter(item => !/^0(\.0+)?$/.test(item.outstanding));
+  const queryChoices=(rows:PrebidQuery[]):Option[]=>rows.map(item=>[item.id,item.issue]);
   const pendingQueries = prebid.filter(item => !item.submitted_at);
   const awaitingReply = prebid.filter(item => item.submitted_at && !item.reply);
   const competitorObservations = events.filter(event => event.kind === 'observe_competitor');
@@ -509,8 +581,8 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
       if (can_edit && submitted) addForm('submission_addendum', 'Add submission correction', [reason('Correction details'), evidence()]);
       break;
     case 'Securities and execution':
-      if (can_edit && (finance || sectionName==='Order Execution')) {
-        if (sectionName==='EMD and Bank Guarantees') addForm('security_add', 'Add EMD / Bank Guarantee', [
+      if (can_edit && finance) {
+        if (sectionName==='EMD and Bank Guarantee') addForm('security_add', 'Add EMD / Bank Guarantee', [
           field('kind', 'Security type', { choices: options(awarded.length ? ['EMD', 'PBG'] : ['EMD']), initial: 'EMD' }),
           field('lot', 'Awarded lot for PBG', { required: false, choices: [['', 'Tender level'], ...awarded] }),
           field('instrument','Instrument or exemption category',{choices:options(['EMD - Online/NEFT','EMD - DD','EMD - Bank Guarantee',
@@ -520,42 +592,20 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
           day('issued_on', 'Issue date', false), day('expires_on', 'Expiry date', false), followUp(),
           evidence(false, 'Exemption evidence'),
         ]);
-        if (sectionName==='EMD and Bank Guarantees' && securitiesOpen.length) addForm('security_step', 'Update security status', [
+        if (sectionName==='EMD and Bank Guarantee' && securitiesOpen.length) addForm('security_step', 'Update security status', [
           field('security', 'Security record', { choices: securitiesOpen.map(item => [item.id, `${item.reference} · ${item.kind} · ${item.state}`]) }),
           field('state', 'New status', { choices: options(['Submitted', 'Active', 'Release Requested', 'Released', 'Forfeited', 'Cancelled']) }),
           day('occurred_on', 'Action date'), field('reference', 'Release or forfeiture reference', { required: false }),
           reason('Status update details'), followUp(), evidence(false, 'Supporting evidence'),
         ]);
-        if (sectionName==='EMD and Bank Guarantees' && pbgExtendable.length) addForm('security_extend', 'Extend PBG expiry', [
+        if (sectionName==='EMD and Bank Guarantee' && pbgExtendable.length) addForm('security_extend', 'Extend PBG expiry', [
           field('security', 'PBG record', { choices: pbgExtendable.map(item => [item.id, `${item.reference} · ${item.expires_on}`]) }),
           day('expires_on', 'New expiry date'), reason('Extension reason'), evidence(),
-        ]);
-        if (awarded.length) {
-          if(sectionName==='Order Execution') addForm('execution_entry', 'Record execution milestone', [
-            lot(awarded), field('kind', 'Movement', { choices: options(['Dispatched', 'Installed', 'Accepted']) }),
-            field('quantity', 'Quantity', { max: 19 }), time('happened_at', 'Actual event time'), field('reference', 'Evidence reference'), evidence(),
-          ]);
-          if(sectionName==='Payment Status') addForm('invoice_add', 'Record invoice follow-up item', [
-            lot(awarded), field('reference', 'Invoice reference'), day('due_on', 'Invoice due date'),
-            field('amount', `Invoiced amount (${record.currency})`, { max: 18 }), followUp(), evidence(),
-          ]);
-        }
-        if (sectionName==='Payment Status' && invoicesOpen.length) addForm('invoice_follow_up', 'Record collection follow-up', [
-          field('invoice', 'Outstanding invoice', { choices: invoicesOpen.map(item => [item.id, `${item.reference} · ${record.currency} ${item.outstanding}`]) }),
-          field('received', `Amount received externally (${record.currency})`, { max: 18, required: false }),
-          time('happened_at', 'Actual follow-up or payment time'), field('reference', 'Payment reference, if any', { required: false }),
-          followUp(), reason('Follow-up result'), evidence(false, 'Proof of receipt (required for payments)'),
         ]);
       }
       break;
     case 'Pre-bid and market':
       if (can_edit) {
-        if (sectionName==='Pre-Bid Clarifications' && approvalAvailable) addForm('prebid_add', 'Add pre-bid query', [
-          field('issue', 'Specification issue', { type: 'textarea', max: 1000 }),
-          field('change', 'Requested change', { type: 'textarea', max: 1000 }),
-          field('responsible', 'Person responsible'),
-        ]);
-        const queryChoices = (items: PrebidQuery[]): Option[] => items.map(item => [item.id, item.issue]);
         if (sectionName==='Pre-Bid Clarifications' && pendingQueries.length) addForm('prebid_submit', 'Record external query submission', [
           field('query', 'Pre-bid query', { choices: queryChoices(pendingQueries) }), time('happened_at', 'Submission time'),
           field('reference', 'Submission reference'), evidence(false),
@@ -590,7 +640,7 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
 
   return <>
     {tab === 'Overview' && <>
-      <dl>
+      <dl className="lead-facts tender-overview-commercial">
         <dt>Portal</dt><dd>{safeUrl ? <a href={safeUrl} target="_blank" rel="noopener noreferrer">{record.portal}</a> : record.portal}</dd>
         <dt>Estimated value</dt><dd>{finance?rupees(record.estimate):mask}</dd>
         {record.fees && <><dt>Tender fees</dt><dd>{record.currency} {record.fees}</dd></>}
@@ -601,7 +651,7 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
     </>}
     {tab === 'Lots and evaluation' && <>
       <h2>Lots</h2>
-      {lots.length ? <div className="table-scroll"><table>
+      {lots.length ? <div className="table-scroll"><table className="lead-table">
         <thead><tr><th>Lot</th><th>Description</th><th>Offering</th><th>Evaluation</th><th>Observed rank</th><th>Award</th></tr></thead>
         <tbody>{lots.map(item => {
           const award = events.find(event => event.kind === 'award_lot' && event.payload.lot === item.id)?.payload;
@@ -613,8 +663,8 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
       </table></div> : <p>No lots recorded.</p>}
     </>}
     {tab === 'Checklist and submission' && <>
-      <h2>Checklist</h2>
-      {checklist.length ? <div className="table-scroll"><table>
+      <h2>Document evidence</h2>
+      {checklist.length ? <div className="table-scroll"><table className="lead-table">
         <thead><tr><th>Requirement</th><th>Applies to</th><th>Restriction</th><th>Evidence</th><th>Review</th><th>Deviation</th></tr></thead>
         <tbody>{checklist.map(item => <tr key={item.id}><td>{item.title}</td>
           <td>{item.lot_id ? `Lot ${lotsById[item.lot_id]?.lot_number}` : 'Tender'}</td>
@@ -635,7 +685,7 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
     </>}
     {tab === 'Dates' && <>
       <h2>Milestone history</h2>
-      <div className="table-scroll"><table><thead><tr><th>Milestone</th><th>Source time</th><th>Reason</th></tr></thead>
+      <div className="table-scroll"><table className="lead-table"><thead><tr><th>Milestone</th><th>Source time</th><th>Reason</th></tr></thead>
         <tbody>{dates.flatMap(event => {
           const name = String(event.payload.kind || 'Submission deadline');
           const when = String(event.payload.instant || event.payload.deadline);
@@ -652,9 +702,9 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
           <li key={item.days_before}>{item.days_before} {item.days_before === 1 ? 'day' : 'days'} before closing · {formatTime(item.due_at)} IST</li>)}
       </ul> : <p>No upcoming deadline reminders.</p>}
     </>}
-    {sectionName==='EMD and Bank Guarantees'&&<>
+    {sectionName==='EMD and Bank Guarantee'&&<>
       <h2>EMD and PBG</h2>
-      {securities.length ? <div className="table-scroll"><table>
+      {securities.length ? <div className="table-scroll"><table className="lead-table">
         <thead><tr><th>Type</th><th>Instrument and reference</th><th>Issuer</th><th>Amount</th><th>Status</th><th>Expiry</th><th>Refund due</th><th>Refunded</th></tr></thead>
         <tbody>{securities.map(item => <tr key={item.id}><td>{item.kind}{item.lot_id && ` · ${lotsById[item.lot_id]?.lot_number}`}</td>
           <td>{item.instrument} {item.reference}</td><td>{item.issuer}</td>
@@ -662,45 +712,13 @@ function TenderSection({ db, tab, sectionName, detail, command, busy }: {
           <td>{item.refunded_on?'Refunded':item.kind==='EMD'&&item.state==='Release Requested'?'Refund Requested':item.state}{item.expired && ' · Expired'}</td><td>{item.expires_on ?? '—'}</td>
           <td>{item.refund_due??'—'}</td><td>{item.refunded_on??'—'}</td></tr>)}</tbody>
       </table></div> : <p>No security instruments recorded.</p>}
-    </>}{sectionName==='Order Execution'&&<>
-      <h2>Award execution</h2>
-      {execution.length ? <div className="table-scroll"><table>
-        <thead><tr><th>Lot</th><th>Event</th><th>Quantity</th><th>Actual time</th><th>Reference</th></tr></thead>
-        <tbody>{execution.map(item => <tr key={item.id}><td>{lotsById[item.lot_id]?.lot_number}</td>
-          <td>{item.kind}</td><td>{item.quantity}</td><td>{formatTime(item.happened_at, record.source_timezone)}</td><td>{item.reference}</td></tr>)}</tbody>
-      </table></div> : <p>No dispatch, installation or acceptance recorded.</p>}
-    </>}{sectionName==='Payment Status'&&<>
-      <h2>Invoice and collection follow-up</h2>
-      {invoices.length ? <div className="table-scroll"><table>
-        <thead><tr><th>Invoice</th><th>Milestone</th><th>Invoice date</th><th>Lot</th><th>Due</th><th>Invoiced ({record.currency})</th><th>Recorded receipts</th>
-          <th>Outstanding</th><th>Status</th><th>Next follow-up</th></tr></thead>
-        <tbody>{invoices.map(item => <tr key={item.id}><td>{item.reference}</td><td>{item.milestone??'—'}</td><td>{item.invoice_on??'—'}</td><td>{lotsById[item.lot_id]?.lot_number}</td>
-          <td>{item.due_on}{item.overdue && ' · Overdue'}</td><td>{finance?rupees(item.amount):mask}</td><td>{finance?rupees(item.paid):mask}</td>
-          <td>{finance?rupees(item.outstanding):mask}</td><td><Stage value={item.overdue?'Overdue':item.payment_status??'Invoiced'}/></td><td>{item.next_follow_up ?? '—'}</td></tr>)}</tbody>
-      </table></div> : <p>No invoices recorded for follow-up.</p>}
-    </>}
-    {sectionName==='Pre-Bid Clarifications'&&<>
-      <h2>Pre-bid queries</h2>
-      {prebid.length ? <div className="table-scroll"><table>
-        <thead><tr><th>Specification issue</th><th>Requested change</th><th>Responsible person</th><th>Submission</th><th>Authority response</th><th>Justification</th><th>Corrigendum / Revised spec</th><th>Status</th></tr></thead>
-        <tbody>{prebid.map(item => <tr key={item.id}><td>{item.issue}</td><td>{item.change_requested}</td><td>{item.responsible_person}</td>
-          <td>{item.submitted_at ? formatTime(item.submitted_at, record.source_timezone) + ' · ' + item.submission_reference : 'Draft'}</td>
-          <td>{item.reply && item.reply_at ? formatTime(item.reply_at, record.source_timezone) + ' · ' + item.reply : '—'}</td><td>{item.justification}</td><td>{[item.corrigendum_reference,item.revised_specification].filter(Boolean).join(' · ')}</td><td><Stage value={item.response_status??'Pending'}/></td></tr>)}</tbody>
-      </table></div> : <p>No pre-bid queries recorded.</p>}
     </>}{sectionName==='Competitors'&&finance&&<>
       <h2>Competitor observations</h2>
-      {competitorObservations.length ? <div className="table-scroll"><table>
+      {competitorObservations.length ? <div className="table-scroll"><table className="lead-table">
         <thead><tr><th>Competitor</th><th>Observation</th><th>Source</th><th>Date</th><th>Confidence</th></tr></thead>
         <tbody>{competitorObservations.map(({ id, payload }) => <tr key={id}><td>{String(payload.competitor)}</td><td>{String(payload.observation)}</td>
           <td>{String(payload.source)}</td><td>{String(payload.observed_on)}</td><td>{String(payload.confidence)}</td></tr>)}</tbody>
       </table></div> : <p>No competitor observations recorded.</p>}
-    </>}
-    {tab === 'Files and history' && <>
-      <h2>Change history</h2>
-      <div className="table-scroll"><table><thead><tr><th>When (IST)</th><th>Action</th><th>By</th><th>Details</th></tr></thead>
-        <tbody>{events.map(event => <tr key={event.id}><td>{formatTime(event.recorded_at)}</td><td>{labels[event.kind]??event.kind}</td>
-          <td>{event.actor_name}</td><td>{String(event.payload.reason || event.payload.decision || event.payload.state || '')}</td></tr>)}</tbody>
-      </table></div>
     </>}
     {forms.length > 0 && <div className="settings-tabs" aria-label={tab + ' actions'}>
       {forms.map(item => <button type="button" key={item.name} className="secondary" aria-pressed={action === item.name}
@@ -729,24 +747,36 @@ async function requestTenderFile(db:SupabaseClient<Database>,stage:string,file?:
     return response;
   }
 
-function TenderFileLink({db,file}:{db:SupabaseClient<Database>;file?:TenderFile}) {
+function TenderFileLink({db,file,label,previewPdf}:{db:SupabaseClient<Database>;file?:TenderFile;label?:string;previewPdf?:boolean}) {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [preview,setPreview]=useState<Blob>();
   if(!file)return '—';
   if(file.status!=='Available')return file.title??file.name;
-  return <><button className="link" type="button" disabled={busy} onClick={async()=>{
+  function download(blob:Blob,name:string){
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=name;
+    link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  return <><button className={previewPdf?'secondary tender-pdf-pill':'link'} type="button" disabled={busy} onClick={async()=>{
     setBusy(true);setError('');
     try {
       const blob=await (await requestTenderFile(db,file.id)).blob();
-      const url=URL.createObjectURL(blob);
-      const link=document.createElement('a');
-      link.href=url;
-      link.download=file.name;
-      link.click();
-      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      if(previewPdf)setPreview(blob);
+      else download(blob,file.name);
     }catch{setError('Document is unavailable.');}
     finally{setBusy(false);}
-  }}>{file.title??file.name}</button>{error&&<small role="alert">{error}</small>}</>;
+  }}>{previewPdf&&<AviIcon name="receipt"/>}{label??file.title??file.name}</button>{error&&<small role="alert">{error}</small>}
+    {preview&&<LeadDialog className="tender-dialog" title={file.title??file.name} onClose={()=>setPreview(undefined)}>
+      <div className="tender-preview-content">
+        <Suspense fallback={<p role="status">Loading preview…</p>}><PdfPreview file={preview}/></Suspense>
+        <button className="secondary" type="button" onClick={()=>download(preview,file.name)}>Download PDF</button>
+      </div>
+    </LeadDialog>}
+  </>;
 }
 
 function TenderAttachments({db,organization,detail,refresh}:{
@@ -882,7 +912,11 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
   const add=(action:TenderCommand,label:string,fields:Field[],key:string=action)=>forms.push({action,label,fields,key});
   const evidence=(required=false)=>picker('file','Attachment',detail.files.filter(f=>f.status==='Available')
     .map(f=>({id:f.id,name:f.title??f.name})),'No attachment',required);
-  const lineChoices=detail.product_lines.map(line=>({id:line.id,name:line.model+' × '+line.quantity,product_id:line.product_id}));
+  const identifier=(value?:string)=>value?[field('id','Record ID',{type:'hidden',initial:value})]:[];
+  const pdfField=(name:string,label:string,category:string,initial?:string)=>field(name,label,{type:'file',category,initial,required:false,
+    help:initial?'Choose a replacement PDF to change the current attachment.':undefined});
+  const pdf=(id?:string,label?:string)=><TenderFileLink db={db} file={detail.files.find(row=>row.id===id)} label={label} previewPdf/>;
+  const savingForm=useRef(false);
   const editable=edit&&['Identified','Preparing'].includes(record.lifecycle);
   const amount=(value:string|number|null|undefined)=>finance?rupees(value):mask;
   let content:React.ReactNode=null;
@@ -909,62 +943,56 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
         <h2>Key dates</h2>
         <TenderTable headers={['Milestone','Date and time']} rows={dates.map(([label,value])=>[label,value&&formatTime(value,record.source_timezone)])}
           empty="No milestone dates."/>
-        <DeadlineHistory db={db} detail={detail}/>
       </>;
       if(edit){
         add('stage','Change tender stage',[field('status','Lifecycle stage',{choices:options(stages),initial:record.stage}),reason('Change reason')]);
         if(editable&&record.bid_decision!=='Go')add('master','Edit tender master',masterFields(choices,finance,record));
       }
+      if(detail.approvals.length||edit){
+        const pending=detail.approvals.filter(item=>item.status==='Pending');
+        content=<>{content}<details className="tender-disclosure"><summary>Bid review decisions</summary><TenderTable headers={['Approval','Status','Requested by','Requested','Reviewer','Reviewed','Request and decision comments']}
+        rows={detail.approvals.map(row=>[row.kind,<Stage value={row.status}/>,row.requester,formatTime(row.requested_at),row.reviewer,
+          row.reviewed_at&&formatTime(row.reviewed_at),[row.request_comments,row.comments].filter(Boolean).join(' · ')])} empty="No approval requests recorded."/></details></>;
+        if(edit)add('approval_request','Request approval',[
+        field('kind','Approval type',{choices:options(finance?approvalKinds:[approvalKinds[0]])}),
+        field('comments','Request comments',{type:'textarea',required:false,max:1000})]);
+        if(detail.can_approve&&pending.length)add('approval_review','Review approval',[
+        picker('id','Approval request',pending.map(item=>({id:item.id,name:item.kind})),'',true),
+        field('status','Decision',{choices:options(['Approved','Changes Requested','Rejected'])}),field('comments','Approver comments',{type:'textarea',max:1000})]);
+    }
       break;
     }
     case 'Product Requirements': {
-      content=<><h2>Product lines</h2><TenderTable headers={['Category','AVI model','Quantity','Unit estimate','Line total','Specifications','Action']}
-        rows={detail.product_lines.map(line=>[line.category,line.model,line.quantity,amount(line.unit_price),amount(line.line_total),line.specifications,
-          editable&&<button className="link" type="button" onClick={()=>setActiveForm(line.id)}>Edit</button>])}
-        empty="No product lines recorded. Add models from the AVI product catalogue."/>
-        {editable&&!choices.products.length&&<p className="lead-feedback">Add or activate a model in the <a href="/products">Product Catalogue</a> before adding a tender line.</p>}</>;
-      if(editable&&choices.products.length){
-        const modelFields=(line?:ProductLine):Field[]=>[
-          ...(line?[{...picker('id','Product line',[{id:line.id,name:line.model}],'',true),initial:line.id}]:[]),
-          {...picker('product_id','AVI catalogue model',choices.products,'',true),initial:line?.product_id},
-          field('quantity','Required quantity',{type:'number',min:1,step:1,initial:line?.quantity.toString()}),
-          ...(finance?[moneyField('unit_price','Unit estimated price (₹)',false,line?.unit_price)]:[]),
-          field('specifications','Specification summary',{type:'textarea',required:false,max:2000,initial:line?.specifications}),
-        ];
-        add('product_line','Add Product Line',modelFields());
-        const selected=detail.product_lines.find(item=>item.id===activeForm);
-        if(selected)add('product_line','Edit Product Line',modelFields(selected),selected.id);
-      }
-      break;
-    }
-    case 'Technical Compliance': {
-      const rows=detail.compliance.map(item=>{
-        const model=detail.product_lines.find(line=>line.id===item.line_id)?.model??'';
-        return [model,item.serial,item.specification,item.parameter??'',item.offered??'',item.status,item.deviation??'',
-          detail.files.find(file=>file.id===item.evidence_id)?.title??detail.files.find(file=>file.id===item.evidence_id)?.name??'',item.remarks??''];
-      });
-      const headers=['Offered model','Serial','Tender specification','Required parameter','Offered specification','Status','Deviation','Document','Remarks'];
-      content=<><div className="card-heading"><h2>Technical Compliance</h2>
-        {detail.can_export&&rows.length>0&&<div className="lead-actions">
-          <button className="secondary" onClick={()=>void exportFile(()=>downloadWorkbook([headers,...rows],'Technical compliance',record.internal_id+'.xlsx'))}>Export Excel</button>
-          <button className="secondary" onClick={()=>void exportFile(async()=>{
-            const {tenderPdf}=await import('./tenderExports');
-            await tenderPdf('Technical Compliance',record.internal_id,rows.map(row=>({heading:row[1]+' · '+row[0],
-              value:headers.slice(2).map((label,index)=>label+': '+row[index+2]).join('\n')})));
-          })}>Export Branded PDF</button></div>}</div>
-        <TenderTable headers={headers} rows={rows.map((row,index)=>row.map((cell,i)=>i===5?<Stage value={cell}/>:i===7?
-          <TenderFileLink db={db} file={detail.files.find(file=>file.id===detail.compliance[index].evidence_id)}/>:cell))}
-          empty="No compliance rows recorded."/>
-        {editable&&lineChoices.length>0&&<ComplianceEntry {...{command,busy,db,organization}} lines={lineChoices} files={detail.files}/>}
+      const lines=detail.product_lines;
+      content=<><div className="card-heading"><h2>Product Requirements <small>({lines.length})</small></h2>
+        {editable&&finance&&<button type="button" className="avi-primary" onClick={()=>setActiveForm('product-new')}>+ Add Product Requirement</button>}</div>
+        {editable&&!finance&&<p className="muted">Commercial access is required to manage quoted product requirements.</p>}
+        <TenderTable headers={['Product name','Quoted model','Quantity','Quoted price (₹)','Specifications PDF','Technical Compliance PDF','Actions']}
+          rows={lines.map(line=>[
+          <><strong>{line.product_name??line.model}</strong>{line.specifications&&<small className="tender-line-note">{line.specifications}</small>}</>,
+          line.product_name?line.quoted_model:line.model,line.quantity,amount(line.unit_price),pdf(line.specifications_pdf),pdf(line.compliance_pdf),
+          editable&&finance&&<div className="lead-actions">
+            <button type="button" className="link" onClick={()=>setActiveForm(line.id)}>Edit</button>
+            <button type="button" className="link tender-delete" onClick={()=>setActiveForm('delete-'+line.id)}>Delete</button>
+          </div>])} empty="No product requirements recorded."/>
+        <div className="tender-totals"><span>Quoted products <strong>{lines.length}</strong></span>
+          <span>Total quantity <strong>{lines.reduce((sum,line)=>sum+line.quantity,0)}</strong></span>
+          <span>Total value <strong>{amount(lines.reduce((sum,line)=>sum+Number(line.line_total??0),0))}</strong></span></div>
       </>;
+      const line=lines.find(item=>item.id===activeForm);
+      const removed=lines.find(item=>'delete-'+item.id===activeForm);
+      if(editable&&finance&&(line||activeForm==='product-new'))add('product_requirement',line?'Edit Product Requirement':'Add Product Requirement',[
+        ...identifier(line?.id),field('product_name','Product Name',{initial:line?.product_name??line?.model,max:200}),
+        field('model','Quoted Model',{initial:line?.product_name?line.quoted_model:line?.model,required:false,max:200}),
+        field('quantity','Quantity',{type:'number',initial:line?.quantity.toString(),min:1,step:1}),
+        moneyField('unit_price','Quoted Price (₹)',true,line?.unit_price?.toString()),
+        pdfField('specifications_pdf','Specifications PDF','Technical Specifications',line?.specifications_pdf),
+        pdfField('compliance_pdf','Technical Compliance PDF','Technical Specifications',line?.compliance_pdf),
+        field('specifications','Specification summary',{type:'textarea',required:false,max:2000,initial:line?.specifications}),
+      ],activeForm);
+      if(editable&&finance&&removed)add('product_requirement_delete','Delete Product Requirement',identifier(removed.id),activeForm);
       break;
     }
-    case 'Eligibility Checklist':
-      if(editable&&detail.checklist.length)add('checklist_status','Update checklist status',[
-        picker('id','Checklist item',detail.checklist.map(item=>({id:item.id,name:item.title})),'',true),
-        field('status','Document status',{choices:options(['Required','Available','Pending','Expired','Not Applicable'])}),
-        dayField('valid_until','Document expiry'),evidence()]);
-      break;
     case 'Documents':
       content=<TenderAttachments {...{db,organization,detail,refresh}}/>;
       break;
@@ -981,14 +1009,31 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
           await tenderPdf('Pre-Bid Representation',record.internal_id,[{heading:'To '+record.authority,value:'Tender '+record.reference},...lines]);
         })}>Export Representation to PDF</button>
       </div>:null;
-      if(edit&&detail.tracking.prebid.length)add('prebid_details','Update representation details',[
-        picker('id','Pre-bid item',detail.tracking.prebid.map(item=>({id:item.id,name:item.issue})),'',true),
-        field('justification','Technical / clinical justification',{type:'textarea',required:false,max:2000}),
-        field('corrigendum_ref','Corrigendum reference',{required:false}),field('revised_specification','Revised specification',{type:'textarea',required:false,max:2000}),
-        field('status','Response status',{choices:options(['Pending','Accepted','Partially Accepted','Rejected']),initial:'Pending'})]);
+      content=<><div className="card-heading"><h2>Pre-Bid Clarifications</h2>
+        {editable&&<button className="avi-primary" type="button" onClick={()=>setActiveForm('prebid-new')}>+ Add Clarification</button>}
+      </div>{content}<TenderTable headers={['Issue and requested change','Responsible person','Submission','Authority response','Pre-Bid Letter','Status','Actions']}
+        rows={detail.tracking.prebid.map(item=>[<><strong>{item.issue}</strong><small className="tender-line-note">{item.change_requested}</small>
+          {item.justification&&<small className="tender-line-note">{item.justification}</small>}
+          {(item.corrigendum_reference||item.revised_specification)&&<small className="tender-line-note">{[item.corrigendum_reference,item.revised_specification].filter(Boolean).join(' · ')}</small>}</>,
+          item.responsible_person,item.submitted_at?formatTime(item.submitted_at,record.source_timezone)+' · '+item.submission_reference:'Draft',
+          item.reply_at&&item.reply?formatTime(item.reply_at,record.source_timezone)+' · '+item.reply:'—',
+          pdf(item.letter_pdf,'View / Download Pre-Bid Letter (PDF)'),<Stage value={item.response_status??'Pending'}/>,
+          edit&&<button type="button" className="link" onClick={()=>setActiveForm(item.id)}>Edit</button>])} empty="No pre-bid clarifications recorded."/></>;
+      const item=detail.tracking.prebid.find(row=>row.id===activeForm);
+      if(edit&&(item||editable&&activeForm==='prebid-new'))add('prebid_entry',item?'Edit Pre-Bid Clarification':'Add Pre-Bid Clarification',[
+        ...identifier(item?.id),
+        field('issue','Specification issue',{type:'textarea',initial:item?.issue,max:1000,readOnly:!!item?.submitted_at}),
+        field('change','Requested change',{type:'textarea',initial:item?.change_requested,max:1000,readOnly:!!item?.submitted_at}),
+        field('responsible','Responsible person',{initial:item?.responsible_person,readOnly:!!item?.submitted_at}),
+        pdfField('letter_pdf','Pre-Bid Letter (PDF)','Pre-Bid Representation',item?.letter_pdf),
+        field('status','Response status',{choices:options(['Pending','Accepted','Partially Accepted','Rejected']),initial:item?.response_status??'Pending'}),
+        field('corrigendum_ref','Corrigendum reference',{initial:item?.corrigendum_reference,required:false,max:120}),
+        field('justification','Technical / clinical justification',{initial:item?.justification,type:'textarea',required:false,max:2000}),
+        field('revised_specification','Revised specification',{initial:item?.revised_specification,type:'textarea',required:false,max:2000}),
+      ],activeForm);
       break;
     }
-    case 'Corrigenda & Deadline Audit Log':
+    case 'Corrigenda & Deadline':
       content=<DeadlineHistory db={db} detail={detail}/>;
       if(editable)add('deadline_change','Add corrigendum',[
         field('corrigendum_ref','Corrigendum number'),dayField('issue_on','Issue date',true),
@@ -996,20 +1041,38 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
         ...([['deadline','Revised submission deadline'],['prebid_at','Revised pre-bid meeting'],['clarification_at','Revised clarification deadline']])
           .map(([name,label])=>field(name,label,{type:'datetime-local',required:false}))]);
       break;
-    case 'EMD and Bank Guarantees':
+    case 'EMD and Bank Guarantee':
       if(edit&&finance&&detail.tracking.securities.length)add('security_dates','Record refund dates',[
         picker('id','Instrument',detail.tracking.securities.map(item=>({id:item.id,name:item.reference})),'',true),
         dayField('refund_due','Refund due date'),dayField('refunded_on','Actual refund date')]);
       break;
     case 'Financial Bid': {
       const bid=detail.bid;
-      const components=[['base_price','Base price'],['gst','GST'],['freight','Freight / installation'],['warranty','Warranty'],['margin','Distributor margin']] as const;
-      content=<><h2>Financial Bid</h2>{finance?<><dl className="lead-facts">
-        {[...components,['final_value','Final quoted value'] as const].map(([key,label])=><div key={key}><dt>{label}</dt><dd>{amount(bid?.[key])}</dd></div>)}
-        </dl><h3>Financial opening results</h3><TenderTable headers={['Bidder','Ranking','Quote']}
-          rows={detail.competitors.filter(entry=>entry.rank).map(entry=>[entry.company,entry.rank,amount(entry.price)])} empty="No competitor ranks recorded."/>
+      const priorCharges=bid?Number(bid.freight)+Number(bid.warranty)+Number(bid.margin):0;
+      content=<><div className="card-heading"><h2>Financial Bid</h2>
+        {editable&&finance&&!bid&&<button className="avi-primary" type="button" onClick={()=>setActiveForm('bid-new')}>+ Add Financial Bid</button>}</div>
+        {finance?<>{bid&&<div className="tender-totals"><span>Total quoted bid value <strong>{amount(bid.final_value)}</strong></span>
+          {bid.rank_status&&<Stage value={bid.rank_status}/>}</div>}
+          <TenderTable headers={['Submission date','Base amount','GST / Taxes','Total quoted bid value','Rank','Document PDF','Remarks','Actions']}
+            rows={bid?[[bid.submitted_on,amount(bid.base_price),amount(bid.gst),amount(bid.final_value),
+              bid.rank_status,pdf(bid.bid_pdf),bid.remarks,editable&&<div className="lead-actions">
+                <button className="link" type="button" onClick={()=>setActiveForm('bid-edit')}>Edit</button>
+                <button className="link tender-delete" type="button" onClick={()=>setActiveForm('bid-delete')}>Delete</button>
+              </div>]]:[]} empty="No financial bid recorded."/>
+          {priorCharges>0&&<p className="muted">The existing total includes {amount(priorCharges)} in previously recorded charges.</p>}
+          <h3>Financial opening results</h3><TenderTable headers={['Bidder','Ranking','Quote']}
+            rows={detail.competitors.filter(entry=>entry.rank).map(entry=>[entry.company,entry.rank,amount(entry.price)])} empty="No competitor ranks recorded."/>
         </>:<p>Financial bid and quoted prices are restricted. {mask}</p>}</>;
-      if(editable&&finance)add('financial_bid','Save financial bid',components.map(([key,label])=>moneyField(key,label,key==='base_price',bid?.[key]?.toString())));
+      if(editable&&finance&&['bid-new','bid-edit'].includes(activeForm))add('financial_bid',bid?'Edit Financial Bid':'Add Financial Bid',[
+        dayField('submitted_on','Bid Submission Date',false,bid?.submitted_on),
+        field('rank_status','L1/L2/L3 Rank Status',{choices:[['','Unranked'],...options(['L1','L2','L3','Other'])],required:false,initial:bid?.rank_status}),
+        moneyField('base_price','Base Amount (₹)',true,bid?.base_price.toString()),
+        moneyField('gst','GST / Taxes (₹)',false,bid?.gst.toString()),
+        ...(['freight','warranty','margin'] as const).map(key=>field(key,key,{type:'hidden',initial:bid?.[key].toString()})),
+        pdfField('bid_pdf','Financial Bid Document PDF','BoQ / Price Schedule',bid?.bid_pdf),
+        field('remarks','Remarks',{type:'textarea',required:false,max:2000,initial:bid?.remarks}),
+      ],activeForm);
+      if(editable&&finance&&bid&&activeForm==='bid-delete')add('financial_bid_delete','Delete Financial Bid',[],activeForm);
       break;
     }
     case 'Competitors': {
@@ -1033,84 +1096,23 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
       }
       break;
     }
-    case 'Approvals': {
-      const pending=detail.approvals.filter(item=>item.status==='Pending');
-      content=<><h2>Management approvals</h2><TenderTable headers={['Approval','Status','Requested by','Requested','Reviewer','Reviewed','Request and decision comments']}
-        rows={detail.approvals.map(row=>[row.kind,<Stage value={row.status}/>,row.requester,formatTime(row.requested_at),row.reviewer,
-          row.reviewed_at&&formatTime(row.reviewed_at),[row.request_comments,row.comments].filter(Boolean).join(' · ')])} empty="No approval requests recorded."/></>;
-      if(edit)add('approval_request','Request approval',[
-        field('kind','Approval type',{choices:options(finance?approvalKinds:[approvalKinds[0]])}),
-        field('comments','Request comments',{type:'textarea',required:false,max:1000})]);
-      if(detail.can_approve&&pending.length)add('approval_review','Review approval',[
-        picker('id','Approval request',pending.map(item=>({id:item.id,name:item.kind})),'',true),
-        field('status','Decision',{choices:options(['Approved','Changes Requested','Rejected'])}),field('comments','Approver comments',{type:'textarea',max:1000})]);
-      break;
-    }
-    case 'Order Execution': {
-      const awarded=['Awarded','Order Execution','Completed'].includes(record.stage);
-      const awardedQuantity=detail.events.filter(event=>event.kind==='award_lot').reduce((sum,event)=>sum+Number(event.payload.quantity??0),0);
-      const installed=detail.tracking.execution.filter(row=>row.kind==='Installed').reduce((sum,row)=>sum+Number(row.quantity),0);
-      const dispatched=detail.tracking.execution.filter(row=>row.kind==='Dispatched').reduce((sum,row)=>sum+Number(row.quantity),0);
-      const terms=record.execution_terms;
-      const ordered=Number(terms?.order_quantity??awardedQuantity);
-      content=awarded?<><h2>Order fulfilment</h2><dl className="lead-facts">
-        {[
-          ['PO / NOA',terms?.po],['Order date',terms?.po_date],
-          ['Delivery deadline',terms?.delivery_on],['Order quantity',ordered],['Dispatched',dispatched],['Installed',installed],
-          ['Pending installation',Math.max(0,ordered-installed)],['Site readiness',terms?.site_status],['CRAC status',terms?.crac],
-          ['Payment status',finance?(detail.tracking.invoices.map(invoice=>invoice.payment_status??'Invoiced').join(', ')||'Unbilled'):'Restricted'],
-          ['LD risk',terms?.ld_risk],['LD amount',amount(terms?.ld_amount)],['PBG status',detail.tracking.securities.filter(s=>s.kind==='PBG').map(s=>s.state).join(', ')||'—'],
-        ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??'—'}</dd></div>)}
-      </dl></>:<p>Execution opens after a lot award is recorded.</p>;
-      if(awarded&&edit){
-        add('execution_terms','Update fulfilment milestones',[
-          field('po','PO / NOA number',{initial:String(terms?.po??'')}),dayField('po_date','PO / NOA date',true,String(terms?.po_date??'')),
-          field('order_quantity','Order quantity',{type:'number',required:false,min:Math.max(1,dispatched),step:.001,
-            initial:ordered>0?String(ordered):undefined,help:'Cannot exceed the awarded quantity.'}),
-          dayField('delivery_on','Delivery deadline',true,String(terms?.delivery_on??'')),
-          field('site_status','Site readiness',{choices:options(['Not Ready','In Progress','Ready']),initial:String(terms?.site_status??'Not Ready')}),
-          field('crac','CRAC status',{choices:options(['Pending','Submitted','Accepted']),initial:String(terms?.crac??'Pending')}),
-          field('ld_risk','LD risk',{required:false,initial:String(terms?.ld_risk??'')}),
-          ...(finance?[moneyField('ld_amount','LD amount (₹)',false,String(terms?.ld_amount??''))]:[])]);
-      }
-      break;
-    }
-    case 'Payment Status': {
-      const milestones=detail.billing_milestones;
-      const invoices=detail.tracking.invoices;
-      content=<><h2>Billing milestones</h2><TenderTable headers={['Milestone','Due date','Invoice','Status','Action']}
-        rows={milestones.map(item=>{
-          const invoice=invoices.find(row=>row.id===item.invoice_id);
-          return [item.title,item.due_on,invoice?.reference,<Stage value={invoice?.payment_status??'Unbilled'}/>,
-            edit&&finance&&<button type="button" className="link" onClick={()=>setActiveForm(item.id)}>Edit</button>];
-        })} empty="No billing milestones planned."/></>;
-      if(edit&&finance&&record.execution_terms?.po){
-        const paymentFields=(item?:typeof milestones[number]):Field[]=>[
-          ...(item?[{...picker('id','Milestone record',[{id:item.id,name:item.title}],'',true),initial:item.id}]:[]),
-          field('title','Milestone',{initial:item?.title}),dayField('due_on','Due date',true,item?.due_on),
-          {...picker('invoice','Linked invoice',invoices.map(row=>({id:row.id,name:row.reference})),'Unbilled'),initial:item?.invoice_id??undefined}];
-        add('payment_milestone','Add billing milestone',paymentFields());
-        const item=milestones.find(row=>row.id===activeForm);
-        if(item)add('payment_milestone','Edit billing milestone',paymentFields(item),item.id);
-      }
-      if(edit&&finance&&detail.tracking.invoices.length)add('invoice_terms','Record payment milestone',[
-        picker('id','Invoice',detail.tracking.invoices.map(item=>({id:item.id,name:item.reference})),'',true),
-        dayField('invoice_on','Invoice date'),field('milestone','Payment milestone')]);
-      break;
-    }
-    case 'Activity History':
-      content=<><h2>Linked tasks and visits</h2><TenderTable headers={['Activity','Type','Status','Scheduled']}
-        rows={detail.activities.map(row=>[row.title,row.kind==='task'?'Task':'Visit',<Stage value={row.status}/>,row.planned_at&&formatTime(row.planned_at)])}
-        empty="No linked field activity is visible."/></>;
-      break;
   }
   const form=forms.find(item=>item.key===activeForm);
   return <>{content}{exportError&&<p role="alert" className="error">{exportError}</p>}
     {!!forms.length&&<div className="settings-tabs tender-form-actions">{forms.filter(item=>item.key===item.action).map(item=>
       <button className="secondary" type="button" aria-pressed={activeForm===item.key} key={item.key}
         onClick={()=>setActiveForm(activeForm===item.key?'':item.key)}>{item.label}</button>)}</div>}
-    {form&&<CommandForm key={form.key} action={form.action} command={async(...args)=>{await command(...args);setActiveForm('');}}
-      busy={busy} fields={form.fields} label={form.label} dateZone={record.source_timezone}/>}
+    {form&&(['product_requirement','product_requirement_delete','prebid_entry','financial_bid','financial_bid_delete'].includes(form.action)?
+      <LeadDialog className="tender-dialog tender-record-dialog" title={form.label}
+        subtitle={form.action.endsWith('_delete')?'Confirm removal from this tender. Existing documents and audit history are retained.':undefined}
+        onClose={()=>{if(!savingForm.current){setActiveForm('');refresh();}}}>
+        <CommandForm key={form.key} action={form.action} command={async(...args)=>{await command(...args);setActiveForm('');}}
+          busy={busy} fields={form.fields} label={form.action.endsWith('_delete')?'Confirm Delete':'Save'}
+          onCancel={()=>{setActiveForm('');refresh();}} dateZone={record.source_timezone}
+          onRunning={value=>{savingForm.current=value;}}
+          attachment={{db,org:organization,tender:record.id,version:record.version}} bidTotal={form.action==='financial_bid'}/>
+      </LeadDialog>:<CommandForm key={form.key} action={form.action} command={async(...args)=>{await command(...args);setActiveForm('');}}
+        busy={busy} fields={form.fields} label={form.label} dateZone={record.source_timezone}/>)}
   </>;
 }
 
@@ -1120,83 +1122,4 @@ function DeadlineHistory({db,detail}:{db:SupabaseClient<Database>;detail:TenderD
     rows={detail.deadline_history.map(row=>[row.corrigendum_ref,row.issue_on,labels[row.field_name],
       row.previous_date&&formatTime(row.previous_date,detail.record.source_timezone),formatTime(row.new_date,detail.record.source_timezone),
       row.summary,<TenderFileLink db={db} file={detail.files.find(file=>file.id===row.file_id)}/>,formatTime(row.changed_at)])} empty="No deadline changes have been recorded."/></>;
-}
-
-function ComplianceEntry({command,busy,lines,files,db,organization}:{command:Command;busy:boolean;
-  lines:(Named&{product_id:string})[];files:TenderFile[];db:SupabaseClient<Database>;organization:string}) {
-  const [chosenLine,setChosenLine]=useState('');
-  const [offered,setOffered]=useState('');
-  const [filling,setFilling]=useState(false);
-  const [mode,setMode]=useState<'one'|'paste'>('one');
-  const [saving,setSaving]=useState(false);
-  const [error,setError]=useState('');
-  const request=useRef<{key:string;body:string}|undefined>(undefined);
-  async function save(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();
-    if(saving||busy)return;
-    const form=event.currentTarget;
-    const fields=Object.fromEntries(new FormData(form).entries()) as Record<string,string>;
-    setSaving(true);setError('');
-    try{
-      let rows:Payload[];
-      if(mode==='paste'){
-        const {read,utils}=await import('xlsx');
-        const sheet=read(fields.rows,{type:'string',raw:true,sheetRows:102});
-        const parsed=utils.sheet_to_json<string[]>(sheet.Sheets[sheet.SheetNames[0]],{header:1,raw:false,blankrows:false});
-        rows=parsed.map(([serial,specification,parameter,offered,status,deviation,remarks])=>
-          ({serial,specification,parameter:parameter||null,offered:offered||null,status,deviation:deviation||null,remarks:remarks||null}));
-      } else {
-        const {line_id, ...row}=fields;
-        rows=[Object.fromEntries(Object.entries(row).map(([key,value])=>[key,value.trim()||null]))];
-      }
-      if(rows.length<1||rows.length>100||rows.some(row=>!row.serial||!row.specification||!complianceStates.includes(String(row.status)))) {
-        throw new Error('Enter 1–100 rows with a serial, tender specification and valid compliance status.');
-      }
-      const payload={line_id:fields.line_id,rows};
-      const body=JSON.stringify(payload);
-      if(request.current?.body!==body)request.current={body,key:crypto.randomUUID()};
-      await command('compliance',payload,request.current.key);
-      request.current=undefined;
-      setOffered('');
-      form.reset();
-    }catch(failure){setError(failure instanceof Error?failure.message:'Unable to save compliance.');}
-    finally{setSaving(false);}
-  }
-  return <details className="field-history tender-compliance"><summary>+ Add Specification Row</summary>
-    <div className="settings-tabs"><button type="button" className="secondary" aria-pressed={mode==='one'} onClick={()=>setMode('one')}>Single row</button>
-      <button className="secondary" type="button" aria-pressed={mode==='paste'} onClick={()=>setMode('paste')}>Paste CSV</button></div>
-    <form onSubmit={save}>
-      <label>Product line<select name="line_id" required value={chosenLine} onChange={event=>{setChosenLine(event.target.value);setOffered('');}}><option value="">Choose model</option>
-        {lines.map(line=><option value={line.id} key={line.id}>{line.name}</option>)}</select></label>
-      {mode==='paste'?<label>CSV rows<textarea name="rows" required rows={6} maxLength={70_000}
-        placeholder="Serial, specification, parameter, offered, status, deviation, remarks"/>
-        <small>Paste data rows without a header. An existing serial on this product line will be updated.</small></label>:<div className="policy-fields">
-        <label>Serial number<input name="serial" required maxLength={60}/></label>
-        <label>Tender specification<textarea name="specification" required maxLength={2000}/></label>
-        <label>Required parameter<input name="parameter" maxLength={1000}/></label>
-        <label>Offered specification<textarea name="offered" maxLength={1500} value={offered} onChange={event=>setOffered(event.target.value)}/></label>
-        <button type="button" className="secondary" disabled={!chosenLine||filling} onClick={async()=>{
-          const product=lines.find(line=>line.id===chosenLine)?.product_id;
-          if(!product)return;
-          setFilling(true);setError('');
-          try {
-            const result=await db.rpc('product_spec_sheet',{p_org:organization,p_product:product});
-            if(result.error)throw new Error(result.error.message);
-            const sheet=result.data as {summary?:string;specifications?:{name:string;value:string}[]}|null;
-            const text=[sheet?.summary,...(sheet?.specifications??[]).map(row=>row.name+': '+row.value)].filter(Boolean).join('\n');
-            if(!text)throw new Error('This model has no catalogue specifications.');
-            setOffered(text.slice(0,1500));
-          } catch(failure){setError(failure instanceof Error?failure.message:'Unable to load catalogue specifications.');}
-          finally{setFilling(false);}
-        }}>{filling?'Loading specifications…':'Fill offered specification from catalogue'}</button>
-        <label>Compliance status<select name="status">{complianceStates.map(status=><option key={status}>{status}</option>)}</select></label>
-        <label>Deviation<textarea name="deviation" maxLength={1000}/></label>
-        <label>Supporting document<select name="file"><option value="">No attachment</option>
-          {files.filter(file=>file.status==='Available').map(file=><option key={file.id} value={file.id}>{file.title??file.name}</option>)}</select></label>
-        <label>Remarks<textarea name="remarks" maxLength={1000}/></label>
-      </div>}
-      <button disabled={saving||busy}>{saving?'Saving…':'Save compliance'}</button>
-      {error&&<p role="alert" className="error">{error}</p>}
-    </form>
-  </details>;
 }

@@ -82,6 +82,15 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     assert.equal((await workspace(master.id)).checklist.length,18);
     const commercial=await command('financial_bid',{base_price:'123456.78',gst:'99.90',freight:'10.00'},master.id,master.version);
     assert.equal((await workspace(master.id)).bid.final_value,123566.68);
+    await db.exec('reset role');
+    const legacyApproval=await db.query(`select private.tender_approval_digest($1,$2,'Special Pricing / Discount Approval') current_digest,
+      encode(sha256(convert_to(jsonb_build_array('Special Pricing / Discount Approval',t.bid_term_revision,t.deadline,
+        jsonb_build_object('bid',to_jsonb(b)-array['submitted_on','rank_status','remarks','bid_pdf'],'products',null))::text,'UTF8')),'hex') legacy_digest
+      from private.tenders t join private.tender_bids b on (t.organization_id,t.id)=(b.organization_id,b.tender_id)
+      where (t.organization_id,t.id)=($1,$2)`,[org,master.id]);
+    assert.equal(legacyApproval.rows[0].current_digest,legacyApproval.rows[0].legacy_digest);
+    await as(owner);
+
     await assert.rejects(command('financial_bid',{base_price:'1000'},master.id,master.version),/Tender changed/i);
     const competitor=await command('competitor',{company:'Synthetic OEM',qualification:'Qualified',price:'8765.43',rank:'L2'},master.id,commercial.version);
     const financialDocument={title:'Synthetic pricing',category:'BoQ / Price Schedule',tag:'Draft 1'};
@@ -173,6 +182,48 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await db.exec('reset role');
 
     await as(owner);
+    const reservePdf=async(tender,category,name)=>{
+      const result=await db.query("select public.reserve_tender_document($1,$2,$3,$4,'application/pdf',42,$5) id",
+        [org,tender,randomUUID(),name,{title:name,category}]);
+      return result.rows[0].id;
+    };
+    const letter=await reservePdf(id,'Pre-Bid Representation','Synthetic prebid letter.pdf');
+    const financialPdf=await reservePdf(id,'BoQ / Price Schedule','Synthetic bid.pdf');
+    version=(await workspace(id)).record.version;
+    const custom={product_name:'Synthetic custom warmer',model:'CUSTOM-02',quantity:3,unit_price:'125.50',
+      specifications_pdf:fileId,compliance_pdf:fileId};
+    await assert.rejects(command('product_requirement',{...custom,specifications_pdf:letter},id,version),/correct category/i);
+    await assert.rejects(command('prebid_entry',{id:prebid,letter_pdf:letter},id,version),/authorized attachment/i);
+    await db.exec('reset role');
+    await db.query('insert into private.file_upload_objects(stage_id,sha256,stored_at,format_validated_at) values($1,$3,now(),now()),($2,$3,now(),now())',
+      [letter,financialPdf,hash]);
+    await as(owner);
+    const createKey=randomUUID();
+    const draft=await command('product_requirement',custom,id,version,createKey);
+    assert.deepEqual(await command('product_requirement',custom,id,version,createKey),draft);
+    version=draft.version;
+    const line=(await workspace(id)).product_lines[0];
+    assert.equal(line.product_id,null);
+    assert.equal(line.quoted_model,'CUSTOM-02');
+    assert.equal(line.line_total,'376.50');
+    assert.equal(line.compliance_pdf,fileId);
+    await advance('product_requirement',{...custom,id:line.id,quantity:4});
+    assert.equal((await workspace(id)).product_lines[0].line_total,'502.00');
+    await advance('product_requirement_delete',{id:line.id});
+    assert.equal((await workspace(id)).product_lines.length,0);
+    assert.equal((await workspace()).records.find(row=>row.id===id).products.length,0);
+    await advance('prebid_entry',{id:prebid,issue:'Should not overwrite submitted issue',letter_pdf:letter,justification:'Synthetic letter attached'});
+    const clarification=(await workspace(id)).tracking.prebid[0];
+    assert.equal(clarification.issue,'Synthetic specification gap');
+    assert.equal(clarification.letter_pdf,letter);
+    await advance('financial_bid',{base_price:'1000.50',gst:'180.25',submitted_on:deadline(0).slice(0,10),
+      rank_status:'L1',bid_pdf:financialPdf,remarks:'Synthetic commercial revision'});
+    assert.equal((await workspace(id)).bid.final_value,1180.75);
+    assert.equal((await workspace(id)).bid.bid_pdf,financialPdf);
+    await advance('financial_bid_delete',{});
+    assert.equal((await workspace(id)).bid,null);
+    assert.equal((await workspace(id)).files.some(file=>file.id===financialPdf),true);
+
     await advance('milestone',{kind:'Pre-bid',instant:deadline(6),reason:'Synthetic notice'});
     assert.ok((await workspace(id)).record.prebid_at);
     await advance('corrigendum', { deadline: deadline(35), timezone: 'UTC', reason: 'Authority extended deadline', file: fileId });

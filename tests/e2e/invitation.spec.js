@@ -145,7 +145,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByLabel('Bid reference').fill('SYN-BID-001');
   await page.getByLabel('Tender title').fill('SYN-BID-001');
   await page.getByLabel('Submission deadline').fill('2036-12-01T12:00');
-  await page.getByRole('button', { name: 'Save tender', exact: true }).click();
+  await page.getByRole('button', { name: 'Save Tender', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'SYN-BID-001', exact: true })).toBeVisible();
   await navigation.getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Travel & Expenses', exact: true })).toBeVisible();
