@@ -16,7 +16,7 @@ Routes are a design outline, not implemented screens. All require an active auth
 
 Detailed screen requirements are SC-01 through SC-19 in requirements.md. Final routes must follow the full screen register and authorization map.
 
-The workspace sidebar switches among leads, customers, opportunities, field operations, Product Catalogue, demonstrations, tenders, expenses, reports and administration.
+The workspace sidebar switches among leads, customers, field operations, Product Catalogue, demonstrations, tenders, expenses and administration.
 
 Leads opens stacked cards below 768px and the existing table, Kanban or split workspace at 768px and above, with filtered queues and record detail tabs. The top-bar search filters this workspace in place. The Lead Settings action exposes configuration to authorized users in the same workspace. The public sign-in path and the account/customer and opportunity workspaces keep their existing entry points.
 
@@ -49,3 +49,5 @@ At 768 px and wider, Leads uses a six-column table and a compact toolbar with Al
 `/attendance` opens the personal workday tracker and attendance history for mobile and non-admin users. Desktop Admins open the team attendance and GPS log by default and can switch to My Workday. Both views keep the monthly calendar and correction flows.
 
 Customers exposes Accounts and Contacts. Legacy Customers site URLs open the Accounts directory. Existing site associations remain usable by field plan and visit records.
+
+`/opportunities` and `/reports`, including nested bookmarks, redirect to `/dashboard`. The dashboard route applies its existing role-aware landing behavior. `/products` and `/products/:id` retain their paths; an eligible user can request a demo directly from product detail and opens the resulting `/demonstrations/:id` after submission.

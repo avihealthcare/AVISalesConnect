@@ -55,8 +55,8 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
 }
 
-export function LeadWorkspace({ db, organization, membership, canEditOwn, canConvertOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
-  db: SupabaseClient<Database>; organization: string; membership:string; canEditOwn:boolean; canConvertOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
+export function LeadWorkspace({ db, organization, membership, canEditOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
+  db: SupabaseClient<Database>; organization: string; membership:string; canEditOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
   notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string; quick?: QuickLaunch; search: string; setSearch:(value:string)=>void; scheduleVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void; clearSearch:()=>void; logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
   const preferenceKey=`avi-lead-views:${organization}:${membership}`;
@@ -326,8 +326,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, canCon
       edit={addProduct=>{setStartProduct(Boolean(addProduct));setDialog('edit');setError('');}} changeStage={changeStage} mutate={mutate} busy={busy} error={error} startCall={startCall} desktop={!mobile}
       scheduleVisit={scheduleVisit?()=>scheduleVisit({id:activeDetail.data.id,name:activeDetail.data.prospect_name,number:activeDetail.number,account:activeDetail.data.account_id}):undefined}
       reassign={listing.can_manage?()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}:undefined}
-      archive={listing.can_manage?()=>setDialog('archive'):undefined}
-      canConvert={canConvertOwn&&activeDetail.owner===membership} />
+      archive={listing.can_manage?()=>setDialog('archive'):undefined} />
     : <p role="status">Loading lead…</p> : null;
   const files=(canImport||listing?.can_export)&&<details className="avi-action-menu" ref={fileMenu}>
     <summary>Import / Export <AviIcon name="chevron" size={13}/></summary>

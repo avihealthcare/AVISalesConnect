@@ -17,6 +17,26 @@
     Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 [[redirects]]
+  from = "/opportunities"
+  to = "/dashboard"
+  status = 302
+
+[[redirects]]
+  from = "/opportunities/*"
+  to = "/dashboard"
+  status = 302
+
+[[redirects]]
+  from = "/reports"
+  to = "/dashboard"
+  status = 302
+
+[[redirects]]
+  from = "/reports/*"
+  to = "/dashboard"
+  status = 302
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

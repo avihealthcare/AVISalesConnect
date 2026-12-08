@@ -3,7 +3,7 @@ import { LeadDialog } from './LeadEditor';
 import type { Photograph, PriceList, PriceTier, Product, ProductAction, ProductDocument, ProductPayload, Specification } from './productModel';
 
 export type ProductSave = (action: ProductAction, payload: ProductPayload) => Promise<unknown>;
-export type ProductEdit = { kind: 'product'; product?: Product } | { kind: 'list'; list?: PriceList }
+export type ProductEdit = { kind: 'product'; product?: Product; startSpecifications?:boolean } | { kind: 'list'; list?: PriceList }
   | { kind: 'tier'; product: Product; tier?: PriceTier };
 type Props = { entry: ProductEdit; lists: PriceList[]; save: ProductSave; close: () => void };
 const categories = ['Neonatal Radiant Warmers','Premature Baby Incubators','LED Phototherapy Units',
@@ -15,7 +15,7 @@ const collect = (form: HTMLFormElement): ProductPayload =>
   Object.fromEntries(Array.from(new FormData(form), ([name,value]) => [name,String(value).trim()]));
 
 export function ProductEditor({entry,lists,save,close}:Props) {
-  if(entry.kind==='product') return <EditProduct product={entry.product} save={save} close={close}/>;
+  if(entry.kind==='product') return <EditProduct product={entry.product} startSpecifications={entry.startSpecifications} save={save} close={close}/>;
   if(entry.kind==='list') return <EditList list={entry.list} save={save} close={close}/>;
   return <EditTier product={entry.product} tier={entry.tier} lists={lists} save={save} close={close}/>;
 }
@@ -49,8 +49,8 @@ function selectOptions(values:readonly string[]) {
 function CurrencySelect({value}:{value?:string}) {
   return <label>Currency<select name="currency" defaultValue={value??'INR'}><option value="INR">INR ₹</option><option value="USD">USD $</option></select></label>;
 }
-function EditProduct({product,save,close}:{product?:Product;save:ProductSave;close:()=>void}) {
-  const [specs,setSpecs]=useState<Specification[]>(product?.technical_specifications??[]);
+function EditProduct({product,save,close,startSpecifications}:{product?:Product;startSpecifications?:boolean;save:ProductSave;close:()=>void}) {
+  const [specs,setSpecs]=useState<Specification[]>(startSpecifications?[{name:'',value:''}]:product?.technical_specifications??[]);
   const [photos,setPhotos]=useState<Photograph[]>(product?.photographs??[]);
   const [documents,setDocuments]=useState<ProductDocument[]>(product?.documents??[]);
   const setSpec=(index:number,key:keyof Specification,value:string)=>setSpecs(items=>items.map((row,i)=>i===index?{...row,[key]:value}:row));
@@ -83,7 +83,7 @@ function EditProduct({product,save,close}:{product?:Product;save:ProductSave;clo
     </div>
     <fieldset className="lead-span product-repeat"><legend>Technical specifications</legend>
       {specs.map((row,i)=><div key={i} className="product-entry-row">
-        <label>Specification<input required value={row.name} maxLength={150} onChange={e=>setSpec(i,'name',e.target.value)}/></label>
+        <label>Specification<input autoFocus={startSpecifications&&i===0} required value={row.name} maxLength={150} onChange={e=>setSpec(i,'name',e.target.value)}/></label>
         <label>Offered value<input required value={row.value} maxLength={1500} onChange={e=>setSpec(i,'value',e.target.value)}/></label>
         <button type="button" className="secondary" onClick={()=>setSpecs(items=>items.filter((_,j)=>i!==j))}>Remove spec</button>
       </div>)}

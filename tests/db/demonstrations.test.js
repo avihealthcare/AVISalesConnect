@@ -101,8 +101,12 @@ test('demonstrations enforce buffered reservations, custody, extensions and scop
     const options = await scalar('select public.demo_availability($1,$2,$3,$4)', [org,product,today,todayPlus(3)]);
     assert.equal(options.find(option=>option.id===unit.id).conflict.customer,'Synthetic Hospital');
     assert.equal(options.find(option=>option.id===alternate.id).conflict,null);
-    let queued = await invoke('request', { ...request, requested_start_date:todayPlus(4) });
-    queued = await step('submit',queued);
+    const queuedPayload={...request,requested_start_date:todayPlus(4),submit_for_approval:true};
+    const queuedKey=randomUUID();
+    let queued=await invoke('request',queuedPayload,queuedKey);
+    assert.equal(queued.status,'Approval Pending');
+    assert.deepEqual(await invoke('request',queuedPayload,queuedKey),queued);
+    assert.deepEqual((await details(queued.id)).events.map(event=>event.to_status),['Approval Pending','Requested']);
     await as(manager);
     queued = await step('approve',queued);
     assert.equal(queued.status,'Approved');

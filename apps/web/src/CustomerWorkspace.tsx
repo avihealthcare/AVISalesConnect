@@ -15,7 +15,7 @@ import { RecordFiles } from './RecordFiles';
 import { commandError, dateTime, money, readFields } from './leadModel';
 import { accountSegments, accountLifecycles, accountOwners, customerCategories, customerSegment, doctorFields, telephone, waLink, type Contact, type Customer, type CustomerInfo, type Directory } from './customerModel';
 
-const customerTabs=['Overview','Contacts','Leads & Opportunities','Field Visits','Demonstrations','Payments','Documents','Activity Timeline'];
+const customerTabs=['Overview','Contacts','Leads','Field Visits','Demonstrations','Payments','Documents','Activity Timeline'];
 const relation = new Map([
   ['Field Visits',['visit']],
   ['Demonstrations',['demo']],['Payments',['Receipt']],
@@ -268,7 +268,7 @@ function CustomerTable({customers,open,loading=false,selected=[],toggle,selectPa
       checked={Boolean(customers.length&&customers.every(item=>selected.some(row=>row.id===item.id)))}
       ref={input=>{if(input)input.indeterminate=customers.some(item=>selected.some(row=>row.id===item.id))&&!input.checked;}}
       onChange={selectPage}/></th>}<th scope="col">Account Name</th><th scope="col">Primary City &amp; State</th>
-    <th scope="col">Primary Contact</th><th scope="col">Active Leads / Deals</th>
+    <th scope="col">Primary Contact</th><th scope="col">Active Leads</th>
     <th scope="col">Account Owner</th><th scope="col">Actions</th>
   </tr></thead><tbody>{loading||!customers.length?<DirectoryPlaceholders loading={loading} columns={toggle?7:6}/>:customers.map(customer=><tr key={customer.id} data-selected={selected.some(item=>item.id===customer.id)}>
     {toggle&&<td><input type="checkbox" aria-label={`Select ${customer.name}`} checked={selected.some(item=>item.id===customer.id)}
@@ -370,11 +370,9 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
     </>}
     {tab==='Contacts'&&<><div className="card-heading"><h2>Contacts</h2>{addContact&&<button type="button" onClick={addContact}>Add Contact</button>}</div>
       {record.contacts.length?<ContactTable contacts={record.contacts} open={id=>open('contacts',id)}/>:<p className="muted">No contacts are visible for this customer.</p>}</>}
-    {tab==='Leads & Opportunities'&&<><h2>Leads &amp; Opportunities</h2>{record.leads.length?<ul className="records">{record.leads.map(lead=><li key={lead.id}>
+    {tab==='Leads'&&<><h2>Leads</h2>{record.leads.length?<ul className="records">{record.leads.map(lead=><li key={lead.id}>
       <button className="link lead-number" onClick={()=>openLead(lead.id)}>{lead.reference}</button><strong> {lead.title}</strong>
       <p>{lead.status} · {dateTime(lead.created_at)}</p></li>)}</ul>:<p className="muted">No related leads are visible.</p>}
-      {!!record.opportunities?.length&&<><h3>Opportunities</h3><ul className="records">{record.opportunities.map(item=>
-        <li key={item.id}><strong>{item.title}</strong><p>{item.status} · {dateTime(item.created_at)}</p></li>)}</ul></>}
     </>}
     {relation.has(tab)&&<><h2>{tab}</h2>
       {tab==='Payments'&&<p className="muted">Recorded receipt references from linked sales records. Amounts reflect the recorded reference.</p>}
@@ -398,10 +396,9 @@ function CustomerDetail({ db, organization, record, tab, setTab, open, edit, add
             <button className="link" key={label} onClick={()=>void navigator.clipboard.writeText(value).then(()=>setCopied(label+' copied.'),()=>setCopied('Unable to copy.'))}>
               Copy {label}</button>)}</div></li>)}</ul>:<p className="muted">No contacts visible.</p>}
       </section>
-      <section className="customer-360-card"><h2>Leads &amp; Opportunities</h2>
+      <section className="customer-360-card"><h2>Leads</h2>
         {record.leads.length?<ul className="records">{record.leads.slice(0,5).map(item=><li key={item.id}><button className="link" onClick={()=>openLead(item.id)}>{item.reference}</button>
           <small>{item.status}</small></li>)}</ul>:<p className="muted">No leads visible.</p>}
-        {!!record.opportunities?.length&&<ul className="records">{record.opportunities.slice(0,5).map(item=><li key={item.id}>{item.title}<small>{item.status}</small></li>)}</ul>}
       </section>
     </aside></div>
     {copied&&<p role="status">{copied}</p>}

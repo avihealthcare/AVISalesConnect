@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
+import { ProductDemoRequest } from './DemonstrationForms';
 import { LeadDialog } from './LeadEditor';
 import { ProductEditor, type ProductEdit, type ProductSave } from './ProductEditor';
 import { exportProductRows, price, readProducts, videoSource, type Product, type ProductAction,
@@ -9,28 +10,31 @@ import { exportProductRows, price, readProducts, videoSource, type Product, type
 import { downloadFile, downloadWorkbook } from './spreadsheets';
 
 type Db = SupabaseClient<Database>;
-type Props = { db: Db; organization: string; selectedId?: string; navigate: (id?: string)=>void };
+type Props = { db: Db; organization: string; selectedId?: string; navigate: (id?: string)=>void; openDemo?:(id:string)=>void };
 type Tab = 'Overview & Specs' | 'Pricing & Slabs' | 'Media & Brochure' | 'Demo Video';
-type Overlay = 'lists'|'import'|{ share: Product; document?: ProductDocument }|{ photo: Product; index: number }|{ video: Product };
+type Overlay = 'lists'|'import'|'request-demo'|{ share: Product; document?: ProductDocument }|{ photo: Product; index: number }|{ video: Product };
 const tabs: Tab[] = ['Overview & Specs','Pricing & Slabs','Media & Brochure','Demo Video'];
 const availableDocs=(product:Product)=>product.status==='Active'?product.documents.filter(doc=>doc.is_approved_for_sharing):[];
+const sortColumns=[['name','Product'],['sku','SKU / Model'],['category','Category'],['gst','GST'],['price','Price'],['status','Status']] as const;
+type ProductSort=typeof sortColumns[number][0];
+const cataloguePrice=(product:Product)=>price(product.starting_price??product.standard_selling_price,product.starting_currency??product.currency);
 const csvValue=(value:string)=>'"'+(/^[\t\r\n]|^\s*[=+\-@]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';
 
 function ProductStatus({product}:{product:Product}) {
-  return <span className={'demo-badge '+(product.status==='Active'?'good':'danger')}>
-    {product.status==='Active'?'Active':'Discontinued — Not for Active Pitching'}</span>;
+  return <span className={'demo-badge product-status '+(product.status==='Active'?'good':'neutral')} title={product.status}>
+    {product.status==='Active'?'Active':'Inactive'}</span>;
 }
 
-function ProductPhoto({product}:{product:Product}) {
-  const photo=product.photographs.find(item=>item.primary)??product.photographs[0];
+function ProductPhoto({product,index}:{product:Product;index?:number}) {
+  const photo=index===undefined?(product.photographs.find(item=>item.primary)??product.photographs[0]):product.photographs[index];
   return photo?<img src={photo.url} alt={photo.alt||product.product_name} loading="lazy" referrerPolicy="no-referrer"/>
     :<div className="product-photo-placeholder" aria-label="No product photograph"><AviIcon name="presentation" size={36}/></div>;
 }
 
-export function ProductCatalogue({db,organization,selectedId,navigate}:Props) {
+export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:Props) {
   const [library,setLibrary]=useState<ProductLibrary>();
   const [detail,setDetail]=useState<ProductDetails>();
-  const [query,setQuery]=useState({search:'',category:'',status:'',gst:'',price_list:'',offset:0});
+  const [query,setQuery]=useState({search:'',category:'',status:'',gst:'',price_list:'',offset:0,sort:'name' as ProductSort,direction:'asc' as 'asc'|'desc'});
   const [layout,setLayout]=useState<'Grid'|'Table'>('Grid');
   const [tab,setTab]=useState<Tab>(tabs[0]);
   const [problem,setProblem]=useState('');
@@ -106,14 +110,18 @@ export function ProductCatalogue({db,organization,selectedId,navigate}:Props) {
   const current=detail?.product.id===selectedId?detail:undefined;
   const selected=current?.product;
   const admin=library?.flags.admin;
-  const searchFilter=(key:keyof typeof query,value:string)=>setQuery(current=>({...current,[key]:value,offset:0}));
+  const searchFilter=(key:'search'|'category'|'status'|'gst'|'price_list',value:string)=>setQuery(current=>({...current,[key]:value,offset:0}));
+
+  function sortBy(sort:ProductSort){
+    setQuery(current=>({...current,sort,direction:current.sort===sort&&current.direction==='asc'?'desc':'asc',offset:0}));
+  }
 
   return <section className="demo-workspace product-workspace" aria-label="Product Catalogue">
     {problem&&<p role="alert" className="error">{problem}</p>}
     {notice&&<p role="status" className="lead-feedback">{notice}</p>}
     {selectedId?<>
       <button type="button" className="link demo-back" onClick={()=>open()}>← Product Catalogue</button>
-      {current&&selected?<ProductDetail detail={current} tab={tab} setTab={setTab} edit={setEditing} show={setOverlay}/>
+      {current&&selected?<ProductDetail key={selected.id} canRequest={Boolean(openDemo)&&selected.status==='Active'} detail={current} tab={tab} setTab={setTab} edit={setEditing} show={setOverlay}/>
         :!problem&&<p role="status">Loading product…</p>}
     </>:<>
       <header className="demo-page-title">
@@ -129,43 +137,49 @@ export function ProductCatalogue({db,organization,selectedId,navigate}:Props) {
           <button onClick={()=>setEditing({kind:'product'})}><AviIcon name="add"/> Add Product</button>
         </div>}
       </header>
-      <section className="demo-panel">
-        <div className="demo-toolbar product-filters">
-          <input type="search" aria-label="Search products" placeholder="Search product, SKU or model…" value={query.search} onChange={e=>searchFilter('search',e.target.value)}/>
-          <select aria-label="Category" value={query.category} onChange={e=>searchFilter('category',e.target.value)}>
-            <option value="">Category</option>{library?.categories.map(item=><option key={item}>{item}</option>)}</select>
-          <select aria-label="Status" value={query.status} onChange={e=>searchFilter('status',e.target.value)}>
-            <option value="">Status</option><option>Active</option><option>Discontinued</option></select>
-          <select aria-label="GST rate" value={query.gst} onChange={e=>searchFilter('gst',e.target.value)}>
-            <option value="">GST rate</option>{[0,5,12,18].map(item=><option key={item} value={item}>{item}%</option>)}</select>
-          <select aria-label="Price list" value={query.price_list} onChange={e=>searchFilter('price_list',e.target.value)}>
-            <option value="">Price list</option>{library?.price_lists.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>
+      <section className="product-results">
+        <div className="demo-panel demo-toolbar product-filters">
+          <label className="catalogue-search"><AviIcon name="search"/><input type="search" aria-label="Search products" placeholder="Search product, SKU or model…" value={query.search} onChange={e=>searchFilter('search',e.target.value)}/></label>
+          <label>Category<select value={query.category} onChange={e=>searchFilter('category',e.target.value)}>
+            <option value="">All categories</option>{library?.categories.map(item=><option key={item}>{item}</option>)}</select></label>
+          <label>Status<select value={query.status} onChange={e=>searchFilter('status',e.target.value)}>
+            <option value="">All statuses</option><option>Active</option><option value="Discontinued">Inactive</option></select></label>
+          <label>GST Rate<select value={query.gst} onChange={e=>searchFilter('gst',e.target.value)}>
+            <option value="">All GST rates</option>{[0,5,12,18].map(item=><option key={item} value={item}>{item}%</option>)}</select></label>
+          <label>Price List<select value={query.price_list} onChange={e=>searchFilter('price_list',e.target.value)}>
+            <option value="">Standard selling price</option>{library?.price_lists.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <div className="product-segment" aria-label="Product view">{(['Grid','Table'] as const).map(item=><button key={item} className="secondary"
-            type="button" aria-pressed={layout===item} onClick={()=>setLayout(item)}>{item}</button>)}</div>
+            type="button" aria-pressed={layout===item} onClick={()=>setLayout(item)}><AviIcon name={item==='Grid'?'split':'table'}/> {item}</button>)}</div>
         </div>
         {fetching&&!library&&<p className="demo-empty muted" role="status">Loading catalogue…</p>}
         {library&&(!library.rows.length?<p className="demo-empty muted">No products match this view.</p>
           :layout==='Grid'?<div className="product-grid">
             {library.rows.map(product=><article className="product-card" key={product.id}>
               <button className="product-photo" type="button" onClick={()=>open(product.id)} aria-label={'View '+product.product_name}><ProductPhoto product={product}/></button>
-              <div className="product-card-body"><small className="muted">{product.product_category}</small>
-                <button type="button" className="link product-name" onClick={()=>open(product.id)}>{product.product_name}</button>
+              <div className="product-card-body">
+                <span className="demo-badge info">{product.product_category}</span>
+                <h2 className="product-name">{product.product_name}</h2>
                 <small className="muted">{product.product_code} · {product.model_number}</small>
-                <ProductStatus product={product}/>
-                <div className="product-card-footer"><strong>{price(product.standard_selling_price,product.currency)}</strong>
-                  {library.flags.can_share_product_docs&&availableDocs(product).length>0&&
-                    <button className="secondary" type="button" onClick={()=>setOverlay({share:product})}>Share literature</button>}
+                <div className="product-card-footer"><ProductStatus product={product}/>
+                  <strong>{query.price_list?'From ':''}{cataloguePrice(product)}</strong></div>
+                <div className="product-card-actions">
+                  <button className="secondary" type="button" onClick={()=>open(product.id)}>View Specs</button>
+                  {product.brochure_url&&<a className="product-brochure" href={product.brochure_url} target="_blank" rel="noopener noreferrer"><AviIcon name="receipt"/> Brochure</a>}
                 </div>
               </div>
             </article>)}
-          </div>:<div className="table-scroll"><table className="lead-table demo-table">
-            <thead><tr><th scope="col">Product</th><th scope="col">SKU / Model</th><th scope="col">Category</th><th scope="col">GST</th><th scope="col">List price</th>
-              {library.flags.can_view_min_selling_price&&<th scope="col">Minimum price</th>}<th scope="col">Status</th></tr></thead>
+          </div>:<div className="demo-panel table-scroll"><table className="lead-table demo-table product-table">
+            <thead><tr>{sortColumns.map(([key,label])=><th scope="col" key={key}
+              aria-sort={query.sort===key?(query.direction==='asc'?'ascending':'descending'):'none'}>
+              <button className="link" type="button" onClick={()=>sortBy(key)}>{label}{query.sort===key&&(query.direction==='asc'?' ↑':' ↓')}</button>
+            </th>)}
+              {library.flags.can_view_min_selling_price&&<th scope="col">Minimum price</th>}<th scope="col">Actions</th></tr></thead>
             <tbody>{library.rows.map(product=><tr key={product.id}>
-              <td><button className="link" onClick={()=>open(product.id)}>{product.product_name}</button></td>
+              <td><div className="product-table-title"><span className="product-thumb"><ProductPhoto product={product}/></span><strong>{product.product_name}</strong></div></td>
               <td>{product.product_code}<small>{product.model_number}</small></td><td>{product.product_category}</td><td>{product.gst_rate==null?'—':product.gst_rate+'%'}</td>
-              <td>{price(product.standard_selling_price,product.currency)}</td>
-              {library.flags.can_view_min_selling_price&&<td>{price(product.min_authorised_selling_price,product.currency)}</td>}<td><ProductStatus product={product}/></td>
+              <td>{cataloguePrice(product)}</td><td><ProductStatus product={product}/></td>
+              {library.flags.can_view_min_selling_price&&<td>{price(product.min_authorised_selling_price,product.currency)}</td>}
+              <td><button className="secondary" type="button" onClick={()=>open(product.id)}>View Details</button></td>
             </tr>)}</tbody></table></div>)}
         {library&&library.total>30&&<div className="demo-toolbar product-pagination">
           <span>{query.offset+1}–{Math.min(query.offset+30,library.total)} of {library.total}</span>
@@ -174,6 +188,8 @@ export function ProductCatalogue({db,organization,selectedId,navigate}:Props) {
         </div>}
       </section>
     </>}
+    {overlay==='request-demo'&&selected&&openDemo&&<ProductDemoRequest db={db} organization={organization} product={selected.id}
+      close={()=>setOverlay(undefined)} created={id=>{setOverlay(undefined);openDemo(id);}}/>}
     {overlay==='lists'&&!editing&&library&&<LeadDialog title="Price Lists" onClose={()=>setOverlay(undefined)}>
       <button onClick={()=>setEditing({kind:'list'})}>Add price list</button>
       <ul className="records">{library.price_lists.map(item=><li key={item.id}><strong>{item.name}</strong>
@@ -190,26 +206,51 @@ export function ProductCatalogue({db,organization,selectedId,navigate}:Props) {
   </section>;
 }
 
-function ProductDetail({detail,tab,setTab,edit,show}:{detail:ProductDetails;tab:Tab;setTab:(tab:Tab)=>void;edit:(entry:ProductEdit)=>void;show:(overlay:Overlay)=>void}) {
+function ProductDetail({detail,tab,setTab,edit,show,canRequest}:{canRequest:boolean;detail:ProductDetails;tab:Tab;setTab:(tab:Tab)=>void;edit:(entry:ProductEdit)=>void;show:(overlay:Overlay)=>void}) {
   const {product,flags,price_lists:lists,tiers}=detail;
   const facts=[['SKU',product.product_code],['Model',product.model_number],['Category',product.product_category],['HSN code',product.hsn_code],
     ['GST rate',product.gst_rate==null?null:product.gst_rate+'%'],['Warranty',product.warranty_months==null?null:product.warranty_months+' months'],
     ['Warranty terms',product.warranty_terms]] as [string,string|null][];
   const share=flags.can_share_product_docs&&availableDocs(product).length>0;
-  return <section className="demo-panel product-detail">
-    <header className="demo-page-title product-detail-header">
-      <div><small className="muted">{product.product_code} · {product.product_category}</small><h1>{product.product_name}</h1><ProductStatus product={product}/></div>
-      <div className="demo-controls">{share&&<button onClick={()=>show({share:product})}>Share literature</button>}
-        {flags.admin&&<button className="secondary" onClick={()=>edit({kind:'product',product})}>Edit Product</button>}</div>
-    </header>
+  const [photoIndex,setPhotoIndex]=useState(()=>Math.max(0,product.photographs.findIndex(item=>item.primary)));
+  const selectedPhoto=Math.min(photoIndex,product.photographs.length-1);
+  const preferred=product.technical_specifications.filter(item=>/^(format|power|certifications?)$/i.test(item.name));
+  const highlights=(preferred.length?preferred:product.technical_specifications).slice(0,3);
+  return <section className="product-detail">
+    <div className="product-hero">
+      <section className="demo-panel product-hero-media" aria-label="Product images">
+        {selectedPhoto>=0?<button className="product-photo" onClick={()=>show({photo:product,index:selectedPhoto})} aria-label="Enlarge product photo">
+          <ProductPhoto product={product} index={selectedPhoto}/></button>:<div className="product-photo"><ProductPhoto product={product}/></div>}
+        {product.photographs.length>1&&<div className="product-thumbnails">{product.photographs.map((item,index)=>
+          <button type="button" className="secondary" key={index} aria-label={'Show product photo '+(index+1)} aria-pressed={index===selectedPhoto}
+            onClick={()=>setPhotoIndex(index)}><img src={item.url} alt="" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>}
+      </section>
+      <header className="demo-panel product-hero-content">
+        <span className="demo-badge info">{product.product_category}</span>
+        <div className="product-heading"><h1>{product.product_name}</h1><ProductStatus product={product}/></div>
+        <p className="muted">{product.product_code} · {product.model_number}</p>
+        {product.description&&<p className="product-spec-text">{product.description}</p>}
+        {!!highlights.length&&<Facts facts={highlights.map(item=>[item.name,item.value])}/>}
+        <div className="demo-controls">
+          {flags.admin&&<button className="secondary" onClick={()=>edit({kind:'product',product})}>Edit Product</button>}
+          {canRequest&&<button onClick={()=>show('request-demo')}><AviIcon name="calendar"/> Request Demo</button>}
+          {share&&<button className="secondary" onClick={()=>show({share:product})}>Share literature</button>}
+        </div>
+      </header>
+    </div>
     <nav aria-label="Product detail tabs" className="demo-tabs">{tabs.map(name=><button key={name} type="button" aria-current={name===tab?'page':undefined}
       onClick={()=>setTab(name)}>{name}</button>)}</nav>
-    <div className="demo-section">
+    <div className={tab==='Overview & Specs'?'product-spec-cards':'demo-panel demo-section'}>
       {tab==='Overview & Specs'&&<>
-        <Facts facts={facts}/>{product.description&&<p className="product-spec-text">{product.description}</p>}
-        {product.specifications_summary&&<><h2>Technical summary</h2><TechnicalSummary text={product.specifications_summary}/></>}
-        <h2>Technical specifications</h2>{product.technical_specifications.length?
-          <Facts facts={product.technical_specifications.map(item=>[item.name,item.value])}/>:<p className="muted">No specification rows recorded.</p>}
+        <section className="demo-panel demo-section product-commercial"><h2>Commercial &amp; Tax Details</h2><Facts facts={facts}/></section>
+        <section className="demo-panel demo-section"><h2>Technical Specifications</h2>
+          {product.specifications_summary&&<TechnicalSummary text={product.specifications_summary}/>}
+          {product.technical_specifications.length?<div className="table-scroll"><table className="lead-table demo-table product-spec-table">
+            <thead><tr><th scope="col">Parameter</th><th scope="col">Specification Value</th></tr></thead>
+            <tbody>{product.technical_specifications.map((item,index)=><tr key={index}><th scope="row">{item.name}</th><td>{item.value}</td></tr>)}</tbody>
+          </table></div>:<div className="product-spec-empty"><p className="muted">No specification rows recorded.</p>
+            {flags.admin&&<button className="secondary" onClick={()=>edit({kind:'product',product,startSpecifications:true})}>+ Add Specifications</button>}</div>}
+        </section>
       </>}
       {tab==='Pricing & Slabs'&&<>
         <Facts facts={[

@@ -60,6 +60,15 @@ test('Product Master redacts confidential prices, enforces slabs and revokes una
     const distributor=(await command('save_list',{name:'Synthetic confidential dealer list',kind:'Distributor',currency:'INR'})).id;
     const slab={product_id:id,price_list_id:hospital,min_quantity:1,max_quantity:2,unit_price:'410.00',discount_percentage:5,effective_from:'2026-01-01'};
     await command('save_tier',slab);
+    await command('save_tier',{...slab,min_quantity:3,max_quantity:null,unit_price:385});
+    const second=(await command('save_product',{...product,product_code:'SYN-ALPHA',product_name:'Synthetic alpha'})).id;
+    await command('save_tier',{...slab,product_id:second,unit_price:450});
+    const listing = query => value('select public.product_catalogue($1,$2)',[org,query]);
+    const selected=(await listing({price_list:hospital,sort:'price',direction:'asc'})).rows;
+    assert.deepEqual(selected.map(row=>[row.id,row.starting_price,row.starting_currency]),[[id,385,'INR'],[second,450,'INR']]);
+    assert.equal((await listing({price_list:hospital,sort:'price',direction:'desc',offset:1})).rows[0].id,id);
+    assert.equal((await listing({sort:'sku'})).rows[0].id,second);
+
     await assert.rejects(command('save_tier',{...slab,min_quantity:2,max_quantity:4}),{code:'PT409'});
     await assert.rejects(command('save_tier',{...slab,min_quantity:3,max_quantity:5,unit_price:290,discount_percentage:10}),/below the authorised floor/i);
     await command('save_tier',{...slab,price_list_id:distributor,max_quantity:null});
@@ -67,7 +76,8 @@ test('Product Master redacts confidential prices, enforces slabs and revokes una
     const record=await detail(id);
     assert.equal(Object.hasOwn(record.product,'min_authorised_selling_price'),false);
     assert.equal(record.price_lists.some(list=>list.id===distributor),false);
-    assert.equal(record.tiers.length,1);
+    assert.equal(record.tiers.length,2);
+    await assert.rejects(listing({price_list:distributor,sort:'price'}),{code:'42501'});
     assert.deepEqual(record.product.documents.map(d=>d.id),[approved.id]);
     assert.equal(record.product.brochure_url,approved.url);
     await assert.rejects(detail(id,other),{code:'42501'});
@@ -85,7 +95,7 @@ test('Product Master redacts confidential prices, enforces slabs and revokes una
     await command('access',{membership_id:actors.rep.member,can_view_min_selling_price:true,can_view_distributor_prices:true,can_share_product_docs:false});
     await as('rep');
     assert.equal((await detail(id)).product.min_authorised_selling_price,280);
-    assert.equal((await detail(id)).tiers.length,2);
+    assert.equal((await detail(id)).tiers.length,3);
     await assert.rejects(command('share',payload),{code:'42501'});
     await as('admin');
     await command('save_product',{...product,id,version:1,status:'Discontinued'});
@@ -95,6 +105,6 @@ test('Product Master redacts confidential prices, enforces slabs and revokes una
       await assert.rejects(db.query('select public.read_sales_field($1,$2)',[org,retired]),{code:'42501'});
     }
     assert.equal((await command('import',{rows:[{...product,product_code:'SYN-SECOND'}]})).imported,1);
-    assert.equal((await command('export',{})).length,2);
+    assert.equal((await command('export',{})).length,3);
   } finally {await db.close();}
 });

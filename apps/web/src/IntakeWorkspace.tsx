@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database, Json } from '../../../packages/domain/database.types';
+import type { Database } from '../../../packages/domain/database.types';
 import { StaffAdministration } from './StaffAdministration';
 import { UserManagement } from './UserManagement';
 import { CustomerWorkspace } from './CustomerWorkspace';
 import { PolicySettings } from './PolicySettings';
 import { LeadWorkspace } from './LeadWorkspace';
-import { Reports } from './Reports';
 import { Tenders } from './Tenders';
 import { Expenses } from './Expenses';
 import { Dashboard } from './Dashboard';
@@ -21,13 +20,12 @@ import { ProductCatalogue } from './ProductCatalogue';
 import type { FieldKind } from './fieldModel';
 import { RecordSearch } from './RecordSearch';
 
-type Screen = 'home' | 'accounts' | 'leads' | 'opportunities' | 'administration' | 'settings' | 'distributors' | 'reports' | 'tenders' | 'expenses' | SalesFieldKind;
+type Screen = 'home' | 'accounts' | 'leads' | 'administration' | 'settings' | 'distributors' | 'tenders' | 'expenses' | SalesFieldKind;
 type LeadView = 'all' | 'active' | 'overdue';
 
 const navigation: { id: Screen; label: string; permission?: string; salesField?: boolean }[] = [
   { id: 'home', label: 'Dashboard' }, { id: 'leads', label: 'Leads', permission: 'lead.read' },
   { id: 'accounts', label: 'Customers', permission: 'account.read' },
-  { id: 'opportunities', label: 'Opportunities', permission: 'opportunity.read' },
   { id: 'attendance_session', label: 'Attendance', permission: 'attendance_session.read', salesField: true },
   { id: 'visit', label: 'Field Visits', permission: 'visit.read', salesField: true },
   { id: 'visit_plan', label: 'Visit Planner', permission: 'visit_plan.read', salesField: true },
@@ -36,21 +34,19 @@ const navigation: { id: Screen; label: string; permission?: string; salesField?:
   { id: 'demo', label: 'Demonstrations', permission: 'demo.read' },
   { id: 'tenders', label: 'Tenders' },
   { id: 'expenses', label: 'Travel & Expenses' },
-  { id: 'reports', label: 'Reports', permission: 'lead.read' },
   { id: 'administration', label: 'User Management', permission: 'staff.directory.read' },
   { id: 'settings', label: 'Settings' },
 ];
 const navigationGroups: { title?:string; ids:Screen[] }[] = [
-  {title:'CRM & Pipeline',ids:['home','leads','accounts','opportunities']},
+  {title:'CRM & Pipeline',ids:['home','leads','accounts']},
   {title:'Field Operations',ids:['attendance_session','visit','visit_plan','task','expenses']},
   {title:'Catalog & Sales',ids:['product','tenders','demo']},
-  {ids:['reports']},
   {title:'Administration',ids:['administration','settings']},
 ];
 const moduleForScreen:Partial<Record<Screen,string>>={
-  home:'dashboard',accounts:'customers',leads:'leads',opportunities:'opportunities',attendance_session:'attendance',
+  home:'dashboard',accounts:'customers',leads:'leads',attendance_session:'attendance',
   visit:'field_visits',visit_plan:'visit_planner',task:'follow_ups',product:'products',
-  demo:'demonstrations',tenders:'tenders',expenses:'expenses',reports:'reports',
+  demo:'demonstrations',tenders:'tenders',expenses:'expenses',
 };
 
 const routes:Partial<Record<Screen,string>>={home:'dashboard',accounts:'customers',contact:'contacts',site:'customer-sites',administration:'users',attendance_session:'attendance',visit_plan:'visit-planner',visit:'field-visits',task:'tasks',demo:'demonstrations',product:'products'};
@@ -164,7 +160,11 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     setNavigationOpen(false);
   }
   useEffect(()=>{
-    const restore=()=>{const route=readRoute();setScreen(route.screen);setCustomerTab(route.customerTab);
+    const redirectRetiredRoute=()=>{
+      if (/^\/(opportunities|reports)(?:\/|$)/.test(window.location.pathname)) window.history.replaceState(null,'','/dashboard');
+    };
+    redirectRetiredRoute();
+    const restore=()=>{redirectRetiredRoute();const route=readRoute();setScreen(route.screen);setCustomerTab(route.customerTab);
       setInitialName(route.name);setInitialView('all');setQuick(undefined);setSearchTerm('');setLeadSearch('');setNavigationOpen(false);};
     window.addEventListener('popstate',restore);
     return ()=>window.removeEventListener('popstate',restore);
@@ -279,7 +279,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
         {screen === 'home' && <Dashboard key={organization} db={db} organization={organization} permissions={permissions}
           openLeads={() => go('leads')} openActiveLeads={() => go('leads', '', 'active')}
           openOverdueLeads={() => go('leads', '', 'overdue')}
-          openAccounts={() => go('accounts')} openOpportunities={() => go('opportunities')} openPlan={id=>go('visit',id)} />}
+          openAccounts={() => go('accounts')} openPlan={id=>go('visit',id)} />}
         {screen==='administration'&&canViewAdministration&&(access?.userManagement
           ? <UserManagement key={organization} db={db} organization={organization} onChanged={refreshAccess}/>
           : <StaffAdministration key={organization} db={db} organization={organization}/>)}
@@ -288,20 +288,16 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
         {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} quick={quick?.action==='expense'?quick.id:undefined} />}
         {screen === 'product' && permissions?.has('product.read') && <ProductCatalogue key={organization} db={db} organization={organization}
-          selectedId={initialName||undefined} navigate={id=>go('product',id??'')} />}
+          selectedId={initialName||undefined} navigate={id=>go('product',id??'')}
+          openDemo={can('demo','demo.read')&&permissions.has('demo.create')?id=>go('demo',id):undefined} />}
         {screen === 'demo' && permissions?.has('demo.read') && <Demonstrations key={organization} db={db} organization={organization}
           selectedId={initialName||undefined} navigate={id=>go('demo',id??'')} />}
-        {screen==='reports'&&permissions&&(permissions.has('lead.read')||permissions.has('opportunity.read') ?
-          <Reports key={organization} db={db} organization={organization} canReadLeads={permissions.has('lead.read')}
-            canReadOpportunities={permissions.has('opportunity.read')}/>:
-          <section className="panel"><h1>Reports</h1><p>Your lead and opportunity permissions determine which reports are available.</p></section>)}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
             canLogExpense={can('expenses')} isAdmin={access.admin} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
-        {screen === 'opportunities' && <><h1>{title}</h1><OpportunityList key={organization} db={db} organization={organization} /></>}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
-          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} canConvertOwn={permissions.has('lead.convert')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} setSearch={setLeadSearch} clearSearch={()=>setLeadSearch('')}
+          key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} canEditOwn={permissions.has('lead.contact')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} setSearch={setLeadSearch} clearSearch={()=>setLeadSearch('')}
           scheduleVisit={can('visit_plan','visit_plan.read')&&can('visit_plan','visit_plan.create') ? lead=>launch('plan-visit',lead) : undefined}
           logVisit={can('visit','visit.read')&&can('visit','visit.create') ? lead=>launch('check-in',lead) : undefined} />}
         {screen==='accounts'&&permissions&&<section aria-label="Customers">
@@ -323,114 +319,4 @@ export function IntakeWorkspace({ db, signOut, busy }: {
       </main>
     </div>
   </div>;
-}
-
-type Opportunity = {
-  id: string;
-  stage: string;
-  requirement_text: string;
-  accounts: { name: string } | null;
-  row_version: number;
-  estimated_net_inr: string | null;
-  probability_percent: number | null;
-  weighted_net_inr: string | null;
-};
-
-const openStages = ['Qualified', 'Requirement Confirmed', 'Proposal', 'Negotiation'];
-const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-function formatInr(value: string) {
-  const [whole, fraction = ''] = value.split('.');
-  return `${rupees.format(BigInt(whole))}.${fraction.padEnd(2, '0')}`;
-}
-
-function PipelineEditor({ db, organization, row, refresh }: {
-  db: SupabaseClient<Database>; organization: string; row: Opportunity; refresh: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const operation = useRef<{ payload: string; key: string } | null>(null);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const form = new FormData(event.currentTarget);
-    const stage = String(form.get('stage'));
-    const amount = String(form.get('amount')).trim();
-    const probability = String(form.get('probability')).trim();
-    const reason = String(form.get('reason')).trim();
-    if (Boolean(amount) !== Boolean(probability) || (amount && !/^[0-9]{1,16}([.][0-9]{1,2})?$/.test(amount))) {
-      setError('Enter both a valid rupee amount and a probability, or leave both blank.');
-      return;
-    }
-    const payload = JSON.stringify([row.row_version, stage, amount, probability, reason]);
-    if (operation.current?.payload !== payload) operation.current = { payload, key: crypto.randomUUID() };
-    setBusy(true);
-    setError('');
-    try {
-      const { error: saveError } = await db.rpc('update_opportunity_pipeline', {
-        p_org: organization, p_id: row.id, p_version: row.row_version, p_key: operation.current.key,
-        p_stage: stage, p_amount: amount || null!, p_probability: probability ? Number(probability) : null!, p_reason: reason
-      });
-      if (saveError) {
-        const messages: Record<string, string> = {
-          '42501': 'You do not have permission to edit this opportunity.',
-          PT404: 'This opportunity is no longer available.',
-          PT409: 'The opportunity has changed. Refresh before editing again.',
-          PT422: 'This opportunity is already closed.',
-          '22023': 'Check the stage, estimate, probability and reason.'
-        };
-        setError(messages[saveError.code] ?? 'Could not confirm the save. Retry with the same entries.');
-      } else refresh();
-    } catch { setError('Could not confirm the save. Retry with the same entries.'); }
-    finally { setBusy(false); }
-  }
-  if (!openStages.includes(row.stage)) return null;
-  return <details><summary>Edit pipeline</summary>
-    <form onSubmit={submit}>
-      <label htmlFor={`stage-${row.id}`}>Stage</label>
-      <select id={`stage-${row.id}`} name="stage" defaultValue={row.stage}>{openStages.map(stage => <option key={stage}>{stage}</option>)}</select>
-      <label htmlFor={`amount-${row.id}`}>Manual net estimate (INR, excluding tax)</label>
-      <input id={`amount-${row.id}`} name="amount" inputMode="decimal" maxLength={19} defaultValue={row.estimated_net_inr ?? ''} />
-      <label htmlFor={`probability-${row.id}`}>Probability (%)</label>
-      <input id={`probability-${row.id}`} name="probability" type="number" min={0} max={100} step={1} defaultValue={row.probability_percent ?? ''} />
-      <label htmlFor={`reason-${row.id}`}>Reason for update</label>
-      <textarea id={`reason-${row.id}`} name="reason" required maxLength={500}/>
-      <button disabled={busy}>{busy ? 'Saving…' : 'Save pipeline update'}</button>
-    </form>
-    {error && <p role="alert">{error}</p>}
-    {error.includes('Refresh before') && <button type="button" className="secondary" onClick={refresh}>Refresh opportunities</button>}
-  </details>;
-}
-
-function OpportunityList({ db, organization }: { db: SupabaseClient<Database>; organization: string }) {
-  const [rows, setRows] = useState<Opportunity[]>([]);
-  const [page, setPage] = useState(0);
-  const [more, setMore] = useState(false);
-  const [status, setStatus] = useState<'loading'|'ready'|'error'>('loading');
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setStatus('loading');
-    (async () => {
-      const result = await db.from('opportunities').select('id,stage,requirement_text,row_version,estimated_net_inr::text,probability_percent,weighted_net_inr::text,accounts(name)')
-        .eq('organization_id', organization).order('created_at', { ascending: false }).order('id').range(page * 25, page * 25 + 25);
-      if (!current) return;
-      if (result.error) { setStatus('error'); return; }
-      setRows(result.data.slice(0, 25)); setMore(result.data.length > 25); setStatus('ready');
-    })().catch(() => { if (current) setStatus('error'); });
-    return () => { current = false; };
-  }, [db, organization, page, reload]);
-  return <section className="panel"><h2>Opportunities</h2>
-    {status === 'loading' && <p role="status">Loading opportunities…</p>}
-    {status === 'error' && <p role="alert">Unable to load opportunities. <button className="link" onClick={() => setReload(v => v + 1)}>Retry</button></p>}
-    {status === 'ready' && (rows.length ? <ul className="records">{rows.map(row => <li key={row.id}>
-      <strong>{row.accounts?.name ?? 'Customer unavailable'}</strong><p>{row.stage}</p><p className="requirement">{row.requirement_text}</p>
-      {row.estimated_net_inr != null && <p>Manual net estimate {formatInr(row.estimated_net_inr)} · {row.probability_percent}% probability</p>}
-      {row.weighted_net_inr != null && <p>Weighted pipeline {formatInr(row.weighted_net_inr)}</p>}
-      <PipelineEditor key={row.row_version} db={db} organization={organization} row={row} refresh={() => setReload(v => v + 1)}/>
-    </li>)}</ul> : <p>No opportunities are visible.</p>)}
-    {status === 'ready' && (page > 0 || more) && <div>
-      <button className="secondary" disabled={!page} onClick={() => setPage(v => v - 1)}>Previous</button>
-      <button className="secondary" disabled={!more} onClick={() => setPage(v => v + 1)}>Next</button>
-    </div>}
-  </section>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { LeadDialog } from './LeadEditor';
@@ -10,19 +10,19 @@ export type SaveDemo = (action: DemoAction, payload: Payload) => Promise<void>;
 
 type DialogProps = {
   title: string; label: string; close: () => void; busy: boolean; error: string;
-  onSave: (values: Payload) => void; children: ReactNode; disabled?: boolean;
+  onSave: (values: Payload) => void; children: ReactNode; disabled?: boolean; request?: boolean;
 };
 
-function DemoForm({ title, label, close, busy, error, onSave, children, disabled }: DialogProps) {
+function DemoForm({ title, label, close, busy, error, onSave, children, disabled, request }: DialogProps) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || disabled) return;
     const data = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([name, value]) => [name, String(value).trim()]));
     onSave(data);
   }
-  return <LeadDialog className="demo-dialog" title={title} onClose={() => { if (!busy) close(); }}>
-    <form className="lead-form" onSubmit={submit}>
-      {children}
+  return <LeadDialog className={request?"demo-dialog demo-request-dialog":"demo-dialog"} title={title} subtitle={request?"Request equipment for a customer demonstration or clinical evaluation.":undefined} onClose={() => { if (!busy) close(); }}>
+    <form className={request?"lead-form demo-request-form":"lead-form"} onSubmit={submit}>
+      {request?<div className="demo-request-grid">{children}</div>:children}
       {error && <p className="lead-span form-error" role="alert">{error}</p>}
       <div className="lead-span demo-form-actions">
         <button type="button" className="secondary" onClick={close} disabled={busy}>Cancel</button>
@@ -42,10 +42,11 @@ function Choices({ name, label, rows, optional = false, selected, onChange }: {
   </select></label>;
 }
 
-function AvailabilitySelect({ db, organization, product, starts, through, selected, setSelected, demoId, required }: {
+function AvailabilitySelect({ db, organization, product, starts, through, selected, setSelected, demoId, required, inline }: {
   db: SupabaseClient<Database>; organization: string; product: string; starts: string; through: string;
-  selected: string; setSelected: (id: string) => void; demoId?: string; required?: boolean;
+  selected: string; setSelected: (id: string) => void; demoId?: string; required?: boolean; inline?: boolean;
 }) {
+  const feedbackId=useId();
   const [units, setUnits] = useState<DemoAvailability[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -56,6 +57,7 @@ function AvailabilitySelect({ db, organization, product, starts, through, select
       return;
     }
     let active = true;
+    setUnits([]);
     setLoading(true);
     setError('');
     void db.rpc('demo_availability', { p_org: organization, p_product: product, p_from: starts, p_through: through, p_demo: demoId })
@@ -71,15 +73,15 @@ function AvailabilitySelect({ db, organization, product, starts, through, select
   const selectedOption = units.find(unit => unit.id === selected);
   const conflicts = units.filter(unit => unit.conflict);
   const canUseSelection = selectedOption && !selectedOption.conflict;
-  return <div className="lead-span demo-availability-field">
-    <label>Equipment serial number<select name="equipment_id" required={required} value={canUseSelection ? selected : ''}
-      onChange={event => setSelected(event.target.value)} aria-describedby="demo-unit-feedback">
+  return <div className={inline?"demo-availability-field":"lead-span demo-availability-field"}>
+    <label>Equipment serial number<select name="equipment_id" required={required} disabled={loading&&!required} value={canUseSelection ? selected : ''}
+      onChange={event => setSelected(event.target.value)} aria-describedby={feedbackId}>
       <option value="">{required ? 'Select an available unit' : 'Assign during approval'}</option>
       {units.filter(unit => !unit.conflict).map(unit => <option key={unit.id} value={unit.id}>
         {unit.equipment_id} · {unit.serial_number}
       </option>)}
     </select></label>
-    <div id="demo-unit-feedback" aria-live="polite">
+    <div id={feedbackId} aria-live="polite">
       {loading && <small className="muted">Checking available serial numbers…</small>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!loading && !error && product && starts && through && units.length === 0 && <small className="muted">No usable units are registered for this model.</small>}
@@ -99,35 +101,76 @@ type FormEnvironment = {
   save: SaveDemo; close: () => void; busy: boolean; error: string;
 };
 
-export function DemoRequestForm({ db, organization, workspace, save, close, busy, error }: FormEnvironment) {
+export function DemoRequestForm({ db, organization, workspace, save, close, busy, error, initialProduct }: FormEnvironment & {initialProduct?:string}) {
   const [customer, setCustomer] = useState('');
-  const [product, setProduct] = useState('');
+  const [product, setProduct] = useState(initialProduct ?? '');
   const [starts, setStarts] = useState(workspace.today);
   const [duration, setDuration] = useState('7');
   const [unit, setUnit] = useState('');
   const days = Number(duration);
-  const through = days > 0 && days <= 365 ? addDemoDays(starts, days) : '';
+  const through = Number.isInteger(days) && days > 0 && days <= 365 ? addDemoDays(starts, days) : '';
   const staff = workspace.staff;
-  return <DemoForm title="+ Request Demonstration" label="Create request" close={close} busy={busy} error={error}
-    onSave={values => { void save('request', values); }}>
-    <Choices name="customer_id" label="Hospital or customer" rows={workspace.customers} selected={customer} onChange={setCustomer} />
-    <Choices key={'site-'+customer} name="site_id" label="Customer site" rows={workspace.sites.filter(site => site.customer_id === customer)} optional />
-    <Choices key={'lead-'+customer} name="related_lead_id" label="Related lead" rows={workspace.leads.filter(lead => !lead.customer_id || lead.customer_id === customer)} optional />
-    <Choices name="product_id" label="Product model" rows={workspace.products} selected={product}
+  const buffer=workspace.settings.buffer_days;
+  return <DemoForm request title="Request Demonstration" label="Submit Request" close={close} busy={busy} error={error}
+    disabled={!workspace.can_request || !workspace.customers.length || !workspace.products.length}
+    onSave={values => { void save('request', {...values,submit_for_approval:true}); }}>
+    <Choices name="customer_id" label="Hospital or customer *" rows={workspace.customers} selected={customer} onChange={setCustomer} />
+    <Choices key={customer} name="related_lead_id" label="Related lead" rows={customer?workspace.leads.filter(lead => lead.customer_id === customer):[]} optional />
+    <Choices name="product_id" label="Product model *" rows={workspace.products} selected={product}
       onChange={value => { setProduct(value); setUnit(''); }} />
-    <label>Requested start date<input type="date" name="requested_start_date" required value={starts} onChange={event => setStarts(event.target.value)} /></label>
-    <label>Expected duration (days)<input type="number" name="expected_duration_days" min={1} max={365} required value={duration}
-      onChange={event => setDuration(event.target.value)} /></label>
-    <p className="lead-span demo-date-summary">Expected return <strong>{demoDate(through)}</strong>
-      <span>{workspace.settings.buffer_days} day{workspace.settings.buffer_days === 1 ? '' : 's'} reserved after return</span></p>
     <AvailabilitySelect db={db} organization={organization} product={product} starts={starts} through={through}
-      selected={unit} setSelected={setUnit} />
+      selected={unit} setSelected={setUnit} inline />
+    <label>Requested start date *<input type="date" name="requested_start_date" required value={starts} onChange={event => { setStarts(event.target.value);setUnit(''); }} /></label>
+    <label>Expected duration (days) *<input type="number" name="expected_duration_days" min={1} max={365} required value={duration}
+      onChange={event => { setDuration(event.target.value);setUnit(''); }} /></label>
+    <p className="lead-span demo-date-summary" aria-live="polite"><strong>Expected return: {demoDate(through)}</strong>
+      <span>Includes a {buffer}-day transit buffer. Equipment reserved through {demoDate(through?addDemoDays(through,buffer):undefined)}.</span></p>
     <Choices name="responsible_salesperson_id" label="Responsible salesperson" rows={staff.filter(member => member.can_assign_sales)}
       selected={workspace.actor} />
     <Choices name="responsible_service_engineer_id" label="Responsible service engineer" rows={staff.filter(member => member.can_service)} optional />
-    <label className="lead-span">Purpose<textarea name="purpose" required minLength={3} maxLength={500}
-      placeholder="Clinical or technical evaluation, physician familiarization, or distributor showcasing" /></label>
+    <label className="lead-span">Purpose / Clinical Objective *<textarea name="purpose" required minLength={3} maxLength={500} rows={2}
+      placeholder="e.g. ICU clinical trial evaluation or neonatal ward demonstration" /></label>
   </DemoForm>;
+}
+
+export function ProductDemoRequest({db,organization,product,close,created}:{
+  db:SupabaseClient<Database>;organization:string;product:string;close:()=>void;created:(id:string)=>void;
+}) {
+  const [workspace,setWorkspace]=useState<DemoWorkspace>();
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const pending=useRef(false);
+  const receipt=useRef<{body:string;key:string}|undefined>(undefined);
+  useEffect(()=>{
+    let active=true;
+    void db.rpc('demo_workspace',{p_org:organization}).then(result=>{
+      if(!active)return;
+      if(result.error)setError('The demonstration workspace is unavailable.');
+      else setWorkspace(result.data as unknown as DemoWorkspace);
+    });
+    return ()=>{active=false;};
+  },[db,organization]);
+  const save:SaveDemo=async(action,payload)=>{
+    if(pending.current)return;
+    pending.current=true;
+    setBusy(true);setError('');
+    const body=JSON.stringify(payload);
+    if(receipt.current?.body!==body)receipt.current={body,key:crypto.randomUUID()};
+    try {
+      const result=await db.rpc('demo_command',{p_org:organization,p_action:action,p_key:receipt.current.key,p_input:payload});
+      if(result.error)throw new Error(result.error.message);
+      created((result.data as {id:string}).id);
+    } catch(failure) {
+      setError(failure instanceof Error?failure.message:'The request could not be saved. Try again.');
+    } finally {pending.current=false;setBusy(false);}
+  };
+  if(workspace?.can_request&&workspace.customers.length&&workspace.products.some(row=>row.id===product)){
+    return <DemoRequestForm {...{db,organization,workspace,save,close,busy,error}} initialProduct={product}/>;
+  }
+  return <LeadDialog className="demo-dialog" title="Request Demonstration" onClose={close}>
+    <p className="demo-section" role={error?'alert':'status'}>{error||(workspace
+      ?'An active product and an accessible customer are required to request a demonstration.':'Loading demonstration options…')}</p>
+  </LeadDialog>;
 }
 
 export function DemoEquipmentForm({ workspace, unit, save, close, busy, error }: FormEnvironment & { unit?: DemoEquipment }) {

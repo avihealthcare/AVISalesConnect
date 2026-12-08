@@ -18,7 +18,7 @@ export interface Product {
   min_authorised_selling_price?: number | null; currency: Currency; warranty_months: number | null; warranty_terms: string;
   photographs: Photograph[]; documents: ProductDocument[]; brochure_url: string | null;
   demo_video_url: string | null; status: 'Active' | 'Discontinued';
-  created_at: string; updated_at: string;
+  created_at: string; updated_at: string; starting_price?:number; starting_currency?:Currency;
 }
 export interface PriceList { id: string; version: number; name: string; kind: string; currency: Currency; active: boolean }
 export interface PriceTier {

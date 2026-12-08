@@ -118,3 +118,9 @@ Desktop Admins open the team log. Mobile users and other staff open their own wo
 Account ownership now uses an organization-bound set of active membership assignments. The existing resource owner remains the compatibility primary. Active salespeople see only customers in their owner set. The existing read-only Manager workflow follows active direct-report assignments across all owners. Admins may add or replace a batch, including explicitly clearing an account. Existing site and branch data stays available to legacy relations. Customer navigation and maintenance forms omit those controls.
 
 Visit check-in and checkout both request a fresh high-accuracy fix. Coordinates indicate where a reading was captured and carry no site-verification claim. Checkout requires the meeting outcome. Optional follow-up details are independent, and a task is generated only when both action and date are supplied. A missing or insufficient fix records an exception and retains applicable review workflows.
+
+### 2026-12-08 — Opportunity and Reports workspace retirement
+
+The user retired the standalone Opportunities and Reports experiences. Legacy URLs redirect to the dashboard, and workspace grants, dashboard widgets and customer and lead actions follow that change. Historical opportunity data, lead lifecycle and linked evidence stay in place. Daily Sales Reports and expense analytics remain available through their own modules.
+
+Catalogue sorting and selected-list starting prices run inside the existing permission-scoped catalogue read. A starting price is the least currently effective unit price from the selected list, using the list currency. Mixed-currency table results sort by currency and then amount. Demonstration submission uses the existing request and submit transitions in one transaction, retaining both events and independent approval.

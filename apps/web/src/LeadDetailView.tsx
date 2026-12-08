@@ -10,7 +10,7 @@ import { LeadDialog } from './LeadEditor';
 import { AviIcon } from './AviIcon';
 import { addDays, indiaDay, type Entry, type FieldSnapshot } from './fieldModel';
 import type { Demonstration } from './demoModel';
-import { activityTypes, commandError, dateTime, inputTime, label, money, options, readFields, readTime, type LeadDetail, type LeadEvent, type Product, type Workspace } from './leadModel';
+import { activityTypes, dateTime, inputTime, label, money, options, readFields, readTime, type LeadDetail, type LeadEvent, type Product, type Workspace } from './leadModel';
 
 const tabs = ['Overview','Products and Requirements','Contacts','Activity Timeline','Related','Follow-ups','Field Visits','Demonstrations','Documents','Status History'];
 const desktopTabs = ['Overview','Equipment & Quotes','Activity & Visits','Documents & Duplicates'];
@@ -249,10 +249,10 @@ function LeadDesktopActivity({db,organization,lead,workspace,timeline,tasks}:{db
   </section>;
 }
 
-export function LeadDetailView({ db, organization, lead, workspace, tab: activeTab, setTab, back, edit, changeStage, mutate, busy, error, startCall, canConvert,
+export function LeadDetailView({ db, organization, lead, workspace, tab: activeTab, setTab, back, edit, changeStage, mutate, busy, error, startCall,
   desktop, scheduleVisit, reassign, archive }: {
   db: SupabaseClient<Database>; organization: string; lead: LeadDetail; workspace: Workspace; tab: string; setTab: (tab: string) => void;
-  back: () => void; edit: (addProduct?:boolean) => void; desktop:boolean; scheduleVisit?:()=>void; reassign?:()=>void; archive?:()=>void; changeStage: (code?:string) => void; mutate: (action: string,input: Json) => Promise<boolean>; busy: boolean; error: string; startCall:boolean; canConvert:boolean;
+  back: () => void; edit: (addProduct?:boolean) => void; desktop:boolean; scheduleVisit?:()=>void; reassign?:()=>void; archive?:()=>void; changeStage: (code?:string) => void; mutate: (action: string,input: Json) => Promise<boolean>; busy: boolean; error: string; startCall:boolean;
 }) {
   const {data} = lead;
   const tasks=useLeadTasks(db,organization,data.id,data.row_version,desktop);
@@ -267,12 +267,9 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   const [logging, setLogging] = useState(startCall);
   const [activityPreset,setActivityPreset]=useState(startCall?'Call':'');
   const [nextAction,setNextAction]=useState(false);
-  const [confirmConvert,setConfirmConvert]=useState(false);
-  const convertKey=useRef<{version:number;key:string} | null>(null);
   const phone=telephone(data.mobile??data.contact_route);
   const email=data.email??(data.contact_route?.includes('@')?data.contact_route:undefined);
   const whatsapp=waLink(data.mobile??data.contact_route);
-  const qualified=canConvert&&data.lifecycle==='Qualified'&&Boolean(data.account_id)&&!isClosed;
   const relatedCards=[
     ['Products and Requirements',lead.products.length,'Product lines'],['Contacts',data.contact_person||data.mobile||data.email?1:0,'Primary contact'],
     ...Object.entries(relatedTypes).map(([name,kind])=>[name,name==='Demonstrations'?null:lead.related.filter(item=>item.kind===kind).length,'Linked records']),
@@ -282,27 +279,11 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   function beginActivity(kind:string) {setActivityPreset(kind);setLogging(true);setTab('Activity Timeline');}
   const [merge, setMerge] = useState<string>();
   const [duplicateDismissed,setDuplicateDismissed]=useState(false);
-  const [convertNotice, setConvertNotice] = useState('');
-  const [converting, setConverting] = useState(false);
   function log(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = readFields(event.currentTarget);
     void mutate('activity',{id:data.id,version:data.row_version,kind:values.kind,summary:values.summary,occurred_at:readTime(values.occurred_at)})
       .then(success => { if (success) setLogging(false); });
-  }
-  async function convert() {
-    if(converting||!qualified) return;
-    setConverting(true);setConvertNotice('');
-    if(convertKey.current?.version!==data.row_version) convertKey.current={version:data.row_version,key:crypto.randomUUID()};
-    try {
-      const {error}=await db.rpc('progress_lead',{p_org:organization,p_id:data.id,p_key:convertKey.current.key,
-        p_version:data.row_version,p_action:'convert',p_input:{}});
-      if(error) {setConvertNotice(commandError(error));return;}
-      convertKey.current=null;
-      setConfirmConvert(false);setConvertNotice('Opportunity created.');
-      await mutate('refresh',{});
-    } catch { setConvertNotice('The conversion could not be confirmed. Retry to check the result.'); }
-    finally {setConverting(false);}
   }
   const activityForm=logging && <form onSubmit={log} className="lead-inline-form">
           <label>Activity type<select name="kind" key={activityPreset} defaultValue={activityPreset||activityTypes[0]}>{activityTypes.map(kind => <option key={kind}>{kind}</option>)}</select></label>
@@ -352,13 +333,11 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
           {lead.can_edit&&<button className="secondary" type="button" onClick={()=>edit()}>Edit Lead</button>}
           {lead.can_edit&&(!isClosed||lead.can_reopen)&&<button className="avi-primary" type="button"
             onClick={()=>changeStage(isClosed?undefined:nextMilestone)}>{isClosed?'Reopen Lead':'Advance Stage →'}</button>}
-          {(reassign||archive||qualified)&&<details className="avi-action-menu"><summary aria-label="More lead actions">⋯</summary><div>
+          {(reassign||archive)&&<details className="avi-action-menu"><summary aria-label="More lead actions">⋯</summary><div>
             {reassign&&<button className="secondary" type="button" onClick={reassign}>Reassign Lead</button>}
             {archive&&<button className="secondary lead-delete-option" type="button" onClick={archive}>Delete Lead</button>}
-            {qualified&&<button className="secondary" type="button" onClick={()=>{setConvertNotice('');setConfirmConvert(true);}}>Convert Lead</button>}
           </div></details>}
         </div></div>
-        {convertNotice&&!confirmConvert&&<p role="status">{convertNotice}</p>}
         <DesktopPath workspace={workspace} stage={data.sales_stage} select={lead.can_edit&&!isClosed?changeStage:undefined}/>
       </header>
       <div className="lead-desktop-split">
@@ -473,9 +452,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
       </div><div className="lead-actions">
         {lead.can_edit && <button className="secondary" type="button" onClick={()=>edit()}>Edit Lead</button>}
         {lead.can_edit && (!isClosed || lead.can_reopen) && <button type="button" onClick={()=>changeStage()}>{isClosed ? 'Reopen Lead' : 'Change Stage'}</button>}
-        {qualified&&<button className="secondary" type="button" onClick={()=>{setConvertNotice('');setConfirmConvert(true);}}>Convert Lead</button>}
       </div></div>
-      {convertNotice&&!confirmConvert&&<p role="status">{convertNotice}</p>}
       <SalesPath workspace={workspace} stage={data.sales_stage} select={lead.can_edit&&!isClosed?changeStage:undefined} />
       <div className="avi-lead-work">
         <div><span>Next action</span><strong>{data.next_action??'No follow-up planned'}</strong>
@@ -558,19 +535,6 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
         <div className="lead-form-actions"><button className="secondary" type="button" onClick={()=>setNextAction(false)}>Cancel</button>
           <button disabled={busy}>Save Follow-up</button></div>
       </form>
-    </LeadDialog>}
-    {confirmConvert&&<LeadDialog title="Convert Lead" onClose={()=>{if(!converting)setConfirmConvert(false);}}>
-      <div className="lead-form">
-        <p>Create an opportunity for <strong>{data.prospect_name}</strong> using the customer already linked to {lead.number}.</p>
-        <Facts rows={[
-          ['Customer account',workspace.accounts.find(account=>account.id===data.account_id)?.name ?? 'Linked customer'],
-          ['Equipment requirement',data.requirement_text],['Estimated value',money(data.expected_value)],
-        ]} />
-        <p className="muted">The lead and its activity stay available after conversion.</p>
-        {convertNotice&&<p role="alert" className="error">{convertNotice}</p>}
-        <div className="lead-form-actions"><button className="secondary" type="button" disabled={converting} onClick={()=>setConfirmConvert(false)}>Cancel</button>
-          <button type="button" disabled={converting||busy||!qualified} onClick={()=>void convert()}>{converting?'Converting…':'Create Opportunity'}</button></div>
-      </div>
     </LeadDialog>}
     {merge && <LeadDialog title="Merge Duplicate Inquiry" onClose={() => setMerge(undefined)}>
       <form className="lead-form" onSubmit={event => {

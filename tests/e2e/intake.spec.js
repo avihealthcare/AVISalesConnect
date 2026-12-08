@@ -190,12 +190,12 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     await move.getByLabel('Move to stage').selectOption('qualified');
     await move.getByRole('button',{name:'Update Stage',exact:true}).click();
     await page.getByRole('region',{name:'Qualified',exact:true}).getByText('Synthetic Inquiry',{exact:true}).click();
-    await page.getByLabel('More lead actions',{exact:true}).click();
-    await page.getByRole('button',{name:'Convert Lead',exact:true}).click();
-    await page.getByRole('dialog',{name:'Convert Lead',exact:true}).getByRole('button',{name:'Create Opportunity',exact:true}).click();
-    await expect(page.getByText('Opportunity created.',{exact:true})).toBeVisible();
-    await open('Reports');
-    await expect(page.getByRole('row', { name: 'CSV import 1' })).toBeVisible();
+    await expect(page.locator('button').filter({hasText:/^Convert Lead$/})).toHaveCount(0);
+    for(const path of ['/opportunities','/reports']) {
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(page.getByRole('heading',{name:'Executive Sales & Field Operations Overview'})).toBeVisible();
+    }
   }
   if(info.project.name!=='desktop')await open('Customers');
   await page.getByLabel('Search hospitals and leads').fill('Synthetic Hospital');

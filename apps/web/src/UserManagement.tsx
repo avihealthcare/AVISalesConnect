@@ -8,10 +8,9 @@ import {StaffAdministration} from './StaffAdministration';
 import type {ProductFlags} from './productModel';
 
 export const moduleGroups=[
-  {name:'CRM & Pipeline',modules:[['dashboard','Dashboard'],['leads','Leads'],['customers','Customers'],['opportunities','Opportunities']]},
+  {name:'CRM & Pipeline',modules:[['dashboard','Dashboard'],['leads','Leads'],['customers','Customers']]},
   {name:'Field Operations',modules:[['attendance','Attendance'],['field_visits','Field Visits'],['visit_planner','Visit Planner'],['follow_ups','Follow-ups and Tasks'],['expenses','Travel & Expenses']]},
   {name:'Catalog & Sales',modules:[['products','Product Catalogue'],['tenders','Tenders'],['demonstrations','Demonstrations']]},
-  {name:'Operations & Reports',modules:[['reports','Reports']]},
 ] as const;
 const allModules=moduleGroups.flatMap(group=>group.modules.map(([id])=>id));
 const labels:ReadonlyMap<string,string>=new Map(moduleGroups.flatMap(group=>group.modules.map(([id,name])=>[id,name] as const)));
@@ -87,7 +86,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         <td><strong>{member.name}{member.self?' (you)':''}</strong><small>{member.email}</small></td>
         <td>{member.designation??'—'}<small>{member.region}</small></td>
         <td><span className="lead-badge" data-tone={member.admin||member.role==='manager'?'active':'hold'}>{roleLabels[member.role??(member.admin?'admin':'user')]}</span></td>
-        <td title={member.modules.map(item=>labels.get(item)??item).join(', ')}>{member.modules.length} of {allModules.length} modules
+        <td title={member.modules.filter(item=>labels.has(item)).map(item=>labels.get(item)).join(', ')}>{member.modules.filter(item=>labels.has(item)).length} of {allModules.length} modules
           {member.tender_financials&&!member.admin&&<small>Tender financials</small>}
           {member.expense_finance&&!member.admin&&<small>Expense finance</small>}
           {member.demo_service&&!member.admin&&<small>Demo service engineer</small>}</td>
@@ -212,7 +211,7 @@ function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:
   const member='member' in mode?mode.member:undefined;
   const [role,setRole]=useState<StaffRole>(member?.role??(member?.admin?'admin':'user'));
   const admin=role==='admin';
-  const [modules,setModules]=useState<string[]>(member?.modules??['dashboard']);
+  const [modules,setModules]=useState<string[]>(member?.modules.filter(item=>labels.has(item))??['dashboard']);
   const [password,setPassword]=useState('');
   const [visible,showPassword]=useState(false);
   const details=mode.action==='create'||mode.action==='update';

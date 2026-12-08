@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
@@ -10,7 +10,7 @@ import { addDemoDays, demoActions, demoDate, demoProbability, demoStages, type D
 type Db = SupabaseClient<Database>;
 type DemoTab = 'Pipeline' | 'Equipment Register' | 'Availability Calendar';
 type Dialog = { section: 'request' | 'settings' } | { section: 'equipment'; unit?: DemoEquipment }
-  | ({ section: 'action' } & DemoActionSelection);
+  | ({ section: 'action'; row?:Demonstration } & DemoActionSelection);
 
 const eventTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 const operational = new Set<DemoStatus>(['Dispatched','Demonstration In Progress','Completed','Return Pending']);
@@ -27,6 +27,32 @@ function Status({ value }: { value: string }) {
   return <span className={'demo-badge '+(badgeTone[value] ?? 'neutral')}>{value}</span>;
 }
 
+function DemoPerson({name}:{name:string|null}) {
+  if(!name)return <span className="muted">Unassigned</span>;
+  return <span className="demo-person"><span aria-hidden="true">{name.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span>{name}</span>;
+}
+
+const steps=[
+  {label:'Requested',statuses:['Requested']},
+  {label:'Approval Pending',statuses:['Approval Pending','Approved','Scheduled']},
+  {label:'Dispatched',statuses:['Dispatched']},
+  {label:'In Progress',statuses:['Demonstration In Progress','Completed','Return Pending']},
+  {label:'Returned & Evaluated',statuses:['Returned']},
+];
+function DemoProgress({detail}:{detail:DemoDetail}) {
+  const index=steps.findIndex(step=>step.statuses.includes(detail.record.status));
+  if(index<0)return null;
+  return <ol className="demo-panel demo-stepper" aria-label="Demonstration lifecycle">
+    {steps.map((step,i)=>{
+      const event=[...detail.events].reverse().find(item=>step.statuses.includes(item.to_status));
+      return <li key={step.label} data-progress={i<index?'done':i===index?'current':'upcoming'} aria-current={i===index?'step':undefined}>
+        <span className="demo-step-node" aria-hidden="true">{i<index&&<AviIcon name="check" size={11}/>}</span>
+        <strong>{step.label}</strong>
+        {i===index?<small>{detail.record.status===step.label?'Current stage':detail.record.status}</small>:event&&i<index?<small>{demoDate(event.occurred_at)}</small>:null}
+      </li>;
+    })}
+  </ol>;
+}
 function ReturnDate({ row }: { row: Demonstration }) {
   return <><span>{demoDate(row.expected_return_date)}</span>
     {row.overdue_days > 0 && <span className="demo-badge danger demo-late">Overdue by {row.overdue_days} day{row.overdue_days === 1 ? '' : 's'}</span>}
@@ -42,6 +68,7 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
   const [detailError, setDetailError] = useState('');
   const [tab, setTab] = useState<DemoTab>('Pipeline');
   const [query, setQuery] = useState('');
+  const [model,setModel]=useState('');
   const [stage, setStage] = useState<DemoStatus | ''>('');
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState<Dialog>();
@@ -107,10 +134,14 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
   if (!workspace) return <section className="panel"><h1>Demonstrations</h1><p role="status">Loading demonstrations…</p></section>;
 
   const search = query.trim().toLowerCase();
-  const filtered = workspace.rows.filter(row => (!stage || row.status === stage)
+  const models=[...new Map([...workspace.products.map(row=>[row.id,row.title] as const),...workspace.rows.map(row=>[row.product_id,row.product_model] as const)]).entries()]
+    .sort((a,b)=>a[1].localeCompare(b[1]));
+  const filtered = workspace.rows.filter(row => (!stage || row.status === stage) && (!model||row.product_id===model)
     && [row.demo_code,row.customer_name,row.product_model,row.salesperson,row.serial_number].some(value => value?.toLowerCase().includes(search)));
   const forms = { db, organization, workspace, save, busy, error, close: () => setDialog(undefined) };
   const selected = selectedId && detail?.record.id === selectedId ? detail : undefined;
+
+  const actionRow=dialog?.section==='action'?(dialog.row??selected?.record):undefined;
 
   return <section className="demo-workspace" aria-label="Demonstration Management">
     {selectedId ? <>
@@ -131,10 +162,10 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
       {workspace.can_request && (!workspace.products.length || !workspace.customers.length)
         && <p className="demo-info">Add a product model and an accessible customer before creating a demonstration request.</p>}
       <div className="demo-metrics" aria-label="Demonstration KPIs">
-        {([['Active demos at hospitals','at_hospitals'],['Pending approvals','pending'],
-          ['Available demo units','available'],['Overdue returns','overdue']] as const).map(([label,key]) =>
-          <article key={key} className={key==='overdue'&&workspace.kpis.overdue>0?'demo-metric warning':'demo-metric'}>
-            <span>{label}</span><strong>{workspace.kpis[key]}</strong></article>)}
+        {([['Active demos at hospitals','at_hospitals','building'],['Pending approvals','pending','tasks'],
+          ['Available demo units','available','presentation'],['Overdue returns','overdue','clock']] as const).map(([label,key,icon]) =>
+          <article key={key} className="demo-metric" data-metric={key}>
+            <span>{label}</span><span className="demo-metric-icon"><AviIcon name={icon}/></span><strong>{workspace.kpis[key]}</strong></article>)}
       </div>
       <div className="demo-panel">
         <nav className="demo-tabs" aria-label="Demonstrations views">
@@ -143,26 +174,33 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
           </button>)}
         </nav>
         {tab==='Pipeline' && <>
-          <div className="demo-toolbar">
-            <input type="search" aria-label="Search demonstrations" placeholder="Search code, hospital, model or serial…"
-              value={query} onChange={event => setQuery(event.target.value)} />
+          <div className="demo-toolbar demo-pipeline-filters">
+            <label className="catalogue-search"><AviIcon name="search"/><input type="search" aria-label="Search demonstrations" placeholder="Search code, hospital, model or serial…"
+              value={query} onChange={event => setQuery(event.target.value)} /></label>
             <select aria-label="Filter demonstration status" value={stage} onChange={event => setStage(event.target.value as DemoStatus | '')}>
               <option value="">All statuses</option>
               {demoStages.map(value => <option key={value}>{value}</option>)}
+            </select>
+            <select aria-label="Filter equipment or model" value={model} onChange={event=>setModel(event.target.value)}>
+              <option value="">All equipment/models</option>{models.map(([id,name])=><option key={id} value={id}>{name}</option>)}
             </select>
             <button className="secondary" type="button" aria-label="Refresh demonstration data" onClick={() => setRevision(n => n + 1)}><AviIcon name="refresh" /></button>
           </div>
           {filtered.length ? <div className="table-scroll"><table className="lead-table demo-table">
             <thead><tr><th scope="col">Demo / Hospital</th><th scope="col">Product / Serial</th><th scope="col">Salesperson</th>
-              <th scope="col">Expected return</th><th scope="col">Status</th></tr></thead>
+              <th scope="col">Expected return</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
             <tbody>{filtered.map(row => <tr key={row.id} className={row.overdue_days?'demo-overdue-row':undefined}>
               <td><button type="button" className="link" onClick={() => navigate(row.id)}>{row.demo_code}</button><strong>{row.customer_name}</strong>
                 {row.site_name && <small>{row.site_name}</small>}</td>
               <td>{row.product_model}<small>{row.serial_number ?? 'Unassigned'}</small></td>
-              <td>{row.salesperson ?? '—'}</td>
+              <td><DemoPerson name={row.salesperson}/></td>
               <td><ReturnDate row={row} /></td><td><Status value={row.status} /></td>
+              <td><div className="demo-controls demo-row-actions">
+                {row.status==='Approval Pending'&&row.can_approve&&<button type="button" onClick={()=>open({section:'action',action:'approve',row})}>Approve</button>}
+                <button type="button" className="secondary" onClick={()=>navigate(row.id)}>View Details</button>
+              </div></td>
             </tr>)}</tbody>
-          </table></div> : <p className="demo-empty muted">{query || stage ? 'No demonstrations match these filters.' : 'No demonstration requests yet.'}</p>}
+          </table></div> : <p className="demo-empty muted">{query || stage || model ? 'No demonstrations match these filters.' : 'No demonstration requests yet.'}</p>}
           {workspace.legacy.length>0 && <details className="demo-legacy"><summary>Earlier demonstration logs</summary>
             <ul className="records">{workspace.legacy.map(row => <li key={row.id}><strong>{row.title}</strong>
               <p>{row.details.product_summary} {row.details.outcome}</p><small>{demoDate(row.created_at)} · {row.status}</small></li>)}</ul>
@@ -176,8 +214,8 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
     {dialog?.section==='request' && <DemoRequestForm {...forms} />}
     {dialog?.section==='settings' && <DemoSettingsForm {...forms} />}
     {dialog?.section==='equipment' && <DemoEquipmentForm {...forms} unit={dialog.unit} />}
-    {dialog?.section==='action' && selected && <DemoActionForm key={dialog.action+selected.record.version} {...forms}
-      action={dialog.action} extension={dialog.extension} record={selected.record} />}
+    {dialog?.section==='action' && actionRow && <DemoActionForm key={dialog.action+actionRow.version} {...forms}
+      action={dialog.action} extension={dialog.extension} record={actionRow} />}
   </section>;
 }
 
@@ -250,7 +288,7 @@ function AvailabilityCalendar({ workspace, navigate }: { workspace: DemoWorkspac
   </>;
 }
 
-function DemoFacts({ items }: { items: [string,string | number | null | undefined][] }) {
+function DemoFacts({ items }: { items: [string,ReactNode][] }) {
   return <dl className="lead-facts demo-facts">{items.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
 }
 
@@ -286,23 +324,29 @@ function DemoDetails({ db, organization, detail, manage, choose }: {
           key={action} onClick={() => choose({action})}>{demoActions[action]}</button>)}
       </div>}
     </header>
+    <DemoProgress detail={detail}/>
     <div className="demo-detail-grid">
       <div className="demo-detail-column">
-        <section className="demo-panel demo-section"><h2>Request and custody</h2>
+        <section className="demo-panel demo-section"><h2><AviIcon name="calendar"/> Schedule &amp; Assignment</h2>
           <DemoFacts items={[
-            ['Purpose',row.purpose],['Approval status',row.approval_status],['Responsible salesperson',row.salesperson],
-            ['Service engineer',row.engineer],['Requested start',demoDate(row.requested_start_date)],['Duration',row.expected_duration_days+' days'],
+            ['Responsible salesperson',<DemoPerson name={row.salesperson}/>],['Service engineer',row.engineer],
+            ['Requested start',demoDate(row.requested_start_date)],['Duration',row.expected_duration_days+' days'],
+            ['Expected return',demoDate(row.expected_return_date)],['Purpose',row.purpose],
+          ]} />
+        </section>
+        <section className="demo-panel demo-section"><h2><AviIcon name="presentation"/> Logistics &amp; Custody</h2>
+          <DemoFacts items={[
             ['Dispatch date',demoDate(row.dispatch_date)],['Courier or vehicle',row.courier_or_vehicle_details],
             ['Actual start',demoDate(row.actual_start_date)],['Actual return',demoDate(row.actual_return_date)],
             ['Transit buffer',row.buffer_days+' days'],['Returned condition',row.return_condition],
             ['Missing or damaged accessories',row.missing_or_damaged_accessories],['Reason closed',row.reason],
           ]} />
         </section>
-        <section className="demo-panel demo-section"><h2>Evaluation</h2>
+        <section className="demo-panel demo-section"><h2><AviIcon name="tasks"/> Clinical Evaluation</h2>
           <DemoFacts items={[
             ['Customer feedback',row.customer_feedback],['Ease of use',row.ease_of_use_rating===null?null:row.ease_of_use_rating+' / 5'],
             ['Technical notes',row.technical_feedback],['Power and oxygen compatibility',row.site_compatibility],
-            ['Accessories used',row.accessories_used],['Expected order probability',demoProbability(row.expected_order_probability)],
+            ['Accessories used',row.accessories_used],['Expected order probability',row.expected_order_probability===null?null:<span className={'demo-badge '+(row.expected_order_probability>=75?'good':row.expected_order_probability>=40?'info':'caution')}>{demoProbability(row.expected_order_probability)}</span>],
             ['Estimated order quantity',row.estimated_order_quantity],['Estimated order date',demoDate(row.estimated_order_date)],
           ]} />
           {row.related_lead_id && <a href={'/leads/'+row.related_lead_id}>Open related lead</a>}
@@ -314,7 +358,17 @@ function DemoDetails({ db, organization, detail, manage, choose }: {
         </section>
       </div>
       <div className="demo-detail-column">
-        <section className="demo-panel demo-section"><h2>Extension history</h2>
+        <section className="demo-panel demo-section"><h2><AviIcon name="clock"/> Activity Timeline</h2>
+          <ol className="demo-timeline">{detail.events.map(event => <li key={event.version}>
+            <Status value={event.to_status}/>
+            <div className="demo-event-meta"><strong>{demoActions[event.event_type as keyof typeof demoActions] ?? event.event_type}</strong>
+              <span>{eventTime.format(new Date(event.occurred_at))}{event.actor ? ' · '+event.actor : ''}</span></div>
+            {event.from_status !== event.to_status && <p>{event.from_status ? event.from_status+' → ' : ''}{event.to_status}</p>}
+            {event.details.reason && <p>{event.details.reason}</p>}
+          </li>)}</ol>
+          {!detail.events.length&&<p className="muted">No activity recorded.</p>}
+        </section>
+        <section className="demo-panel demo-section"><h2><AviIcon name="clock"/> Extension History</h2>
           {detail.extensions.length ? <ul className="records">{detail.extensions.map(ext =>
             <li key={ext.id}><div className="demo-extension-title"><strong>{ext.extension_days} additional days</strong><Status value={ext.status} /></div>
               <p>{demoDate(ext.previous_return_date)} → {demoDate(ext.requested_return_date)}</p>
@@ -327,14 +381,6 @@ function DemoDetails({ db, organization, detail, manage, choose }: {
                   <button className="secondary" type="button" onClick={() => choose({ action:'reject_extension',extension:ext })}>Reject Extension</button>
                 </div>}
             </li>)}</ul> : <p className="muted">No extension requests.</p>}
-        </section>
-        <section className="demo-panel demo-section"><h2>Activity history</h2>
-          <ol className="lead-timeline">{detail.events.map(event => <li key={event.version}>
-            <div><strong>{demoActions[event.event_type as keyof typeof demoActions] ?? event.event_type}</strong>
-              <span>{eventTime.format(new Date(event.occurred_at))}{event.actor ? ' · '+event.actor : ''}</span></div>
-            {event.from_status !== event.to_status && <p>{event.from_status ? event.from_status+' → ' : ''}{event.to_status}</p>}
-            {event.details.reason && <p>{event.details.reason}</p>}
-          </li>)}</ol>
         </section>
       </div>
     </div>

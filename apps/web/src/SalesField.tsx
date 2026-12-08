@@ -26,12 +26,12 @@ const settings: Record<SalesFieldKind, FieldConfig> = {
     { name: 'code', label: 'Product code', required: true }, { name: 'category', label: 'Category', required: true },
     { name: 'manufacturer', label: 'Manufacturer' }, { name: 'specifications', label: 'Specifications' },
   ] },
-  demo: { title: 'Demonstrations', action: 'Log a demonstration', titleLabel: 'Demonstration subject', parent: 'Customer or opportunity', inputs: [
+  demo: { title: 'Demonstrations', action: 'Log a demonstration', titleLabel: 'Demonstration subject', parent: 'Customer', inputs: [
     { name: 'occurred_on', label: 'Demonstration date', type: 'date', required: true }, { name: 'product_summary', label: 'Products demonstrated' },
     { name: 'outcome', label: 'Outcome', required: true }, { name: 'next_action', label: 'Next action' },
     { name: 'return_on', label: 'Equipment return date', type: 'date' },
   ] },
-  task: { title: 'Follow-ups and Tasks', action: 'Create a task', titleLabel: 'Subject', parent: 'Related customer, lead or opportunity', inputs: [
+  task: { title: 'Follow-ups and Tasks', action: 'Create a task', titleLabel: 'Subject', parent: 'Related customer or lead', inputs: [
     { name: 'type', label: 'Action type', required: true }, { name: 'notes', label: 'Notes' },
   ] },
   visit_plan: { title: 'Visit Planner', action: 'Plan a visit', titleLabel: 'Purpose', parent: 'Customer site', inputs: [] },

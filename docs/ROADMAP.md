@@ -77,3 +77,7 @@ The responsive Leads workspace and assisted capture extend M2.2. Linked visit ch
 The 6 December workspace redesign updates the existing M3.2 field and follow-up screens. Staging and physical-device GPS verification remain rollout checks. Offline capture and synchronization remain separate M3.2 acceptance items.
 
 2026-12-07 — M3.2 adds a personal workday tracker and desktop Admin attendance and GPS log. Shared HTML5 location coverage also includes visit check-in and checkout, Visit Planner and the Travel & Expenses quick-entry preview. Release acceptance still requires a signed-in production check and real-device Safari and Chrome GPS verification.
+
+### Standalone workspace retirement and catalogue refresh
+
+The Dec 8 user request supersedes the standalone Opportunities and Reports workspace scope. Preserve commercial historical records and retain operational analytics embedded in their own modules. Product Catalogue and Demonstrations remain active, with permission-aware catalogue pricing and independent demonstration approval.

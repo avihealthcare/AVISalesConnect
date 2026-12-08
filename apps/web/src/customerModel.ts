@@ -19,7 +19,6 @@ export type Contact = Access & Option & { version: number; created_at: string; d
 export type CustomerInfo = Access & Customer & {
   departments: Department[]; branches: Customer[]; contacts: Contact[];
   sites?:{id:string;title:string;type:string|null;city:string|null;pin:string|null;primary:boolean}[];
-  opportunities?:{id:string;title:string;status:string;created_at:string}[];
   leads: { id: string; reference: string; title: string; status: string; created_at: string }[];
   related: { id: string; kind: string; title: string; status: string; created_at: string; planned_at: string | null; ended_at: string | null;
     subtype: string | null; reference: string | null; amount: string | null; equipment: Details | null }[];
