@@ -1,21 +1,24 @@
 import {useEffect,useState} from 'react';
+import {useWorkspaceRead} from './AuthContext';
 import {addDays,dateTime,indiaDay,type Entry,type FieldDb,type FieldSnapshot} from './fieldModel';
 
 export function FieldLinkedRecords({db,org,id,linkedBy,kind}:{db:FieldDb;org:string;id:string;
   linkedBy:'lead'|'account';kind:'visit'|'task'}) {
+  const canRead=useWorkspaceRead(org,kind==='visit'?'field_visits':'follow_ups',kind+'.read');
   const [period,setPeriod]=useState(0);
   const through=addDays(indiaDay(),-90*period);
   const from=addDays(through,-89);
   const [rows,setRows]=useState<Entry[]>();
   useEffect(()=>{
+    if(!canRead)return;
     let active=true;
     setRows(undefined);
     void db.rpc('field_workspace',{p_org:org,p_kind:kind,p_query:{[linkedBy]:id,...(kind==='visit'?{from,through}:{})}}).then(result=>{
       if(active&&!result.error)setRows((result.data as unknown as FieldSnapshot).rows);
     });
     return ()=>{active=false;};
-  },[db,org,id,kind,linkedBy,from,through]);
-  if(!rows)return null;
+  },[db,org,id,kind,linkedBy,from,through,canRead]);
+  if(!canRead||!rows)return null;
   const visible=kind==='task'?rows.filter(row=>!['Completed','Cancelled'].includes(row.status)&&row.planned_at&&indiaDay(row.planned_at)>=indiaDay())
     .sort((a,b)=>(a.planned_at??'').localeCompare(b.planned_at??'')):rows;
   const title=kind==='task'?'Upcoming Tasks':'Visit History';

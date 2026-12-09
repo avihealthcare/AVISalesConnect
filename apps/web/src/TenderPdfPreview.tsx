@@ -37,11 +37,11 @@ export function TenderPdfPreview({file}:{file:Blob}) {
   return <>
     {error?<p role="alert">This PDF could not be previewed. Download the attachment to read it.</p>:<>
       <div className="lead-actions tender-preview-tools">
-        <button className="secondary" disabled={page<=1||!count} onClick={()=>setPage(value=>value-1)}>Previous page</button>
+        <button type="button" className="secondary" disabled={page<=1||!count} onClick={()=>setPage(value=>value-1)}>Previous page</button>
         <span aria-live="polite">{count?page+' of '+count:'Loading PDF…'}</span>
-        <button className="secondary" disabled={page>=count} onClick={()=>setPage(value=>value+1)}>Next page</button>
-        <button className="secondary" disabled={zoom>=2} onClick={()=>setZoom(value=>value+.25)}>Zoom in</button>
-        <button className="secondary" disabled={zoom<=.75} onClick={()=>setZoom(value=>value-.25)}>Zoom out</button>
+        <button type="button" className="secondary" disabled={page>=count} onClick={()=>setPage(value=>value+1)}>Next page</button>
+        <button type="button" className="secondary" disabled={zoom>=2} onClick={()=>setZoom(value=>value+.25)}>Zoom in</button>
+        <button type="button" className="secondary" disabled={zoom<=.75} onClick={()=>setZoom(value=>value-.25)}>Zoom out</button>
       </div>
       <div className="tender-preview"><canvas ref={canvas} aria-label={'PDF page '+page}/></div>
     </>}

@@ -56,6 +56,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
   const [assignOwners,setAssignOwners]=useState<Customer[]>();
   const [assigning,setAssigning]=useState<Customer[]>();
   const [created,setCreated]=useState<{id:string;number:string}[]>([]);
+  const [deleteTarget,setDeleteTarget]=useState<Customer>();
   const [actionCustomer,setActionCustomer]=useState<Customer>();
   const [exportBusy,setExportBusy]=useState(false);
   const [page,setPage]=useState(0);
@@ -137,7 +138,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
       if(result.visible&&(action==='create'||action==='contact_create')) open(action==='create'?'accounts':'contacts',result.id);
       if(!result.visible&&action==='edit') back();
       if(openDocuments&&result.visible) setTab('Documents');
-      setNotice(action==='department'?'Department saved.':action.startsWith('contact')?'Contact saved.':'Customer saved.');
+      setNotice(action==='delete'?'Customer deleted.':action==='department'?'Department saved.':action.startsWith('contact')?'Contact saved.':'Customer saved.');
       return true;
     } catch {setError('Unable to confirm the save. Retry with the same entries.');return false;}
     finally {setBusy(false);}
@@ -175,7 +176,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
       {created.map(item=><button key={item.id} type="button" className="link" onClick={()=>openLead(item.id)}>{created.length===1?'View Lead →':item.number+' →'}</button>)}
     </div>}
     {notice&&<p role="status" className="lead-feedback">{notice}</p>}
-    {!modal&&error&&<p role="alert" className="error lead-feedback">{error}</p>}
+    {!modal&&!deleteTarget&&error&&<p role="alert" className="error lead-feedback">{error}</p>}
     {destination&&<button type="button" className="link lead-back" onClick={back}>← {trail.length>1?'Back to previous record':`Back to ${heading.toLowerCase()}`}</button>}
     {loadingError ? <p role="alert">{loadingError} <button className="link" onClick={()=>refresh(value=>value+1)}>Retry</button></p>
       : customer ? <CustomerDetail db={db} organization={organization} record={customer} tab={tab} setTab={setTab}
@@ -218,7 +219,7 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
         {mode==='contacts'
           ? <ContactTable contacts={(listing?.rows.slice(0,25)??[]) as Contact[]} loading={loading} open={id=>open('contacts',id)} />
           : <CustomerTable customers={(listing?.rows.slice(0,25)??[]) as Customer[]} loading={loading} open={id=>open('accounts',id)}
-              selected={selection} toggle={isAdmin?toggle:undefined} assign={canAssign?item=>setAssigning([item]):undefined}
+              selected={selection} remove={isAdmin?item=>{setError('');setNotice('');setDeleteTarget(item);}:undefined} toggle={isAdmin?toggle:undefined} assign={canAssign?item=>setAssigning([item]):undefined}
               selectPage={isAdmin?()=>{
                 const pageRows=(listing?.rows.slice(0,25)??[]) as Customer[];
                 setSelection(current=>pageRows.every(item=>current.some(row=>row.id===item.id))?
@@ -244,6 +245,15 @@ export function CustomerWorkspace({ db, organization, mode, initialName='', quic
     {listing&&(modal==='contact_create'||modal==='contact_edit')&&<ContactEditor db={db} organization={organization} workspace={listing} customer={customer} account={actionCustomer} record={modal==='contact_edit'?contact:undefined}
       busy={busy} error={error} close={()=>{setModal(undefined);setActionCustomer(undefined);}} save={input=>save(modal,input)}/>}
     {modal==='import'&&listing?.can_create&&<CustomerImport db={db} organization={organization} close={()=>setModal(undefined)} refresh={()=>refresh(value=>value+1)}/>}
+    {deleteTarget&&isAdmin&&<LeadDialog title="Delete customer" onClose={()=>{if(!busy){setDeleteTarget(undefined);setError('');}}}>
+      <div className="lead-form"><p>Are you sure you want to permanently delete the customer profile for {deleteTarget.name}? This action cannot be undone.</p>
+        {error&&<p className="error" role="alert">{error}</p>}
+        <div className="lead-form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>{setDeleteTarget(undefined);setError('');}}>Cancel</button>
+          <button type="button" className="danger-button" disabled={busy} onClick={()=>void save('delete',{id:deleteTarget.id}).then(success=>{
+            if(success){setSelection(items=>items.filter(item=>item.id!==deleteTarget.id));setDeleteTarget(undefined);if(page>0&&listing?.rows.length===1)setPage(page-1);}
+          })}>{busy?'Deleting…':'Delete customer'}</button></div>
+      </div>
+    </LeadDialog>}
     {assignOwners&&isAdmin&&<CustomerOwners db={db} organization={organization} customers={assignOwners}
       staff={listing?.owner_staff??[]} close={()=>setAssignOwners(undefined)}
       saved={count=>{setAssignOwners(undefined);setSelection([]);refresh(value=>value+1);setNotice(`Account owners updated for ${count} ${count===1?'customer':'customers'}.`);}}/>}
@@ -259,9 +269,9 @@ function DirectoryPlaceholders({ loading, columns }: { loading:boolean; columns:
   </tr>) : <tr><td colSpan={columns}><div className="lead-empty"><h2>No matching records</h2></div></td></tr>;
 }
 
-function CustomerTable({customers,open,loading=false,selected=[],toggle,selectPage,assign,edit,canEdit,addContact}: {
+function CustomerTable({customers,open,loading=false,selected=[],toggle,selectPage,assign,edit,canEdit,addContact,remove}: {
   customers:Customer[];open:(id:string)=>void;loading?:boolean;selected?:Customer[];
-  toggle?:(record:Customer)=>void;selectPage?:()=>void;assign?:(record:Customer)=>void;edit?:(record:Customer)=>void;canEdit?:(record:Customer)=>boolean;addContact?:(record:Customer)=>void;
+  remove?:(record:Customer)=>void;toggle?:(record:Customer)=>void;selectPage?:()=>void;assign?:(record:Customer)=>void;edit?:(record:Customer)=>void;canEdit?:(record:Customer)=>boolean;addContact?:(record:Customer)=>void;
 }) {
   return <div className="avi-data-table table-scroll"><table className="lead-table customer-accounts-table"><thead><tr>
     {toggle&&<th scope="col"><input type="checkbox" aria-label="Select all on page" disabled={loading||!customers.length}
@@ -275,11 +285,12 @@ function CustomerTable({customers,open,loading=false,selected=[],toggle,selectPa
       disabled={selected.length>=25&&!selected.some(item=>item.id===customer.id)} onChange={()=>toggle(customer)}/></td>}
     <td><button className="link lead-customer" onClick={()=>open(customer.id)}>{customer.name}</button><small>{customer.number} · {customer.subtype??customer.category}</small>
       <span className="lead-badge" data-tone={customerSegment(customer)==='Dealer / Distributor'?'warm':'active'}>{customerSegment(customer)}</span></td>
-    <td>{[customer.city,customer.state].filter(Boolean).join(', ')||'—'}</td>
-    <td>{customer.primary_contact?.name??'—'}<small>{customer.primary_contact?.designation}</small><small>{customer.primary_contact?.phone}</small></td>
-    <td>{customer.active_count??'—'}</td><td><OwnerChips owners={accountOwners(customer)}/></td>
+    <td data-label="Location">{[customer.city,customer.state].filter(Boolean).join(', ')||'—'}</td>
+    <td data-label="Primary contact">{customer.primary_contact?.name??'—'}<small>{customer.primary_contact?.designation}</small><small>{customer.primary_contact?.phone}</small></td>
+    <td data-label="Active leads">{customer.active_count??'—'}</td><td data-label="Account owners"><OwnerChips owners={accountOwners(customer)}/></td>
     <td><div className="customer-row-actions" aria-label={`Actions for ${customer.name}`}>
       <button className="secondary" onClick={()=>open(customer.id)}>View 360°</button>
+      {remove&&<button type="button" className="secondary avi-icon-button danger-icon" title="Delete customer" aria-label={`Delete customer ${customer.name}`} onClick={()=>remove(customer)}><AviIcon name="trash"/></button>}
       {(assign||addContact||canEdit?.(customer))&&<details className="avi-action-menu"><summary aria-label={`More actions for ${customer.name}`}>⋮</summary><div>
         {assign&&<button className="secondary" onClick={()=>assign(customer)}>Assign as Lead</button>}
         {addContact&&<button className="secondary" onClick={()=>addContact(customer)}>Add Contact</button>}

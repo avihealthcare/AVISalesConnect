@@ -477,12 +477,24 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal((await db.query('select public.enterprise_customer_directory($1,$2) as listing',[o1,{category:'Doctors'}]))
       .rows[0].listing.rows[0].id,doctors.id);
     await assert.rejects(customerRead({},hospital.id),{code:'PT404'});
+    await assert.rejects(customerWrite('delete',{id:doctors.id}),{code:'42501'});
+    await assert.rejects(leadCommand('archive',{id:routed.id}),{code:'42501'});
     const scopedContact=await customerRead({kind:'contacts'},linked.id);
     assert.deepEqual(scopedContact.accounts.map(a=>a.id),[east.id]);
     assert.equal(scopedContact.can_edit,false);
     await assert.rejects(customerRead({},west.id),{code:'PT404'});
     await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);
       select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${adminSession}"}',false);`);
+    const deletionKey=crypto.randomUUID();
+    const deleted=await customerWrite('delete',{id:hospital.id},deletionKey);
+    assert.equal(deleted.visible,false);
+    assert.deepEqual(await customerWrite('delete',{id:hospital.id},deletionKey),deleted);
+    await assert.rejects(customerRead({},hospital.id),{code:'PT404'});
+    assert.equal((await db.query('select id from public.accounts where id=$1',[hospital.id])).rows.length,0);
+    const archiveKey=crypto.randomUUID();
+    const archived=await leadCommand('archive',{id:routed.id},archiveKey);
+    assert.equal(archived.id,routed.id);
+    await assert.rejects(leadRead({},routed.id),{code:'PT404'});
     await customerWrite('assign_owners',{accounts:[doctors.id],owners:[m3],mode:'replace'});
     assert.equal((await customerRead({},doctors.id)).owner,m3);
     await customerWrite('contact_edit',{...contactBody,id:linked.id,version:person.version,links:[contactBody.links[0]]});

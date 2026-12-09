@@ -55,8 +55,8 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
 }
 
-export function LeadWorkspace({ db, organization, membership, canEditOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
-  db: SupabaseClient<Database>; organization: string; membership:string; canEditOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
+export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
+  db: SupabaseClient<Database>; organization: string; membership:string; isAdmin:boolean; canEditOwn:boolean; metrics?:LeadConsoleMetrics; metricsError:boolean; refreshMetrics:()=>void;
   notificationsOpen:boolean; closeNotifications:()=>void; initialName: string; initialView: string; quick?: QuickLaunch; search: string; setSearch:(value:string)=>void; scheduleVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void; clearSearch:()=>void; logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
   const preferenceKey=`avi-lead-views:${organization}:${membership}`;
@@ -97,6 +97,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
   const [leadId,openLead]=useState<string|undefined>(directLead);
   const [tab,setTab]=useState('Overview');
   const createMenu = useRef<HTMLDetailsElement>(null);
+  const [deleteTarget,setDeleteTarget]=useState<{id:string;name:string}>();
   const [dialog,setDialog]=useState<'create'|'scan'|'qr'|'contacts'|'edit'|'stage'|'assignment'|'archive'|'save-view'|'import'|'demo'>();
   const [capture,setCapture]=useState<{fields:CardFields;source:'qr_code_scan'|'phone_contacts';message:string}>();
   const [settingsOpen,setSettingsOpen]=useState(false);
@@ -215,6 +216,9 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
     if(action==='call') setStartCall(true);
     if(action==='stage') {setMovingCard(mode==='kanban');changeStage(code);}
   }
+  function askDelete(row:LeadRow) {
+    setError('');setDeleteTarget({id:row.id,name:row.customer});setDialog('archive');
+  }
   function toggle(row: LeadRow) {
     setSelected(previous=>previous.some(item=>item.id===row.id)?previous.filter(item=>item.id!==row.id):[...previous,row]);
   }
@@ -326,7 +330,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
       edit={addProduct=>{setStartProduct(Boolean(addProduct));setDialog('edit');setError('');}} changeStage={changeStage} mutate={mutate} busy={busy} error={error} startCall={startCall} desktop={!mobile}
       scheduleVisit={scheduleVisit?()=>scheduleVisit({id:activeDetail.data.id,name:activeDetail.data.prospect_name,number:activeDetail.number,account:activeDetail.data.account_id}):undefined}
       reassign={listing.can_manage?()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}:undefined}
-      archive={listing.can_manage?()=>setDialog('archive'):undefined} />
+      archive={isAdmin?()=>{setDeleteTarget({id:activeDetail.data.id,name:activeDetail.data.prospect_name});setDialog('archive');}:undefined} />
     : <p role="status">Loading lead…</p> : null;
   const files=(canImport||listing?.can_export)&&<details className="avi-action-menu" ref={fileMenu}>
     <summary>Import / Export <AviIcon name="chevron" size={13}/></summary>
@@ -479,7 +483,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
         : <div>
           {listing.rows.length===0 ? <div className="panel lead-empty"><h2>No leads match this view</h2>
             </div>
-            : mobile ? <MobileLeadCards listing={listing} open={open} logVisit={logVisit}/>
+            : mobile ? <MobileLeadCards listing={listing} open={open} logVisit={logVisit} remove={isAdmin?askDelete:undefined}/>
             : display==='kanban' ? <Pipeline listing={listing} open={open} editable={editable} move={(row,code)=>quick(row,'stage',code)} />
             : display==='split' ? <div className="avi-lead-split">
               <nav aria-label="Leads in this view" className="avi-lead-queue">{listing.rows.map(row=><button className="secondary" type="button" key={row.id}
@@ -489,7 +493,7 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
               </button>)}</nav>
               <div className="avi-lead-record-pane">{detailPane??<p className="panel muted">Select a lead to view its details.</p>}</div>
             </div>
-            : <LeadTable listing={listing} logVisit={logVisit} selected={selected} toggle={toggle} open={open} editable={editable} quick={quick} toggleAll={()=>
+            : <LeadTable listing={listing} logVisit={logVisit} remove={isAdmin?askDelete:undefined} selected={selected} toggle={toggle} open={open} editable={editable} quick={quick} toggleAll={()=>
                 setSelected(selected.length===listing.rows.length?[]:listing.rows)} />}
           {listing.total>0 && <div className="lead-pagination"><span>Showing {page*pageSize+1}–{Math.min((page+1)*pageSize,listing.total)} of {listing.total} leads</span>
             <button className="secondary" disabled={page===0||loading} onClick={()=>{setSelected([]);setPage(value=>value-1);}}>Previous</button>
@@ -538,14 +542,14 @@ export function LeadWorkspace({ db, organization, membership, canEditOwn, metric
       </form></LeadDialog>}
     {mobile&&activeDetail&&listing?.can_manage&&!dialog&&<div className="lead-actions">
       <button type="button" className="secondary" onClick={()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}}>Reassign Lead</button>
-      <button type="button" className="secondary" onClick={()=>setDialog('archive')}>Delete Lead</button>
+      {isAdmin&&<button type="button" className="secondary" onClick={()=>{setDeleteTarget({id:activeDetail.data.id,name:activeDetail.data.prospect_name});setDialog('archive');}}>Delete Lead</button>}
     </div>}
-    {dialog==='archive'&&listing?.can_manage&&activeDetail&&<LeadDialog title="Delete Lead" onClose={clearInFlight}>
-      <div className="lead-form"><p>Remove {activeDetail.number} from the pipeline? Its history will be retained.</p>
+    {dialog==='archive'&&isAdmin&&deleteTarget&&<LeadDialog title="Delete Lead" onClose={()=>{if(!busy)clearInFlight();}}>
+      <div className="lead-form"><p>Are you sure you want to delete {deleteTarget.name}? This action cannot be undone from the Leads workspace.</p>
         {error&&<p className="error" role="alert">{error}</p>}
         <div className="lead-form-actions"><button type="button" className="secondary" onClick={clearInFlight}>Cancel</button>
-          <button disabled={busy} onClick={()=>void mutate('archive',{id:activeDetail.data.id}).then(success=>{
-            if(success){setDialog(undefined);openLead(undefined);}
+          <button disabled={busy} className="danger-button" onClick={()=>void mutate('archive',{id:deleteTarget.id}).then(success=>{
+            if(success){setDialog(undefined);setDeleteTarget(undefined);openLead(undefined);setSelected(items=>items.filter(item=>item.id!==deleteTarget.id));if(page>0&&listing?.rows.length===1)setPage(page-1);refreshMetrics();announce('Lead deleted.');}
           })}>Delete Lead</button></div>
       </div>
     </LeadDialog>}
@@ -625,8 +629,8 @@ function updatedLabel(value:string) {
   return `Updated ${Math.floor(minutes/1440)}d ago`;
 }
 
-function MobileLeadCards({listing,open,logVisit}:{
-  listing:Workspace;open:(id:string)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
+function MobileLeadCards({listing,open,logVisit,remove}:{
+  listing:Workspace;open:(id:string)=>void;remove?:(row:LeadRow)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
   return <div className="lead-mobile-cards">{listing.rows.map(row=>{
     const contact=[cleanLeadText(row.contact),cleanLeadText(row.designation)].filter(Boolean).join(', ');
@@ -654,6 +658,7 @@ function MobileLeadCards({listing,open,logVisit}:{
         <button type="button" disabled={!logVisit} onClick={()=>logVisit?.({id:row.id,name:row.customer,number:row.number,account:row.account_id??null})}>
           <AviIcon name="pin"/>Log Visit
         </button>
+        {remove&&<button type="button" className="secondary danger-icon" aria-label={`Delete lead ${row.customer}`} onClick={()=>remove(row)}><AviIcon name="trash"/></button>}
       </div>
     </article>;
   })}</div>;
@@ -661,9 +666,9 @@ function MobileLeadCards({listing,open,logVisit}:{
 
 const leadColumns=['Hospital & Lead ID','Contact & City','Equipment Interest','Est. Value','Stage','Next Action & Actions'];
 
-function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick, logVisit }: {
+function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick, logVisit, remove }: {
   listing:Workspace;selected:Pick<LeadRow,'id'|'version'>[];toggle:(row:LeadRow)=>void;toggleAll:()=>void;open:(id:string)=>void;
-  editable:(row:LeadRow)=>boolean;quick:(row:LeadRow,action:QuickAction)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
+  remove?:(row:LeadRow)=>void;editable:(row:LeadRow)=>boolean;quick:(row:LeadRow,action:QuickAction)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
   return <table className="lead-table lead-desktop-table">
     <colgroup>{leadColumns.map(title=><col key={title}/>)}</colgroup>
@@ -699,6 +704,8 @@ function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick
             {logVisit&&!closed&&<button type="button" className="secondary avi-icon-button" aria-label={`Check in for ${row.customer}`} title="Check in"
               onClick={()=>logVisit({id:row.id,name:row.customer,number:row.number,account:row.account_id??null})}><AviIcon name="pin"/></button>}
             <button type="button" className="secondary avi-icon-button" aria-label={`Open lead for ${row.customer}`} title="Open lead" onClick={()=>open(row.id)}><AviIcon name="open-record"/></button>
+            {remove&&<button type="button" className="secondary avi-icon-button danger-icon" aria-label={`Delete lead ${row.customer}`} title="Delete lead"
+              onClick={event=>{event.stopPropagation();remove(row);}}><AviIcon name="trash"/></button>}
             {canEdit&&<details className="avi-lead-row-actions"><summary aria-label={`Actions for ${row.customer}`}>⋯</summary>
               <div>
                 <button className="link" type="button" onClick={()=>quick(row,'edit')}>Edit Lead</button>

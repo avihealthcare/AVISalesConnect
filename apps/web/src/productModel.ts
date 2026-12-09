@@ -8,8 +8,9 @@ export interface ProductFlags {
   can_share_product_docs: boolean;
 }
 export interface Specification { name: string; value: string }
-export interface Photograph { url: string; alt: string; primary: boolean }
-export interface ProductDocument { id: string; name: string; kind: string; url: string; is_approved_for_sharing: boolean }
+export interface ProductAttachment { url: string | null; file_id?: string; file_name?: string; mime?: string }
+export interface Photograph extends ProductAttachment { alt: string; primary: boolean }
+export interface ProductDocument extends ProductAttachment { id: string; name: string; kind: string; is_approved_for_sharing: boolean }
 export type Currency = 'INR' | 'USD';
 export interface Product {
   id: string; version: number; product_code: string; product_name: string; product_category: string; model_number: string;

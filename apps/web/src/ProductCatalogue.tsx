@@ -4,6 +4,7 @@ import type { Database } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
 import { ProductDemoRequest } from './DemonstrationForms';
 import { LeadDialog } from './LeadEditor';
+import { CatalogueFile, CatalogueImage, CatalogueImageDownload } from './ProductAttachments';
 import { ProductEditor, type ProductEdit, type ProductSave } from './ProductEditor';
 import { exportProductRows, price, readProducts, videoSource, type Product, type ProductAction,
   type PriceList, type PriceTier, type ProductDetails, type ProductDocument, type ProductLibrary, type ProductPayload } from './productModel';
@@ -14,7 +15,7 @@ type Props = { db: Db; organization: string; selectedId?: string; navigate: (id?
 type Tab = 'Overview & Specs' | 'Pricing & Slabs' | 'Media & Brochure' | 'Demo Video';
 type Overlay = 'lists'|'import'|'request-demo'|{ share: Product; document?: ProductDocument }|{ photo: Product; index: number }|{ video: Product };
 const tabs: Tab[] = ['Overview & Specs','Pricing & Slabs','Media & Brochure','Demo Video'];
-const availableDocs=(product:Product)=>product.status==='Active'?product.documents.filter(doc=>doc.is_approved_for_sharing):[];
+const availableDocs=(product:Product)=>product.status==='Active'?product.documents.filter(doc=>doc.is_approved_for_sharing&&doc.url):[];
 const sortColumns=[['name','Product'],['sku','SKU / Model'],['category','Category'],['gst','GST'],['price','Price'],['status','Status']] as const;
 type ProductSort=typeof sortColumns[number][0];
 const cataloguePrice=(product:Product)=>price(product.starting_price??product.standard_selling_price,product.starting_currency??product.currency);
@@ -25,9 +26,9 @@ function ProductStatus({product}:{product:Product}) {
     {product.status==='Active'?'Active':'Inactive'}</span>;
 }
 
-function ProductPhoto({product,index}:{product:Product;index?:number}) {
+function ProductPhoto({db,product,index}:{db:Db;product:Product;index?:number}) {
   const photo=index===undefined?(product.photographs.find(item=>item.primary)??product.photographs[0]):product.photographs[index];
-  return photo?<img src={photo.url} alt={photo.alt||product.product_name} loading="lazy" referrerPolicy="no-referrer"/>
+  return photo?<CatalogueImage db={db} attachment={photo} alt={photo.alt||product.product_name}/>
     :<div className="product-photo-placeholder" aria-label="No product photograph"><AviIcon name="presentation" size={36}/></div>;
 }
 
@@ -39,6 +40,11 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
   const [tab,setTab]=useState<Tab>(tabs[0]);
   const [problem,setProblem]=useState('');
   const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    if(!notice)return;
+    const timeout=window.setTimeout(()=>setNotice(''),6500);
+    return ()=>window.clearTimeout(timeout);
+  },[notice]);
   const [fetching,setFetching]=useState(false);
   const [revision,reload]=useState(0);
   const [overlay,setOverlay]=useState<Overlay>();
@@ -89,7 +95,7 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
   const save:ProductSave=async(action,payload)=>{
     const result=await run(action,payload) as {id?:string;imported?:number};
     reload(n=>n+1);
-    if(action==='save_product'&&result.id)open(result.id);
+    if(action==='save_product'&&result.id){open(result.id);setNotice('Product saved.');}
     if(action==='import')setNotice(result.imported===1?'1 product saved.':result.imported+' products saved.');
     return result;
   };
@@ -118,10 +124,10 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
 
   return <section className="demo-workspace product-workspace" aria-label="Product Catalogue">
     {problem&&<p role="alert" className="error">{problem}</p>}
-    {notice&&<p role="status" className="lead-feedback">{notice}</p>}
+    {notice&&<p role="status" className="lead-feedback avi-upload-toast">{notice}</p>}
     {selectedId?<>
       <button type="button" className="link demo-back" onClick={()=>open()}>← Product Catalogue</button>
-      {current&&selected?<ProductDetail key={selected.id} canRequest={Boolean(openDemo)&&selected.status==='Active'} detail={current} tab={tab} setTab={setTab} edit={setEditing} show={setOverlay}/>
+      {current&&selected?<ProductDetail db={db} key={selected.id} canRequest={Boolean(openDemo)&&selected.status==='Active'} detail={current} tab={tab} setTab={setTab} edit={setEditing} show={setOverlay}/>
         :!problem&&<p role="status">Loading product…</p>}
     </>:<>
       <header className="demo-page-title">
@@ -155,7 +161,7 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
         {library&&(!library.rows.length?<p className="demo-empty muted">No products match this view.</p>
           :layout==='Grid'?<div className="product-grid">
             {library.rows.map(product=><article className="product-card" key={product.id}>
-              <button className="product-photo" type="button" onClick={()=>open(product.id)} aria-label={'View '+product.product_name}><ProductPhoto product={product}/></button>
+              <button className="product-photo" type="button" onClick={()=>open(product.id)} aria-label={'View '+product.product_name}><ProductPhoto db={db} product={product}/></button>
               <div className="product-card-body">
                 <span className="demo-badge info">{product.product_category}</span>
                 <h2 className="product-name">{product.product_name}</h2>
@@ -164,7 +170,8 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
                   <strong>{query.price_list?'From ':''}{cataloguePrice(product)}</strong></div>
                 <div className="product-card-actions">
                   <button className="secondary" type="button" onClick={()=>open(product.id)}>View Specs</button>
-                  {product.brochure_url&&<a className="product-brochure" href={product.brochure_url} target="_blank" rel="noopener noreferrer"><AviIcon name="receipt"/> Brochure</a>}
+                  {product.documents.find(document=>document.kind==='Brochure')&&<CatalogueFile db={db}
+                    attachment={product.documents.find(document=>document.kind==='Brochure')!} label="Brochure"/>}
                 </div>
               </div>
             </article>)}
@@ -175,7 +182,7 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
             </th>)}
               {library.flags.can_view_min_selling_price&&<th scope="col">Minimum price</th>}<th scope="col">Actions</th></tr></thead>
             <tbody>{library.rows.map(product=><tr key={product.id}>
-              <td><div className="product-table-title"><span className="product-thumb"><ProductPhoto product={product}/></span><strong>{product.product_name}</strong></div></td>
+              <td><div className="product-table-title"><span className="product-thumb"><ProductPhoto db={db} product={product}/></span><strong>{product.product_name}</strong></div></td>
               <td>{product.product_code}<small>{product.model_number}</small></td><td>{product.product_category}</td><td>{product.gst_rate==null?'—':product.gst_rate+'%'}</td>
               <td>{cataloguePrice(product)}</td><td><ProductStatus product={product}/></td>
               {library.flags.can_view_min_selling_price&&<td>{price(product.min_authorised_selling_price,product.currency)}</td>}
@@ -200,13 +207,13 @@ export function ProductCatalogue({db,organization,selectedId,navigate,openDemo}:
     {overlay==='import'&&<CatalogueImport save={save} close={()=>setOverlay(undefined)}/>}
     {typeof overlay==='object'&&'share' in overlay&&<ProductShare db={db} organization={organization} product={overlay.share}
       selectedDocument={overlay.document} share={payload=>run('share',payload)} close={()=>setOverlay(undefined)}/>}
-    {typeof overlay==='object'&&'photo' in overlay&&<PhotoGallery product={overlay.photo} first={overlay.index} close={()=>setOverlay(undefined)}/>}
+    {typeof overlay==='object'&&'photo' in overlay&&<PhotoGallery db={db} product={overlay.photo} first={overlay.index} close={()=>setOverlay(undefined)}/>}
     {typeof overlay==='object'&&'video' in overlay&&<VideoPlayer product={overlay.video} close={()=>setOverlay(undefined)}/>}
-    {editing&&library&&<ProductEditor entry={editing} lists={library.price_lists} save={save} close={()=>setEditing(undefined)}/>}
+    {editing&&library&&<ProductEditor db={db} organization={organization} prepare={async(action,payload)=>{const result=await run(action,payload);reload(value=>value+1);return result;}} entry={editing} lists={library.price_lists} save={save} close={()=>setEditing(undefined)}/>}
   </section>;
 }
 
-function ProductDetail({detail,tab,setTab,edit,show,canRequest}:{canRequest:boolean;detail:ProductDetails;tab:Tab;setTab:(tab:Tab)=>void;edit:(entry:ProductEdit)=>void;show:(overlay:Overlay)=>void}) {
+function ProductDetail({db,detail,tab,setTab,edit,show,canRequest}:{db:Db;canRequest:boolean;detail:ProductDetails;tab:Tab;setTab:(tab:Tab)=>void;edit:(entry:ProductEdit)=>void;show:(overlay:Overlay)=>void}) {
   const {product,flags,price_lists:lists,tiers}=detail;
   const facts=[['SKU',product.product_code],['Model',product.model_number],['Category',product.product_category],['HSN code',product.hsn_code],
     ['GST rate',product.gst_rate==null?null:product.gst_rate+'%'],['Warranty',product.warranty_months==null?null:product.warranty_months+' months'],
@@ -220,10 +227,10 @@ function ProductDetail({detail,tab,setTab,edit,show,canRequest}:{canRequest:bool
     <div className="product-hero">
       <section className="demo-panel product-hero-media" aria-label="Product images">
         {selectedPhoto>=0?<button className="product-photo" onClick={()=>show({photo:product,index:selectedPhoto})} aria-label="Enlarge product photo">
-          <ProductPhoto product={product} index={selectedPhoto}/></button>:<div className="product-photo"><ProductPhoto product={product}/></div>}
+          <ProductPhoto db={db} product={product} index={selectedPhoto}/></button>:<div className="product-photo"><ProductPhoto db={db} product={product}/></div>}
         {product.photographs.length>1&&<div className="product-thumbnails">{product.photographs.map((item,index)=>
           <button type="button" className="secondary" key={index} aria-label={'Show product photo '+(index+1)} aria-pressed={index===selectedPhoto}
-            onClick={()=>setPhotoIndex(index)}><img src={item.url} alt="" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>}
+            onClick={()=>setPhotoIndex(index)}><CatalogueImage db={db} attachment={item} alt=""/></button>)}</div>}
       </section>
       <header className="demo-panel product-hero-content">
         <span className="demo-badge info">{product.product_category}</span>
@@ -244,6 +251,8 @@ function ProductDetail({detail,tab,setTab,edit,show,canRequest}:{canRequest:bool
       {tab==='Overview & Specs'&&<>
         <section className="demo-panel demo-section product-commercial"><h2>Commercial &amp; Tax Details</h2><Facts facts={facts}/></section>
         <section className="demo-panel demo-section"><h2>Technical Specifications</h2>
+          {product.documents.filter(document=>document.kind==='Technical Specifications').map(document=>
+            <div key={document.id}><CatalogueFile db={db} attachment={document} label={document.name}/></div>)}
           {product.specifications_summary&&<TechnicalSummary text={product.specifications_summary}/>}
           {product.technical_specifications.length?<div className="table-scroll"><table className="lead-table demo-table product-spec-table">
             <thead><tr><th scope="col">Parameter</th><th scope="col">Specification Value</th></tr></thead>
@@ -273,12 +282,12 @@ function ProductDetail({detail,tab,setTab,edit,show,canRequest}:{canRequest:bool
       {tab==='Media & Brochure'&&<>
         <h2>Photo gallery</h2>{product.photographs.length?<div className="product-gallery">
           {product.photographs.map((photo,index)=><button key={index} className="product-photo" onClick={()=>show({photo:product,index})}
-            aria-label={'Open photo '+(index+1)}><img src={photo.url} alt={photo.alt||product.product_name} loading="lazy" referrerPolicy="no-referrer"/></button>)}
+            aria-label={'Open photo '+(index+1)}><CatalogueImage db={db} attachment={photo} alt={photo.alt||product.product_name}/></button>)}
         </div>:<p className="muted">No photographs added.</p>}
         <h2>Brochures and documents</h2>{product.documents.length?<ul className="records">{product.documents.map(document=><li key={document.id}>
-          <a href={document.url} target="_blank" rel="noopener noreferrer">{document.name}</a>
-          <p>{document.kind} · {document.is_approved_for_sharing?'Approved for sharing':'Draft'}</p>
-          {share&&document.is_approved_for_sharing&&<button className="secondary" onClick={()=>show({share:product,document})}>Share document</button>}
+          <CatalogueFile db={db} attachment={document} label={document.name}/>
+          <p>{document.kind} · {document.file_id?(document.is_approved_for_sharing?'Visible to catalogue users':'Admin only'):(document.is_approved_for_sharing?'Approved for sharing':'Draft')}</p>
+          {share&&document.url&&document.is_approved_for_sharing&&<button className="secondary" onClick={()=>show({share:product,document})}>Share document</button>}
         </li>)}</ul>:<p className="muted">No available documents.</p>}
         {!!detail.activity?.length&&<><h2>Share activity</h2><ul className="records">{detail.activity.map((event,index)=><li key={index}>
           Prepared {event.channel} share · {new Date(event.occurred_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}
@@ -320,10 +329,11 @@ function PricePreview({lists,tiers}:{lists:PriceList[];tiers:PriceTier[]}) {
     <label>Effective date<input type="date" value={date} onChange={event=>setDate(event.target.value)}/></label>
   </div><output>{unit===null?'No slab covers this quantity and date.':price(unit,list.currency)+' per unit · '+price(unit*count,list.currency)+' before tax'}</output></fieldset>;
 }
-function PhotoGallery({product,first,close}:{product:Product;first:number;close:()=>void}) {
+function PhotoGallery({db,product,first,close}:{db:Db;product:Product;first:number;close:()=>void}) {
   const [index,select]=useState(first);const image=product.photographs[index];
   return <LeadDialog title={product.product_name+' · Photos'} onClose={close}>
-    <img className="product-full-media" src={image.url} alt={image.alt||product.product_name} referrerPolicy="no-referrer"/>
+    <CatalogueImage key={index} db={db} attachment={image} className="product-full-media" alt={image.alt||product.product_name}/>
+    <CatalogueImageDownload db={db} attachment={image}/>
     <div className="demo-controls"><button className="secondary" disabled={index===0} onClick={()=>select(index-1)}>Previous photo</button>
       <span>{index+1} of {product.photographs.length}</span><button className="secondary" disabled={index+1>=product.photographs.length} onClick={()=>select(index+1)}>Next photo</button></div>
   </LeadDialog>;

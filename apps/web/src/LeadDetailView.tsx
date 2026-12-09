@@ -1,3 +1,4 @@
+import {useWorkspaceRead} from './AuthContext';
 import { FieldLinkedRecords } from './FieldLinkedRecords';
 import { DemoHistory } from './DemoHistory';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -192,6 +193,8 @@ function useLeadTasks(db:SupabaseClient<Database>,organization:string,id:string,
 }
 function LeadDesktopActivity({db,organization,lead,workspace,timeline,tasks}:{db:SupabaseClient<Database>;organization:string;
   lead:LeadDetail;workspace:Workspace;timeline:LeadEvent[];tasks:Entry[]}) {
+  const canReadVisits=useWorkspaceRead(organization,'field_visits','visit.read');
+  const canReadDemos=useWorkspaceRead(organization,'demonstrations','demo.read');
   const [filter,setFilter]=useState<ActivityFilter>('All activity');
   const [history,setHistory]=useState<Entry[]>([]);
   const [period,setPeriod]=useState(0);
@@ -201,14 +204,16 @@ function LeadDesktopActivity({db,organization,lead,workspace,timeline,tasks}:{db
   const id=lead.data.id, version=lead.data.row_version;
 
   useEffect(()=>{
+    if(!canReadDemos)return;
     const controller=new AbortController();
     void db.rpc('demo_workspace',{p_org:organization,p_lead:id}).abortSignal(controller.signal).then(result=>{
       if(!controller.signal.aborted&&!result.error&&result.data)setDemos(result.data as unknown as Demonstration[]);
     },()=>{});
     return ()=>controller.abort();
-  },[db,organization,id,version]);
+  },[db,organization,id,version,canReadDemos]);
 
   useEffect(()=>{
+    if(!canReadVisits)return;
     const controller=new AbortController();
     const through=addDays(indiaDay(),-90*period);
     setVisitPaging(true);
@@ -222,7 +227,7 @@ function LeadDesktopActivity({db,organization,lead,workspace,timeline,tasks}:{db
         setHistory(previous=>period===0?rows:[...new Map([...previous,...rows].map(item=>[item.id,item])).values()]);
       },()=>{if(!controller.signal.aborted)setVisitPaging(false);});
     return ()=>controller.abort();
-  },[db,organization,id,version,period]);
+  },[db,organization,id,version,period,canReadVisits]);
 
   const known=new Set([...tasks,...history,...demos].map(row=>row.id));
   const linkedEvents=(rows:Entry[],kind:string):LeadEvent[]=>rows.map(row=>({kind,
@@ -255,7 +260,8 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   back: () => void; edit: (addProduct?:boolean) => void; desktop:boolean; scheduleVisit?:()=>void; reassign?:()=>void; archive?:()=>void; changeStage: (code?:string) => void; mutate: (action: string,input: Json) => Promise<boolean>; busy: boolean; error: string; startCall:boolean;
 }) {
   const {data} = lead;
-  const tasks=useLeadTasks(db,organization,data.id,data.row_version,desktop);
+  const canReadTasks=useWorkspaceRead(organization,'follow_ups','task.read');
+  const tasks=useLeadTasks(db,organization,data.id,data.row_version,desktop&&canReadTasks);
   const stage = workspace.catalog.find(item => item.kind === 'stage' && item.code === data.sales_stage);
   const isClosed = ['won','lost','closed'].includes(stage?.behavior ?? '');
   const backwardTabs:Record<string,string>={'Equipment & Quotes':'Products and Requirements','Activity & Visits':'Activity Timeline','Documents & Duplicates':'Documents'};

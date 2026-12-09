@@ -14,6 +14,8 @@ type TenderRecord = {
   customer_id?:string;customer_name?:string;distributor_id?:string;distributor_name?:string;salesperson_id?:string;
   procurement_agency?:string;publication_at?:string;prebid_at?:string;clarification_at?:string;technical_open_at?:string;financial_open_at?:string;
   validity_days?:number;delivery_days?:number;emd_amount?:number;pbg_requirement?:string;payment_terms?:string;warranty_requirement?:string;notes?:string;
+  participation_mode?:string;authorized_dealer_id?:string;authorized_dealer_name?:string;
+  authority_letter_ref?:string;authority_letter_date?:string;authority_letter_pdf?:string;authority_scope?:string;
   execution_terms?:Record<string,string|number|null>;
   products?:{model:string;quantity:number}[];
   owner_name: string; currency: string; version: number; required_items: number; reviewed_items: number;
@@ -66,7 +68,7 @@ type TenderCommand = 'register' | 'add_lot' | 'offer_lot' | 'add_checklist' | 'a
   'register_details'|'master'|'product_line'|'compliance'|'stage'|'deadline_change'|'financial_bid'|'competitor'|
   'document_metadata'|'approval_request'|'approval_review'|'checklist_status'|'prebid_details'|
   'execution_terms'|'security_dates'|'invoice_terms'|'payment_milestone'|
-  'product_requirement'|'product_requirement_delete'|'prebid_entry'|'financial_bid_delete';
+  'product_requirement'|'product_requirement_delete'|'prebid_entry'|'financial_bid_delete'|'authority_letter'|'authority_letter_delete';
 type Payload = Record<string, Json>;
 type Command = (action: TenderCommand, payload: Payload, request: string, expectedVersion?:number) => Promise<void>;
 type Option = [string, string];
@@ -81,7 +83,7 @@ const stages=['Identified','Under Evaluation','Participation Approval Pending','
   'Awaiting Corrigendum','Documentation In Progress','Bid Submitted','Technical Evaluation','Technical Qualified','Technical Rejected',
   'Financial Bid Opened','L1','L2','Other Ranking','Negotiation','Awarded','Lost','Cancelled','Not Participating','Order Execution','Completed'];
 const tabs=['Tender Overview','Product Requirements','Documents','Pre-Bid Clarifications',
-  'Corrigenda & Deadline','EMD and Bank Guarantee','Financial Bid','Competitors'];
+  'Corrigenda & Deadline','EMD and Bank Guarantee','Financial Bid','Competitors','Authority Letter'];
 const portals=['GeM','CPPP / eProcure','State Medical Corp','Direct Institutional','Other'];
 const priorities=['Critical','High','Medium','Low'];
 const documentCategories=['Tender NIT / Bid Document','Technical Specifications','BoQ / Price Schedule','Corrigendum',
@@ -98,6 +100,7 @@ const legacyTabs:Record<string,string>={'Tender Overview':'Overview','Product Re
  'EMD and Bank Guarantee':'Securities and execution','Documents':'Checklist and submission'};
 const zones = ['Asia/Kolkata', 'UTC', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York'];
 const labels: Record<string, string> = {
+  authority_letter:'Tender participation saved', authority_letter_delete:'Authority letter removed',
   register: 'Registered', add_lot: 'Lot added', offer_lot: 'Lot offering revised', add_checklist: 'Requirement added',
   attach_checklist: 'Evidence attached', review_checklist: 'Evidence reviewed', waive_checklist: 'Waiver approved',
   bid_decision: 'Bid decision', corrigendum: 'Deadline revised', milestone: 'Milestone recorded', record_submission: 'Submission recorded',
@@ -163,6 +166,11 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
   const [tab,setTab]=useState(tabs[0]);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    if(!notice)return;
+    const timeout=window.setTimeout(()=>setNotice(''),6500);
+    return ()=>window.clearTimeout(timeout);
+  },[notice]);
   const [revision,refresh]=useState(0);
   const [query,setQuery]=useState('');
   const [filters,setFilters]=useState<Record<string,string>>({});
@@ -208,8 +216,8 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     navigate(id);
   }
   const current=detail?.record.id===selected?detail:undefined;
-  const records=index?.records.filter(record=>Object.entries(filters).every(([key,value])=>!value||record[key as keyof TenderRecord]===value)
-    && [record.authority,record.internal_id,record.title,record.reference,...(record.products??[]).map(line=>line.model)]
+  const records=index?.records.filter(record=>Object.entries(filters).every(([key,value])=>!value||(key==='participation'?(value==='Authorized Dealer'?record.participation_mode:participationKey(record)):record[key as keyof TenderRecord])===value)
+    && [record.authority,record.internal_id,record.title,record.reference,record.authorized_dealer_name,...(record.products??[]).map(line=>line.model)]
       .some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())))??[];
   return <section className="avi-lead-console lead-workspace tender-console" aria-labelledby="tender-heading">
     {selected&&<button type="button" className="link lead-back" onClick={()=>open()}>← Back to tender register</button>}
@@ -218,7 +226,7 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
         {current&&<p className="lead-number">{current.record.internal_id} · {current.record.reference}</p>}
         <h1 id="tender-heading">{current?current.record.title:'Government & Institutional Tenders'}</h1>
         {current&&<div className="lead-tags"><span>{current.record.authority}</span><Stage value={current.record.stage}/>
-          <Countdown deadline={current.record.deadline} now={tick}/></div>}
+          <Countdown deadline={current.record.deadline} now={tick}/><Participation record={current.record}/></div>}
       </div>
       {!selected&&index?.can_register&&<button type="button" className="avi-primary avi-with-icon" onClick={()=>setCreating(true)}>
         <AviIcon name="add"/>Add New Tender</button>}
@@ -227,7 +235,7 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
         <button type="button" className="secondary avi-with-icon" onClick={()=>setTab('Documents')}><AviIcon name="upload"/>Quick Upload</button>
       </div>}
     </header>
-    {notice&&<p className="lead-feedback" role="status">{notice}</p>}
+    {notice&&<p className="lead-feedback avi-upload-toast" role="status">{notice}</p>}
     {error&&<p className="error" role="alert">{error} <button type="button" className="link" onClick={()=>refresh(value=>value+1)}>Retry</button></p>}
     {loading&&!index&&!current&&<p role="status">Loading tenders…</p>}
     {!selected&&index&&!error&&<>
@@ -244,13 +252,19 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
                 <option value="">All</option>{(choices??[...new Set(index.records.map(record=>record[key]).filter(Boolean) as string[])].sort())
                   .map(value=><option key={value}>{value}</option>)}
               </select></label>)}
+            <label>Participation / Authorized Dealer<select value={filters.participation??''}
+              onChange={event=>setFilters({...filters,participation:event.target.value})}>
+              <option value="">All</option><option value="Direct">Direct</option><option value="Authorized Dealer">All authorized dealers</option>
+              {[...new Set(index.records.filter(record=>record.participation_mode==='Authorized Dealer').map(participationKey))].sort()
+                .map(value=><option key={value} value={value}>{value.slice(7)}</option>)}
+            </select></label>
           </div>
           <div className="table-scroll"><table className="lead-table">
             <thead><tr>{['Internal ID / Bid No.','Tender / Authority','State','Products & Qty','Est. Value','Submission Deadline',
               'Status','Executive / Rep','Actions'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{records.length?records.map(record=><tr key={record.id}>
               <td><button type="button" className="link lead-number" onClick={()=>open(record.id)}>{record.internal_id}</button><small>{record.reference}</small></td>
-              <td><strong>{record.title}</strong><small>{record.authority} · {record.portal}</small></td><td>{record.geography??'—'}</td>
+              <td><strong>{record.title}</strong><small>{record.authority} · {record.portal}</small><Participation record={record}/></td><td>{record.geography??'—'}</td>
               <td>{record.products?.map(line=>line.model+' × '+line.quantity).join(', ')||'—'}</td>
               <td>{index.can_view_tender_financials?rupees(record.estimate):mask}</td>
               <td>{formatTime(record.deadline,record.source_timezone)}<small><Countdown deadline={record.deadline} now={tick}/></small></td>
@@ -280,6 +294,17 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
       </section>
     </>}
   </section>;
+}
+
+function participationKey(record:TenderRecord) {
+  return record.participation_mode==='Authorized Dealer'?'dealer:'+record.authorized_dealer_name:'Direct';
+}
+function Participation({record}:{record:TenderRecord}) {
+  return <span className="lead-badge tender-participation" data-tone={record.participation_mode==='Authorized Dealer'?'active':'hold'}>
+    {record.authority_letter_pdf&&<AviIcon name="receipt" size={13}/>}
+    {record.participation_mode==='Authorized Dealer'?'Authorized Dealer: '+record.authorized_dealer_name:'Direct (AVI Healthcare)'}
+    {record.authority_letter_pdf&&<span className="avi-sr-only"> · Authority letter attached</span>}
+  </span>;
 }
 
 function Stage({value}:{value:string}) {
@@ -371,6 +396,7 @@ function CommandForm({ action, command, label, fields, dateZone, busy, groups, o
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState('');
+  const [dealerMode,setDealerMode]=useState(fields.find(entry=>entry.name==='participation_mode')?.initial==='Authorized Dealer');
   const last = useRef<{ payload: string; key: string } | undefined>(undefined);
   const id = useId();
   const [total,setTotal]=useState('');
@@ -379,6 +405,7 @@ function CommandForm({ action, command, label, fields, dateZone, busy, groups, o
 
   function updatePreview(form: HTMLFormElement) {
     const values = new FormData(form);
+    if(action==='authority_letter')setDealerMode(values.get('participation_mode')==='Authorized Dealer');
     if(bidTotal)setTotal(rupees(bidAmounts.reduce((sum,key)=>sum+Number(values.get(key)||0),0)));
     const deadline = String(values.get('deadline') ?? '');
     if (!deadline || !dateZone) {setPreview('');return;}
@@ -399,12 +426,17 @@ function CommandForm({ action, command, label, fields, dateZone, busy, groups, o
     try {
       const values = new FormData(form);
       const payload: Payload = {};
-      for (const entry of (groups?.flatMap(group=>group.fields)??fields)) {
+      const dealer=values.get('participation_mode')==='Authorized Dealer';
+      if(action==='authority_letter'&&dealer&&!values.get('authorized_dealer_id')&&!String(values.get('authorized_dealer_name')??'').trim()){
+        throw new Error('Choose a distributor or enter an authorized dealer name.');
+      }
+      const submitted=groups?.flatMap(group=>group.fields)??fields;
+      for (const entry of submitted.filter(entry=>action!=='authority_letter'||dealer||entry.name==='participation_mode')) {
         if(entry.type==='file'){
           const input=form.elements.namedItem(entry.name);
           const file=input instanceof HTMLInputElement?input.files?.[0]:undefined;
           if(file instanceof File&&file.name&&attachment&&entry.category){
-            if(!file.size||file.size>52_428_800||attachmentMime(file.name)!=='application/pdf')throw new Error('Choose a PDF up to 50 MB.');
+            if(!file.size||file.size>52_428_800||(attachmentMime(file.name)!=='application/pdf'||(file.type!==''&&file.type!=='application/pdf')))throw new Error('Choose a PDF up to 50 MB.');
             let saved=reservations.current.get(file);
             if(!saved){
               saved={key:crypto.randomUUID(),category:entry.category};
@@ -450,11 +482,12 @@ function CommandForm({ action, command, label, fields, dateZone, busy, groups, o
       <div className="tender-modal-body">
         {(groups??[{title:'',fields}]).map(group=><fieldset key={group.title} disabled={busy||running} className="tender-form-card">
           {group.title&&<h3>{group.title}</h3>}
-          <div className="tender-form-grid">{group.fields.map(entry=><TenderInput key={entry.name} entry={entry} id={id+entry.name}/>)}</div>
+          <div className="tender-form-grid">{group.fields.filter(entry=>action!=='authority_letter'||dealerMode||entry.name==='participation_mode').map(entry=><TenderInput key={entry.name} entry={entry} id={id+entry.name}/>)}</div>
         </fieldset>)}
+        {running&&attachment&&<p className="product-upload-status" role="status"><span className="product-upload-spinner"/>Saving and validating attachments…</p>}
         {bidTotal&&<p className="demo-info" role="status">Total quoted bid value {total||rupees(fields.reduce((sum,entry)=>sum+(bidAmounts.includes(entry.name)?Number(entry.initial??0):0),0))}</p>}
         {preview&&<p role="status">{preview}</p>}
-        {error&&<p role="alert" className="error">{error}</p>}
+        {error&&<p role="alert" className="error avi-upload-alert">{error}</p>}
       </div>
       <footer className="tender-modal-footer"><button type="button" className="secondary" disabled={running} onClick={onCancel}>Cancel</button>
         <button type="submit" disabled={busy||running}>{running?'Saving…':label}</button></footer>
@@ -476,7 +509,7 @@ function TenderInput({entry,id}:{entry:Field;id:string}){
       {entry.required&&!entry.initial&&<option value="">Choose one</option>}
       {entry.choices.map(([value,name])=><option value={value} key={value}>{name}</option>)}
     </select>:entry.type==='textarea'?<textarea id={id} name={entry.name} required={entry.required} readOnly={entry.readOnly} maxLength={entry.max} defaultValue={entry.initial}/>:
-      entry.type==='file'?<input id={id} name={entry.name} type="file" accept="application/pdf,.pdf"/>:
+      entry.type==='file'?<input id={id} name={entry.name} type="file" accept=".pdf,application/pdf"/>:
       <input id={id} name={entry.name} type={entry.type??'text'} readOnly={entry.readOnly} required={entry.type!=='checkbox'&&entry.required}
         min={entry.min} step={entry.step} defaultChecked={entry.type==='checkbox'&&entry.initial==='yes'} maxLength={entry.max}
         defaultValue={entry.type==='checkbox'?undefined:entry.initial}/>}
@@ -1046,6 +1079,35 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
         picker('id','Instrument',detail.tracking.securities.map(item=>({id:item.id,name:item.reference})),'',true),
         dayField('refund_due','Refund due date'),dayField('refunded_on','Actual refund date')]);
       break;
+    case 'Authority Letter': {
+      const dealer=record.participation_mode==='Authorized Dealer';
+      const formatDate=(value:string)=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(value));
+      content=<section className="tender-section-card" aria-label="Authority Letter">
+        <div className="card-heading"><h2>Authority Letter</h2>{edit&&<div className="lead-actions">
+          <button type="button" className="avi-primary" onClick={()=>setActiveForm('authority-edit')}>{dealer?'Edit':'Record participation'}</button>
+          {dealer&&<button type="button" className="secondary danger-icon" onClick={()=>setActiveForm('authority-delete')}>Delete</button>}
+        </div>}</div>
+        <Participation record={record}/>
+        {dealer&&<dl className="lead-facts">
+          <div><dt>Authorized dealer</dt><dd>{record.authorized_dealer_name}</dd></div>
+          <div><dt>Reference number</dt><dd>{record.authority_letter_ref||'—'}</dd></div>
+          <div><dt>Issue date</dt><dd>{record.authority_letter_date?formatDate(record.authority_letter_date):'—'}</dd></div>
+          <div><dt>Scope of authorization</dt><dd>{record.authority_scope||'—'}</dd></div>
+        </dl>}
+        {record.authority_letter_pdf&&pdf(record.authority_letter_pdf,'View / Download Authority Letter (PDF)')}
+      </section>;
+      if(edit&&activeForm==='authority-edit')add('authority_letter','Edit Tender Participation',[
+        field('participation_mode','Participation mode',{choices:[['Direct','Direct (AVI Healthcare)'],['Authorized Dealer','Through Authorized Dealer / Channel Partner']],initial:record.participation_mode??'Direct'}),
+        {...picker('authorized_dealer_id','Distributor / channel partner',choices.customers.filter(item=>item.distributor),'Enter name below'),initial:choices.customers.some(item=>item.id===record.authorized_dealer_id)?record.authorized_dealer_id:''},
+        field('authorized_dealer_name','Authorized dealer name (free text)',{required:false,max:200,initial:record.authorized_dealer_name}),
+        field('authority_letter_ref','Authority letter reference no.',{required:false,max:150,initial:record.authority_letter_ref}),
+        dayField('authority_letter_date','Issue date',false,record.authority_letter_date),
+        pdfField('authority_letter_pdf','Signed Authority Letter (PDF)','Authorization / Certificates',record.authority_letter_pdf),
+        field('authority_scope','Remarks / scope of authorization',{required:false,type:'textarea',max:3000,initial:record.authority_scope}),
+      ],activeForm);
+      if(edit&&activeForm==='authority-delete')add('authority_letter_delete','Delete Authority Letter',[],activeForm);
+      break;
+    }
     case 'Financial Bid': {
       const bid=detail.bid;
       const priorCharges=bid?Number(bid.freight)+Number(bid.warranty)+Number(bid.margin):0;
@@ -1102,9 +1164,9 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
     {!!forms.length&&<div className="settings-tabs tender-form-actions">{forms.filter(item=>item.key===item.action).map(item=>
       <button className="secondary" type="button" aria-pressed={activeForm===item.key} key={item.key}
         onClick={()=>setActiveForm(activeForm===item.key?'':item.key)}>{item.label}</button>)}</div>}
-    {form&&(['product_requirement','product_requirement_delete','prebid_entry','financial_bid','financial_bid_delete'].includes(form.action)?
+    {form&&(['product_requirement','product_requirement_delete','prebid_entry','financial_bid','financial_bid_delete','authority_letter','authority_letter_delete'].includes(form.action)?
       <LeadDialog className="tender-dialog tender-record-dialog" title={form.label}
-        subtitle={form.action.endsWith('_delete')?'Confirm removal from this tender. Existing documents and audit history are retained.':undefined}
+        subtitle={form.action==='authority_letter_delete'?'Remove the dealer authorization and reset this tender to Direct? The signed document remains in Documents.':form.action.endsWith('_delete')?'Confirm removal from this tender. Existing documents and audit history are retained.':undefined}
         onClose={()=>{if(!savingForm.current){setActiveForm('');refresh();}}}>
         <CommandForm key={form.key} action={form.action} command={async(...args)=>{await command(...args);setActiveForm('');}}
           busy={busy} fields={form.fields} label={form.action.endsWith('_delete')?'Confirm Delete':'Save'}

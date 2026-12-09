@@ -98,7 +98,35 @@ test('Product Master redacts confidential prices, enforces slabs and revokes una
     assert.equal((await detail(id)).tiers.length,3);
     await assert.rejects(command('share',payload),{code:'42501'});
     await as('admin');
-    await command('save_product',{...product,id,version:1,status:'Discontinued'});
+    const reserve=(target,name,mime)=>value("select public.reserve_file_stage($1,$2,$3,$4,'business_document',$5,42)",[org,target,randomUUID(),name,mime]);
+    const pdf=await reserve(id,'synthetic-specifications.pdf','application/pdf');
+    const photo=await reserve(id,'synthetic-device.tiff','image/tiff');
+    const otherPdf=await reserve(second,'synthetic-other.pdf','application/pdf');
+    const spec={id:randomUUID(),name:'Synthetic specs PDF',kind:'Technical Specifications',file_id:pdf,is_approved_for_sharing:true};
+    const denied={...spec,id:randomUUID(),name:'Synthetic Admin-only PDF',file_id:otherPdf,is_approved_for_sharing:false};
+    await assert.rejects(command('save_product',{...product,id,version:1,documents:[spec]}),/validated attachment/i);
+    await db.exec('reset role');
+    for(const stage of [pdf,photo,otherPdf]){
+      await db.query("insert into private.file_upload_objects(stage_id,sha256,stored_at,format_validated_at) values($1,$2,now(),now())",[stage,'a'.repeat(64)]);
+    }
+    await as('admin');
+    await assert.rejects(command('save_product',{...product,id,version:1,documents:[denied]}),/validated attachment/i);
+    await assert.rejects(command('save_product',{...product,id,version:1,photographs:[{file_id:pdf,primary:true}]}),/validated attachment/i);
+    await command('save_product',{...product,id,version:1,documents:[approved,spec],photographs:[{file_id:photo,primary:true}]});
+    assert.equal((await detail(id)).product.photographs[0].mime,'image/tiff');
+    await assert.rejects(command('share',{product_id:id,document_id:spec.id,channel:'Email'}),{code:'42501'});
+    await as('rep');
+    assert.deepEqual((await detail(id)).product.documents.map(d=>d.id),[approved.id,spec.id]);
+    await assert.rejects(reserve(id,'synthetic-rep.pdf','application/pdf'),{code:'42501'});
+    await db.exec('reset role');
+    const lookup=(actor,stage)=>value('select private.file_worker_lookup($1,$2,$3,true)',[actor.user,actor.session,stage]);
+    assert.equal((await lookup(actors.rep,pdf)).mime,'application/pdf');
+    await assert.rejects(lookup(actors.rep,otherPdf),/File unavailable/);
+    await as('admin');
+    await command('save_product',{...product,id,version:2,status:'Discontinued'});
+    await db.exec('reset role');
+    await assert.rejects(lookup(actors.admin,pdf),/File unavailable/);
+    await as('admin');
     assert.equal(await value('select public.redeem_product_literature($1)',[share.token]),null);
     await assert.rejects(command('share',payload),{code:'42501'});
     for(const retired of ['equipment','quotation','financial_reference','target']){

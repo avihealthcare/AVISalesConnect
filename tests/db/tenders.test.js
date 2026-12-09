@@ -188,6 +188,7 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
       return result.rows[0].id;
     };
     const letter=await reservePdf(id,'Pre-Bid Representation','Synthetic prebid letter.pdf');
+    const authorityPdf=await reservePdf(id,'Authorization / Certificates','Synthetic authority letter.pdf');
     const financialPdf=await reservePdf(id,'BoQ / Price Schedule','Synthetic bid.pdf');
     version=(await workspace(id)).record.version;
     const custom={product_name:'Synthetic custom warmer',model:'CUSTOM-02',quantity:3,unit_price:'125.50',
@@ -195,9 +196,23 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await assert.rejects(command('product_requirement',{...custom,specifications_pdf:letter},id,version),/correct category/i);
     await assert.rejects(command('prebid_entry',{id:prebid,letter_pdf:letter},id,version),/authorized attachment/i);
     await db.exec('reset role');
-    await db.query('insert into private.file_upload_objects(stage_id,sha256,stored_at,format_validated_at) values($1,$3,now(),now()),($2,$3,now(),now())',
-      [letter,financialPdf,hash]);
+    await db.query('insert into private.file_upload_objects(stage_id,sha256,stored_at,format_validated_at) values($1,$4,now(),now()),($2,$4,now(),now()),($3,$4,now(),now())',
+      [letter,financialPdf,authorityPdf,hash]);
     await as(owner);
+    const participation={participation_mode:'Authorized Dealer',authorized_dealer_name:'Synthetic Dealer',
+      authority_letter_ref:'SYN-AUTH',authority_letter_date:'2026-12-01',authority_scope:'Synthetic tender only'};
+    assert.equal((await workspace(id)).record.participation_mode,'Direct');
+    await assert.rejects(command('authority_letter',{...participation,authority_letter_pdf:letter},id,version),/correct category/i);
+    await assert.rejects(command('authority_letter',{...participation,authorized_dealer_id:randomUUID()},id,version),/accessible distributor/i);
+    await advance('authority_letter',{...participation,authority_letter_pdf:authorityPdf});
+    const authorized=(await workspace()).records.find(row=>row.id===id);
+    assert.equal(authorized.authorized_dealer_name,'Synthetic Dealer');
+    assert.equal(authorized.authority_letter_pdf,authorityPdf);
+    assert.equal((await workspace(id)).record.authority_letter_date,'2026-12-01');
+    await advance('authority_letter_delete',{});
+    assert.equal((await workspace(id)).record.participation_mode,'Direct');
+    assert.equal((await workspace(id)).record.authority_letter_pdf,null);
+    assert.ok((await workspace(id)).files.some(file=>file.id===authorityPdf));
     const createKey=randomUUID();
     const draft=await command('product_requirement',custom,id,version,createKey);
     assert.deepEqual(await command('product_requirement',custom,id,version,createKey),draft);

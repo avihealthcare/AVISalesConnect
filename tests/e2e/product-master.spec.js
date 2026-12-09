@@ -37,9 +37,10 @@ test('catalogue imports products, shows priced slabs and prepares a revocable br
   await page.goto('/products');
   await page.getByText('Import / Export',{exact:true}).click();
   await page.getByRole('button',{name:'Import CSV or Excel'}).click();
+  const legacyBrochure=JSON.stringify([{name:'Synthetic approved brochure',kind:'Brochure',url:'https://example.invalid/synthetic.pdf',is_approved_for_sharing:true}]);
   await page.getByLabel('CSV or Excel file').setInputFiles({
     name:'synthetic-products.csv',mimeType:'text/csv',
-    buffer:Buffer.from('product_code,product_name,product_category,model_number,standard_selling_price,min_authorised_selling_price,gst_rate,hsn_code\n'+sku+','+productName+',Neonatal Warmers,SYN-A,300,200,12,00189099'),
+    buffer:Buffer.from('product_code,product_name,product_category,model_number,standard_selling_price,min_authorised_selling_price,gst_rate,hsn_code,documents\n'+sku+','+productName+',Neonatal Warmers,SYN-A,300,200,12,00189099,"'+legacyBrochure.replaceAll('"','""')+'"'),
   });
   await page.getByRole('button',{name:'Import products',exact:true}).click();
   await expect(page.getByText('1 product saved.')).toBeVisible();
@@ -54,13 +55,6 @@ test('catalogue imports products, shows priced slabs and prepares a revocable br
   await page.getByRole('button',{name:'Close dialog'}).click();
 
   await page.getByRole('row').filter({hasText:productName}).getByRole('button',{name:'View Details',exact:true}).click();
-  await page.getByRole('button',{name:'Edit Product',exact:true}).click();
-  const editor=page.getByRole('dialog',{name:/Edit product/});
-  await editor.getByRole('button',{name:'Add document'}).click();
-  await editor.getByLabel('Document title').fill('Synthetic approved brochure');
-  await editor.getByLabel('HTTPS document URL').fill('https://example.invalid/synthetic.pdf');
-  await editor.getByLabel('Approved for sharing').check();
-  await editor.getByRole('button',{name:'Save',exact:true}).click();
   await page.getByRole('button',{name:'Pricing & Slabs',exact:true}).click();
   await page.getByRole('button',{name:'Add Quantity Slab'}).click();
   const tier=page.getByRole('dialog',{name:'Add quantity slab'});

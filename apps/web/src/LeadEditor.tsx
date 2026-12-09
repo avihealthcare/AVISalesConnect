@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ProductLibrary } from './productModel';
+import {useWorkspaceRead} from './AuthContext';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { captureFields, type CardField, type CardFields, type CardMatches, type MatchInputs } from './visitingCardModel';
 import type { Database, Json } from '../../../packages/domain/database.types';
@@ -36,11 +37,12 @@ export function LeadEditor(props: EditorProps) {
 
 export function LeadForm({ workspace, lead, save, onClose, busy, error, card, capture, db, organization, startProduct }: EditorProps) {
   const data = lead?.data;
+  const canReadCatalogue=useWorkspaceRead(organization,'products','product.read');
   const [catalogue,setCatalogue]=useState<ProductLibrary['rows']>([]);
   const [modelSearch,setModelSearch]=useState('');
   const modelList=useId();
   useEffect(()=>{
-    if(lead||!db||!organization)return;
+    if(lead||!db||!organization||!canReadCatalogue)return;
     let current=true;
     const timer=window.setTimeout(()=>{
       void db.rpc('product_catalogue',{p_org:organization,p_query:{status:'Active',search:modelSearch}}).then(result=>{
@@ -48,7 +50,7 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, ca
       });
     },modelSearch?150:0);
     return ()=>{current=false;window.clearTimeout(timer);};
-  },[lead,db,organization,modelSearch]);
+  },[lead,db,organization,modelSearch,canReadCatalogue]);
   const [products, setProducts] = useState(() => {
     const current=lead?.products??[];
     return (startProduct&&current.length<100?[...current,newProduct()]:current).map(product=>({id:crypto.randomUUID(),product}));

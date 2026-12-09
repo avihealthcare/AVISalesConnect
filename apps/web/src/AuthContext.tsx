@@ -198,3 +198,9 @@ export function useAuth() {
   if (!auth) throw new Error('AuthProvider is required.');
   return auth;
 }
+
+export function useWorkspaceRead(organization:string|undefined,module:string,permission:string) {
+  const {workspace}=useAuth();
+  const access=organization?workspace?.access[organization]:undefined;
+  return Boolean(access?.is_active&&access.permissions.includes(permission)&&(access.admin||access.modules.includes(module)));
+}
