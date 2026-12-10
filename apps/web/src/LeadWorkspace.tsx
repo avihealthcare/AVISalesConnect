@@ -8,6 +8,7 @@ import type { Database, Json } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
 import {downloadFile,downloadWorkbook} from './spreadsheets';
 import { LeadImport } from './LeadImport';
+import { IndiaMartLeadImport } from './IndiaMartLeadImport';
 import { LeadDialog, LeadEditor } from './LeadEditor';
 import { VisitingCardScanner } from './VisitingCardScanner';
 import { LeadDetailView, StageChange } from './LeadDetailView';
@@ -53,6 +54,22 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   };
   if (format==='excel') await downloadWorkbook(rows,'Leads','salesconnect-leads.xlsx');
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
+}
+
+function LeadImportOptions({db,organization,csv,indiaMart,onSaved}:{
+  db:SupabaseClient<Database>;organization:string;csv:boolean;indiaMart:boolean;onSaved:()=>void;
+}) {
+  const [format,setFormat]=useState<'standard'|'indiamart'>(csv?'standard':'indiamart');
+  const useIndiaMart=indiaMart&&(!csv||format==='indiamart');
+  return <>
+    {csv&&indiaMart&&<label>Import template<select value={format}
+      onChange={event=>setFormat(event.target.value==='indiamart'?'indiamart':'standard')}>
+      <option value="standard">Standard Leads</option>
+      <option value="indiamart">IndiaMART inquiries</option>
+    </select></label>}
+    <div hidden={useIndiaMart}>{csv&&<LeadImport db={db} organization={organization} onSaved={onSaved}/>}</div>
+    <div hidden={!useIndiaMart}>{indiaMart&&<IndiaMartLeadImport db={db} organization={organization} onSaved={onSaved}/>}</div>
+  </>;
 }
 
 export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOwn, metrics, metricsError, refreshMetrics, notificationsOpen, closeNotifications, initialName, initialView, quick: quickLaunch, search, setSearch, clearSearch, logVisit, scheduleVisit }: {
@@ -300,7 +317,10 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
     openedQuick.current = quickLaunch.id;
     chooseCapture(action);
   }, [quickLaunch, listing?.can_create]);
-  const canImport=listing?.can_create&&listing.catalog.some(item=>item.kind==='source'&&item.code==='csv'&&item.active);
+  const canImportCsv=Boolean(listing?.can_create&&listing.catalog.some(item=>item.kind==='source'&&item.code==='csv'&&item.active));
+  const canImportIndiaMart=Boolean(isAdmin&&listing?.can_create&&listing.can_manage
+    &&listing.catalog.some(item=>item.kind==='source'&&item.code==='indiamart'&&item.active));
+  const canImport=canImportCsv||canImportIndiaMart;
   const mainViews: [string,string][] = mobile ? views.filter(([code])=>['all','mine','hot_tenders'].includes(code)) :
     [['all','All Leads'],['mine','My Leads'],['hot_tenders','Hot Tenders'],['needs_follow_up','Needs Follow-up']];
   const currentView=views.find(([code])=>code===view)?.[1]??'Lead views';
@@ -503,7 +523,8 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
       </section>
     </>}
     {dialog==='import'&&canImport&&<LeadDialog title="Import leads from CSV or Excel" onClose={clearInFlight}>
-      <LeadImport db={db} organization={organization} onSaved={()=>{setPage(0);refresh(value=>value+1);}} />
+      <LeadImportOptions db={db} organization={organization} csv={canImportCsv} indiaMart={canImportIndiaMart}
+        onSaved={()=>{setPage(0);refresh(value=>value+1);}} />
     </LeadDialog>}
     {dialog==='demo'&&activeDetail?.can_edit&&<LeadDialog title="Schedule Demo" onClose={clearInFlight}>
       <form className="lead-form" onSubmit={scheduleDemo}>
