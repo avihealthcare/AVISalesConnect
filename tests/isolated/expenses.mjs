@@ -1,0 +1,80 @@
+import {readFileSync} from 'node:fs';
+import {chromium,expect} from '@playwright/test';
+import {createServer} from 'vite';
+process.env.VITE_SUPABASE_URL='http://127.0.0.1:5188';
+process.env.VITE_SUPABASE_PUBLISHABLE_KEY='synthetic';
+const fixture=readFileSync(new URL('./expense-fixture.jsx',import.meta.url),'utf8');
+const server=await createServer({root:'apps/web',server:{host:'127.0.0.1',port:5188,strictPort:true},
+ plugins:[{name:'isolated-expense-fixture',enforce:'pre',load(id){
+   if(id.endsWith('/apps/web/src/main.tsx'))return fixture;
+ }}]});
+await server.listen();
+let browser;
+try {
+ browser=await chromium.launch({channel:'chrome',headless:true});
+ const page=await browser.newPage({viewport:{width:360,height:780},permissions:['geolocation'],geolocation:{latitude:19,longitude:72,accuracy:20}});
+ page.setDefaultTimeout(8000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,160))});
+ await page.goto(server.resolvedUrls.local[0]);
+ const click=name=>page.getByRole('button',{name,exact:true}).click();
+ await click('Fuel');
+ const dialog=page.getByRole('dialog');
+ await expect(dialog).toBeVisible();
+ expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+ await page.getByLabel(/Own vehicle/).check();
+ await page.getByLabel(/Start odometer/).fill('20');
+ await page.getByLabel(/End odometer/).fill('42');
+ await expect(page.getByLabel(/Calculated amount/)).toHaveValue('110.00');
+ await expect(page.getByLabel('Travel from')).toHaveValue(/19.00000/);
+ await page.getByLabel('Travel to').focus();
+ await click('Scheduled visit · Synthetic Clinic');
+ await expect(page.getByLabel(/Business purpose/)).toHaveValue('Inspection');
+ await page.context().setOffline(true);
+ await click('Save Draft');
+ await expect(page.getByText('Local drafts')).toBeVisible();
+ await page.context().setOffline(false);
+ await expect.poll(()=>page.evaluate(()=>window.sent?.p_action)).toBe('log_expense');
+ await expect(page.getByText('Local drafts')).toHaveCount(0);
+ await click('Meal');
+ await expect(page.getByLabel('Travel to')).toHaveCount(0);
+ const receipt=await page.evaluate(()=>{
+  const c=document.createElement('canvas');c.width=1000;c.height=450;
+  const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,1000,450);
+  g.fillStyle='black';g.font='52px Arial';
+  ['Synthetic Hotel','Date 18/12/2026','Grand Total INR 450.00'].forEach((text,i)=>g.fillText(text,40,100+i*105));
+  return c.toDataURL().split(',')[1];
+ });
+ await page.getByLabel('Receipt camera').setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from(receipt,'base64')});
+ await expect(page.getByLabel('Amount (₹)',{exact:true})).toHaveValue('450.00',{timeout:30000});
+ await expect(page.getByLabel('Vendor / Merchant')).toHaveValue('Synthetic Hotel');
+ await expect(page.locator('input[type=date]')).toHaveValue('2026-12-18');
+ console.log('PASS including on-device OCR');
+ let attempts=0;
+ await page.route('**/functions/v1/private-files**',async route=>{
+  attempts++;
+  await route.fulfill({status:attempts===1?503:200,json:{status:'available'}});
+ });
+ await page.getByLabel(/Business purpose/).fill('Synthetic meal');
+ await page.context().setOffline(true);
+ await click('Save Draft');
+ await page.evaluate(async()=>{
+   const {enqueueExpense}=await import('/src/expenseQueue.ts');
+   for(let i=1;i<20;i++) await enqueueExpense('org/me',{title:'Synthetic '+i,lines:[{purpose:'Synthetic visit',amount:'50'}]});
+ });
+ await expect(page.getByText(/pending 20/)).toBeVisible();
+ await page.context().setOffline(false);
+ await expect.poll(()=>page.evaluate(()=>window.operations.filter(([,arg])=>arg.p_action==="log_expense").length)).toBeGreaterThanOrEqual(21);
+ await page.evaluate(()=>window.dispatchEvent(new Event('expense-queued')));
+ await expect(page.getByText('Local drafts')).toHaveCount(0);
+ const operations=await page.evaluate(()=>window.operations);
+ const keys=operations.filter(([name])=>name==='reserve_file_stage').map(([,arg])=>arg.p_key);
+ expect(keys).toHaveLength(2);
+ expect(keys[0]).toEqual(keys[1]);
+ const logs=operations.filter(([,arg])=>arg.p_action==='log_expense').map(([,arg])=>arg.p_key);
+ expect(logs.length).toBe(22);
+ expect(new Set(logs).size).toBe(21);
+ expect(operations.filter(([,arg])=>arg.p_action==='edit')).toHaveLength(1);
+ expect(errors).toEqual([]);
+ console.log('PASS 20 queued drafts and interrupted receipt upload with stable replay keys');
+}finally{await browser?.close();await server.close()}

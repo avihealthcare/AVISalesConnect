@@ -9,8 +9,8 @@ const referenceTypes = [
   ['account','Hospital / Customer'], ['visit','Field Visit'], ['lead','Lead'], ['tender','Tender'],
 ] as const;
 
-export function ExpenseContext({ context, selected, update, allowVisits = false, compact = false }: {
-  context: ExpenseFormContext; selected: string[]; update: (ids: string[]) => void; allowVisits?: boolean; compact?:boolean;
+export function ExpenseContext({ context, selected, update, allowVisits = false, compact = false, selectedName }: {
+  context: ExpenseFormContext; selected: string[]; update: (ids: string[]) => void; allowVisits?: boolean; compact?:boolean; selectedName?:string;
 }) {
   const [kind,setKind] = useState(compact?'all':'account');
   const [search,setSearch] = useState('');
@@ -33,7 +33,7 @@ export function ExpenseContext({ context, selected, update, allowVisits = false,
       return (result.data as Omit<Choice,'kind'>[]??[]).map(row=>({...row,kind:referenceKind}));
     };
     const timer=window.setTimeout(()=>{
-      if(open)void Promise.all((kind==='all'?['visit','account']:[kind]).map(type=>look(type,search.trim()))).then(groups=>{
+      if(open)void Promise.all((kind==='all'?['visit','lead','account']:[kind]).map(type=>look(type,search.trim()))).then(groups=>{
         if(!current)return;
         const items=groups.flat();
         setProblem(false);setRows({key,items});
@@ -51,7 +51,7 @@ export function ExpenseContext({ context, selected, update, allowVisits = false,
   const choices=rows?.key===key?rows.items:[];
   const contents=<>
     {selected.map((id,index)=><div key={id} className="expense-linked-pill">
-      <AviIcon name="pin"/><span>{labels[id]??(compact?'Linked field record':`Linked record ${index+1}`)}</span>
+      <AviIcon name="pin"/><span>{selectedName??labels[id]??(compact?'Linked field record':`Linked record ${index+1}`)}</span>
       <button type="button" className="secondary" aria-label="Remove link" onClick={()=>update(selected.filter(value=>value!==id))}>×</button>
     </div>)}
     {open&&(!compact||!selected.length)&&<>
@@ -72,9 +72,9 @@ export function ExpenseContext({ context, selected, update, allowVisits = false,
     </>}
   </>;
   return compact?<div className="expense-link-field">
-    <span>Linked Hospital / Field Visit <small>(optional)</small></span>
+    <span>Linked hospital, lead or visit <small>(optional)</small></span>
     {!selected.length&&<button type="button" className="secondary expense-picker-trigger" aria-expanded={open}
-      onClick={()=>setOpen(value=>!value)}><AviIcon name="search"/>Find hospital or visit</button>}
+      onClick={()=>setOpen(value=>!value)}><AviIcon name="search"/>Find hospital, lead or visit</button>}
     {contents}
   </div>:<details className="expense-link-field" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Add Related Record {selected.length>0&&`(${selected.length})`}</summary>{contents}

@@ -215,11 +215,20 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     setStartForm('');
     navigate(id);
   }
+  const [order,setOrder]=useState('deadline');
+  const [descending,setDescending]=useState(false);
   const current=detail?.record.id===selected?detail:undefined;
   const records=index?.records.filter(record=>Object.entries(filters).every(([key,value])=>!value||(key==='participation'?(value==='Authorized Dealer'?record.participation_mode:participationKey(record)):record[key as keyof TenderRecord])===value)
     && [record.authority,record.internal_id,record.title,record.reference,record.authorized_dealer_name,...(record.products??[]).map(line=>line.model)]
       .some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())))??[];
-  return <section className="avi-lead-console lead-workspace tender-console" aria-labelledby="tender-heading">
+  records.sort((a,b)=>{
+    const key=order==='estimate'&&!index?.can_view_tender_financials?'deadline':order;
+    const value=(row:TenderRecord)=>key==='deadline'?Date.parse(row.deadline):key==='estimate'?row.estimate==null?null:Number(row.estimate):key==='stage'?row.stage:row.geography;
+    const x=value(a),y=value(b);
+    if(x==null||y==null)return Number(x==null)-Number(y==null);
+    return (descending?-1:1)*(typeof x==='number'?x-Number(y):x.localeCompare(String(y),'en',{sensitivity:'base'}));
+  });
+  return <section className="avi-lead-console lead-workspace tender-console"  aria-labelledby="tender-heading">
     {selected&&<button type="button" className="link lead-back" onClick={()=>open()}>← Back to tender register</button>}
     <header className="page-heading avi-lead-hero">
       <div>
@@ -259,6 +268,10 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
                 .map(value=><option key={value} value={value}>{value.slice(7)}</option>)}
             </select></label>
           </div>
+          <div className="lead-actions"><label>Sort by <select value={order} onChange={e=>setOrder(e.target.value)}>
+            <option value="deadline">Submission deadline</option><option value="stage">Status</option><option value="state">State</option>
+            {index.can_view_tender_financials&&<option value="estimate">Tender value</option>}</select></label>
+            <button className="secondary" onClick={()=>setDescending(!descending)}>{descending?'↓ Descending':'↑ Ascending'}</button></div>
           <div className="table-scroll"><table className="lead-table">
             <thead><tr>{['Internal ID / Bid No.','Tender / Authority','State','Products & Qty','Est. Value','Submission Deadline',
               'Status','Executive / Rep','Actions'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>

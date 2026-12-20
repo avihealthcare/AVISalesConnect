@@ -56,8 +56,8 @@ async function downloadReport(records: LeadRow[], format: ExportFormat, workspac
   else downloadFile('\uFEFF'+rows.map(row=>row.map(csv).join(',')).join('\r\n'),'text/csv;charset=utf-8','salesconnect-leads.csv');
 }
 
-function LeadImportOptions({db,organization,csv,indiaMart,onSaved}:{
-  db:SupabaseClient<Database>;organization:string;csv:boolean;indiaMart:boolean;onSaved:()=>void;
+function LeadImportOptions({sources,db,organization,csv,indiaMart,onSaved}:{
+  db:SupabaseClient<Database>;organization:string;sources:string[];csv:boolean;indiaMart:boolean;onSaved:()=>void;
 }) {
   const [format,setFormat]=useState<'standard'|'indiamart'>(csv?'standard':'indiamart');
   const useIndiaMart=indiaMart&&(!csv||format==='indiamart');
@@ -67,7 +67,7 @@ function LeadImportOptions({db,organization,csv,indiaMart,onSaved}:{
       <option value="standard">Standard Leads</option>
       <option value="indiamart">IndiaMART inquiries</option>
     </select></label>}
-    <div hidden={useIndiaMart}>{csv&&<LeadImport db={db} organization={organization} onSaved={onSaved}/>}</div>
+    <div hidden={useIndiaMart}>{csv&&<LeadImport sources={sources} db={db} organization={organization} onSaved={onSaved}/>}</div>
     <div hidden={!useIndiaMart}>{indiaMart&&<IndiaMartLeadImport db={db} organization={organization} onSaved={onSaved}/>}</div>
   </>;
 }
@@ -523,7 +523,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
       </section>
     </>}
     {dialog==='import'&&canImport&&<LeadDialog title="Import leads from CSV or Excel" onClose={clearInFlight}>
-      <LeadImportOptions db={db} organization={organization} csv={canImportCsv} indiaMart={canImportIndiaMart}
+      <LeadImportOptions sources={listing?.catalog.filter(item=>item.kind==='source'&&item.active).map(item=>item.code)??[]} db={db} organization={organization} csv={canImportCsv} indiaMart={canImportIndiaMart}
         onSaved={()=>{setPage(0);refresh(value=>value+1);}} />
     </LeadDialog>}
     {dialog==='demo'&&activeDetail?.can_edit&&<LeadDialog title="Schedule Demo" onClose={clearInFlight}>

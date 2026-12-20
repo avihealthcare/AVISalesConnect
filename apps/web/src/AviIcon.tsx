@@ -1,4 +1,8 @@
 const paths = {
+  cab:'M3 17v-6l3-7h12l3 7v6H3Zm0-6h18M6 14h1m10 0h1M5 17v3m14-3v3',
+  fuel:'M3 21h12M5 21V4h8v17M5 11h8m0 3h3v3a2 2 0 0 0 4 0V9l-4-5',
+  meal:'M4 3v6q3 4 6 0V3M7 3v18m11 0V3q-5 4-4 10h4',
+  plane:'m3 6 11 4 6-6q3-1 1 3l-6 6 3 8-3 1-5-7-5 4-3-3 5-5-6-3z',
   trash: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',
   check: 'm5 12 4 4L19 6',
   'check-circle': 'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm-4-10 3 3 5-6',

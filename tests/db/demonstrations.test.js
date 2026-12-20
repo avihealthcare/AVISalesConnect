@@ -72,9 +72,17 @@ test('demonstrations enforce buffered reservations, custody, extensions and scop
     const asset = { product_id:product,asset_code:'DEMO-A',serial_number:'SERIAL-A',base_location:'Synthetic Store',
       equipment_condition:'Excellent / Ready',availability_status:'Available',responsible_employee_id:engineer.member };
     const unit = await invoke('save_unit', asset);
+    const past={id:unit.id,version:unit.version,started:todayPlus(-45),returned:todayPlus(-40),site:'Synthetic clinic',outcome:'Returned'};
+    const historicalKey=randomUUID();
+    await assert.rejects(invoke('add_history',{...past,returned:todayPlus(1)}),/ordered dates/);
+    await invoke('add_history',past,historicalKey);
+    await invoke('add_history',past,historicalKey);
+    assert.equal((await details()).units[0].placement_history.length,1);
     const alternate = await invoke('save_unit', { ...asset, asset_code:'DEMO-B', serial_number:'SERIAL-B' });
     await assert.rejects(invoke('save_unit', { ...asset, serial_number:'serial-a', asset_code:'DEMO-C' }), /already exists/i);
     await as(owner);
+    assert.equal((await details()).units[0].placement_history,undefined);
+    await assert.rejects(invoke('add_history',past),/management access/);
     await assert.rejects(invoke('save_unit', { ...asset, asset_code:'NO' }), /management access/i);
     const account = await scalar("select public.create_intake_record($1,$2,'account',$3)", [org, randomUUID(), { name:'Synthetic Hospital',account_type:'Hospital' }]);
     const lead = await scalar("select public.create_intake_record($1,$2,'lead',$3)", [org, randomUUID(),

@@ -4,13 +4,7 @@ import { LeadDialog } from './LeadEditor';
 import { readLeadPayload, readPhoneContact, type PhoneContact } from './leadCapture';
 import { cardAccept, cardFileLimit, type CardFields } from './visitingCardModel';
 
-export const captureActions = [
-  ['scan', 'Scan Visiting Card', 'camera'],
-  ['qr', 'Scan QR Code', 'qr'],
-  ['contacts', 'Import from Phone Contacts', 'users'],
-  ['manual', 'Manual Lead Entry', 'add'],
-] as const;
-export type LeadCaptureAction = typeof captureActions[number][0];
+export {captureActions,type LeadCaptureAction} from './leadCaptureOptions';
 
 type Props = { close: () => void; review: (fields: CardFields, message: string) => void };
 type Detector = { detect(source: HTMLCanvasElement): Promise<{ rawValue: string }[]> };
@@ -192,7 +186,16 @@ export function PhoneContacts({ close, review }: Props) {
     <div className="lead-form lead-capture">
       {picker?.select && properties.length > 0
         ? <button type="button" disabled={busy} onClick={() => void choose()}>Choose a phone contact</button>
-        : <p className="muted">Upload a contact card or paste contact details from your phone.</p>}
+        : <p className="muted">This browser cannot open the phone contact picker. Copy a contact from Contacts and paste below, or share a contact card.</p>}
+      {navigator.clipboard?.readText&&<button type="button" className="secondary" disabled={busy} onClick={async()=>{
+        setError('');setBusy(true);
+        try{
+          const text=await navigator.clipboard.readText();
+          if(mounted.current)parse(text.slice(0,8000));
+        }catch{setError('Clipboard unavailable. Paste contact details below.');}
+        finally{if(mounted.current)setBusy(false);}
+      }}>Paste copied contact</button>}
+      <details open={!picker?.select}><summary>Other ways to add a contact</summary>
       <label>Upload Contact Card (.vcf)<input type="file" accept=".vcf,text/vcard,text/x-vcard" disabled={busy}
         onChange={async event => {
           const file = event.target.files?.[0];
@@ -207,11 +210,11 @@ export function PhoneContacts({ close, review }: Props) {
         }} /></label>
       <label>Quick Paste<textarea rows={4} maxLength={8000} value={paste} onChange={event => setPaste(event.target.value)}
         placeholder={'Name: …\nPhone: …\nEmail: …'} /></label>
-      {error && <p className="error" role="alert">{error}</p>}
       <div className="lead-form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => review({}, hint)}>Manual Lead Entry</button>
         <button type="button" disabled={busy || !paste.trim()} onClick={() => parse(paste)}>Review pasted details</button>
-      </div>
+      </div></details>
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   </LeadDialog>;
 }

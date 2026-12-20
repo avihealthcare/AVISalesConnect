@@ -37,7 +37,7 @@ async function readSide(worker: Worker, image: HTMLCanvasElement, isStopped: () 
   return best;
 }
 
-export async function extractCardFields(sides: HTMLCanvasElement[], onSide: (side: number, total: number) => void) {
+export async function extractCardFields(sides: HTMLCanvasElement[], onSide: (side: number, total: number) => void, receipt=false) {
   const assets = new URL('/card-ocr/', window.location.origin);
   let worker: Worker | undefined;
   let stopped = false;
@@ -59,6 +59,10 @@ export async function extractCardFields(sides: HTMLCanvasElement[], onSide: (sid
     }
     worker = started;
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    if(receipt){
+      await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});
+      return {fields:readCardFields([]),rawText:(await worker.recognize(sides[0])).data.text};
+    }
     const lines = [];
     for (const [index, side] of sides.entries()) {
       onSide(index + 1, sides.length);

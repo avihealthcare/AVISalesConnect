@@ -289,6 +289,14 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       {code:'qr_code_scan',label:'QR Code Scan',active:true},{code:'phone_contacts',label:'Phone Contacts',active:true},
     ]);
     assert.equal(workspace.catalog.filter(entry => entry.kind==='stage').length,16);
+    const {leadPayload}=await import('../../apps/web/src/leadSheet.ts');
+    const cells={prospect_name:'Synthetic spreadsheet clinic',received_at:'2026-01-01',contact:'Synthetic contact',
+      mobile:'9000001223',email:'sheet@example.invalid',department:'NICU',product_model:'Sheet unit',quantity:'3',budget:'24000'};
+    const imported=await leadCommand('create',leadPayload(name=>cells[name]||null,['csv']));
+    const readBack=await leadRead({},imported.id);
+    assert.equal(readBack.data.department,'NICU');
+    assert.equal(readBack.data.email,cells.email);
+    assert.equal(Number(readBack.products[0].quantity),3);
     const createInput = { fields:{ customer:'Synthetic lead workflow',source:'indiamart',contact:'Synthetic buyer',
       external_reference:'INQUIRY-001',mobile:'+91 90000 00001',email:'Pilot@Example.invalid',stage:'demo_requested',
       department:'NICU',website:'https://example.invalid',hospital_address:'1 Synthetic Road',pincode:'400001',
@@ -683,6 +691,13 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const planned=await fieldAction('visit_plan','create',plannedInput,planKey);
     assert.deepEqual(await fieldAction('visit_plan','create',plannedInput,planKey),planned);
     const planRow=(await fieldRead('visit_plan',{from:day,through:day})).rows.find(row=>row.id===planned.id);
+    const plannedExpense=(await db.query("select public.run_expense_command($1,'log_expense',$2,$3) as entry",
+      [o1,crypto.randomUUID(),{title:'Scheduled trip',lines:[{category:'TAXI',amount:'100',service_on:day,
+        purpose:'Lead Follow-up',related:[planned.id,phoneLead.id]}]}])).rows[0].entry;
+    const expenses=(await db.query("select public.read_expense_workspace($1) as data",[o1])).rows[0].data;
+    const expenseLabels=expenses.records.find(entry=>entry.id===plannedExpense.id).related_labels;
+    assert.ok(expenseLabels[planned.id]);
+    assert.equal(expenseLabels[phoneLead.id],'Synthetic phone prospect');
     assert.equal(planRow.account_name,'Synthetic phone prospect');
     assert.equal(planRow.account_city,'Synthetic City');
     assert.equal(planRow.details.provisional_contact,'Synthetic Contact');

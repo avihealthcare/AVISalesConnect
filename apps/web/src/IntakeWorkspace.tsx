@@ -1,3 +1,4 @@
+import {useExpenseQueue,confirmDraftRemoval,clearExpenseQueue} from './expenseQueue';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
@@ -72,6 +73,12 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const [preferredOrg, selectOrganization] = useState(memberships[0].organization_id);
   const current = memberships.find(member => member.organization_id === preferredOrg) ?? memberships[0];
   const organization = current.organization_id;
+  const queue=useExpenseQueue(db,organization,current.id);
+  async function switchOrg(id:string){
+    if(!await confirmDraftRemoval())return;
+    await clearExpenseQueue();
+    selectOrganization(id);go('home');
+  }
   const [quick,setQuick] = useState<QuickLaunch>();
   const quickId = useRef(0);
   const [screen, setScreen] = useState<Screen>(()=>readRoute().screen);
@@ -193,6 +200,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   };
   const quickActions: QuickAction[] = [];
   if (can('leads','lead.create')) quickActions.push('add-lead');
+  if (can('attendance_session','attendance_session.read')) quickActions.push('attendance');
   if (can('visit','visit.create')) quickActions.push('check-in');
   if (can('visit','visit.read')) quickActions.push('record-visit');
   if (can('accounts','account.create')) quickActions.push('add-hospital');
@@ -200,7 +208,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   if (can('expenses')) quickActions.push('expense');
   if (can('task','task.create')) quickActions.push('follow-up');
   function launch(action: QuickAction, lead?: QuickLaunch['lead']) {
-    const destination = { 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'qr':'leads', 'contacts':'leads', 'check-in':'visit',
+    const destination = { attendance:'attendance_session', 'add-lead':'leads', 'manual':'leads', 'scan':'leads', 'qr':'leads', 'contacts':'leads', 'check-in':'visit',
       'plan-visit':'visit_plan', 'record-visit':'visit', 'add-hospital':'accounts', 'add-contact':'contact',
       'expense':'expenses', 'follow-up':'task' } as const;
     go(destination[action]);
@@ -261,7 +269,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           <details className="avi-profile-menu">
             <summary aria-label="User profile"><span>{initials}</span><AviIcon name="chevron" size={13}/></summary>
             <div><strong>{profile||'Signed-in user'}</strong><small>{current?.organizations?.name}</small>
-          {memberships.length>1&&<select aria-label="Organization" value={organization} onChange={event=>{selectOrganization(event.target.value);go('home');}}>
+          {memberships.length>1&&<select aria-label="Organization" value={organization} onChange={event=>void switchOrg(event.target.value)}>
             {memberships.map(member=><option key={member.id} value={member.organization_id}>{member.organizations?.name ?? 'Organization'}</option>)}
           </select>}
               <button className="secondary avi-with-icon" aria-label={dark?'Switch to light mode':'Switch to dark mode'} onClick={event=>{
@@ -286,7 +294,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
         {screen === 'settings' && canViewSettings && <PolicySettings key={organization} db={db} organization={organization} />}
         {screen === 'tenders' && current && <Tenders key={organization} db={db} organization={organization} membership={current.id}
           selectedId={initialName||undefined} navigate={id=>go('tenders',id??'')} />}
-        {screen === 'expenses' && current && <Expenses key={organization} db={db} organization={organization} membership={current.id} quick={quick?.action==='expense'?quick.id:undefined} />}
+        {screen === 'expenses' && current && <Expenses queue={queue} key={organization} db={db} organization={organization} membership={current.id} quick={quick?.action==='expense'?quick.id:undefined} />}
         {screen === 'product' && permissions?.has('product.read') && <ProductCatalogue key={organization} db={db} organization={organization}
           selectedId={initialName||undefined} navigate={id=>go('product',id??'')}
           openDemo={can('demo','demo.read')&&permissions.has('demo.create')?id=>go('demo',id):undefined} />}

@@ -173,6 +173,18 @@ export function ProductDemoRequest({db,organization,product,close,created}:{
   </LeadDialog>;
 }
 
+export function UnitHistory({workspace,unit,save,close,busy,error}:FormEnvironment & {unit:DemoEquipment}) {
+  return <DemoForm title={'Past demonstrations · '+unit.equipment_id} label={demoActions.add_history}
+    close={close} busy={busy} error={error} onSave={values=>void save('add_history',{...values,id:unit.id,version:unit.version})}>
+    <div className="lead-span">{unit.placement_history?.map((item,i)=><p key={i}><strong>{item.site}</strong> · {demoDate(item.started)} – {demoDate(item.returned)} · {item.outcome}</p>)}
+      <small>Record a completed placement. Current custody and bookings stay unchanged.</small></div>
+    <label>Hospital / site<input name="site" required maxLength={200}/></label>
+    <label>Started<input name="started" type="date" max={workspace.today} required/></label>
+    <label>Returned<input name="returned" type="date" max={workspace.today} required/></label>
+    <label>Outcome and return condition<textarea name="outcome" required maxLength={1000}/></label>
+  </DemoForm>;
+}
+
 export function DemoEquipmentForm({ workspace, unit, save, close, busy, error }: FormEnvironment & { unit?: DemoEquipment }) {
   const physicalStatus = unit?.availability_status === 'Under Maintenance' || unit?.availability_status === 'Retired' ? unit.availability_status : 'Available';
   return <DemoForm title={unit ? 'Edit demo equipment' : 'Add demo equipment'} label={demoActions.save_unit}

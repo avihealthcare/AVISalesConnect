@@ -1,3 +1,4 @@
+import {clearExpenseQueue} from './expenseQueue';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
@@ -94,6 +95,7 @@ function useAuthState(db: SupabaseClient<Database> | null, namespace: string, ca
       }));
       if (!valid()) return;
       const active = organizations.filter(item => item?.access.is_active).flatMap(item => item ? [item] : []);
+      void clearExpenseQueue(active.map(({member})=>member.organization_id+'/'+member.id));
       const next = { memberships: active.map(item => item.member),
         access: Object.fromEntries(active.map(item => [item.member.organization_id, item.access])) };
       try {
@@ -129,6 +131,7 @@ function useAuthState(db: SupabaseClient<Database> | null, namespace: string, ca
     const timers = new Set<number>();
     const sync = (event: string, next: Session | null) => {
       if (!next || event === 'SIGNED_OUT') {
+        void clearExpenseQueue();
         if (!initialized && callback && event !== 'SIGNED_OUT') {
           passwordSetup.current = false;
           setError('This password link is unavailable. Request a fresh link.');

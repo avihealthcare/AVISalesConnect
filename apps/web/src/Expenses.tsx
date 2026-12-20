@@ -1,3 +1,6 @@
+import {expenseFileRequest,enqueueExpense,type useExpenseQueue} from './expenseQueue';
+import {downloadFile} from './spreadsheets';
+import {monthlyExpense} from './expenseHelpers';
 import { ExpenseChoice } from './ExpenseChoice';
 import { attachmentAccept, attachmentMime } from '../../../supabase/functions/_shared/attachment-formats.js';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -13,7 +16,7 @@ import { ExpenseAnalytics } from './ExpenseAnalytics';
 import { ExpenseContext, MileagePreview, type ExpenseFormContext } from './ExpenseContext';
 import type { Database, Json } from '../../../packages/domain/database.types';
 
-type ExpenseClient = SupabaseClient<Database> & {
+export type ExpenseClient = SupabaseClient<Database> & {
   rpc(name: 'read_expense_workspace', args: { p_org: string }): PromiseLike<{ data: Workspace | null; error: { message: string } | null }>;
   rpc(name: 'run_expense_command', args: { p_org: string; p_action: string; p_key: string; p_payload: Json }):
     PromiseLike<{ data: { id?: string; status?: string; revision?: number; submitted_count?:number; rows?: ExportLine[] } | null; error: { message: string; code: string } | null }>;
@@ -51,8 +54,8 @@ type Grade = { id: string; name: string; grade: string | null };
 type Workspace = { today: string; currency: string; records: ExpenseRecord[]; grade_directory: Grade[] | null;
   admin: boolean; admin_approval?: boolean; can_finance: boolean; categories: ExpenseCategory[]; policy: Revision | null };
 type ExpenseTab = 'claim' | 'travel' | 'entry' | 'review' | 'team' | 'reports' | 'settings';
-const viewLabels: Record<ExpenseTab,string> = { claim:'My Claims',travel:'Travel Requests',entry:'Daily Expenses',
-  review:'Approval Queue',team:'All Team Expenses',reports:'Dashboard & Reports',settings:'Expense Policies' };
+const viewLabels: Record<ExpenseTab,string> = { claim:'Claims',travel:'Trips',entry:'Daily',
+  review:'Approval Queue',team:'All Team Expenses',reports:'Reports',settings:'Expense Policies' };
 const displayStatus=expenseStatus;
 const visitShortcut = () => {
   const id = new URLSearchParams(window.location.search).get('visit');
@@ -61,20 +64,6 @@ const visitShortcut = () => {
 type ReceiptFiles = Record<number,File>;
 type Command = (action: string, payload: Json, receipts?:ReceiptFiles) => Promise<boolean>;
 const receiptAccept='application/pdf,image/*,.pdf';
-
-async function expenseFileRequest(db:SupabaseClient<Database>,stage:string,method:'GET'|'POST',file?:File) {
-  const {data}=await db.auth.getSession();
-  if(!data.session)throw new Error('Sign in again before accessing attachments.');
-  const endpoint=new URL('/functions/v1/private-files',import.meta.env.VITE_SUPABASE_URL);
-  endpoint.searchParams.set('stage',stage);
-  const response=await fetch(endpoint,{method,credentials:'omit',headers:{
-    authorization:'Bearer '+data.session.access_token,apikey:import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-    ...(file?{'content-type':attachmentMime(file.name)!}:{}),
-  },body:file});
-  if(!response.ok)throw new Error(response.status===409?'Select the original file for this attachment.':
-    'The file service is unavailable or this attachment is outside your access.');
-  return response;
-}
 
 const newDraft: Draft = { title: '', starts: '', ends: '', estimated: '', requested_advance: '', geography: '', travel_type: '', purpose: '',
   retrospective_reason: '', travel_id: '', lines: [] };
@@ -86,7 +75,25 @@ const decimal = '(0|[1-9][0-9]{0,13})([.][0-9]{1,2})?';
 const distance = '(0|[1-9][0-9]{0,8})([.][0-9]{1,3})?';
 const code = '[A-Za-z][A-Za-z0-9_\\-]{0,30}';
 
-export function Expenses({ db, organization, membership, quick }: { db: SupabaseClient<Database>; organization: string; membership: string; quick?: number }) {
+function ReceiptThumb({id,load}:{id:string;load:(id:string)=>Promise<Blob>}){
+  const [url,setUrl]=useState('');
+  const ref=useRef<HTMLSpanElement>(null);
+  useEffect(()=>{
+    let live=true,src='';
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return;
+      observer.disconnect();
+      void load(id).then(blob=>{
+        if(live&&blob.type.startsWith('image/')){src=URL.createObjectURL(blob);setUrl(src);}
+      }).catch(()=>{});
+    });
+    if(ref.current)observer.observe(ref.current);
+    return ()=>{live=false;observer.disconnect();if(src)URL.revokeObjectURL(src);};
+  },[id,load]);
+  return <span ref={ref}>{url?<img width="42" height="48" alt="Receipt" src={url}/>:<AviIcon name="receipt"/>}</span>;
+}
+
+export function Expenses({ db, organization, membership, quick, queue }: { queue:ReturnType<typeof useExpenseQueue>; db: SupabaseClient<Database>; organization: string; membership: string; quick?: number }) {
   const rpc = db as ExpenseClient;
   const [workspace, setWorkspace] = useState<Workspace>();
   const [visit] = useState(visitShortcut);
@@ -103,9 +110,12 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const [month,setMonth]=useState('');
   const exports=useRef<HTMLDetailsElement>(null);
   const [narrow,setNarrow]=useState(()=>window.matchMedia('(width < 1024px)').matches);
-  const quickForm=useRef<HTMLElement>(null);
+  const [log,setLog]=useState(!!quick||!!visit);
+  const [shortcut,setShortcut]=useState('');
+  const sheet=useRef<HTMLDialogElement>(null);
+  const [all,setAll]=useState(false);
   const initialTab=useRef(false);
-  const [quickFocus,setQuickFocus]=useState(0);
+
   useEffect(()=>{
     const media=window.matchMedia('(width < 1024px)');
     const resize=()=>setNarrow(media.matches);
@@ -113,11 +123,8 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
     return ()=>media.removeEventListener('change',resize);
   },[]);
   useEffect(()=>{
-    if(quickFocus&&tab==='entry'&&quickForm.current){
-      quickForm.current.scrollIntoView({block:'start'});
-      quickForm.current.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
-    }
-  },[quickFocus,tab]);
+    if(log&&workspace&&tab==='entry'&&sheet.current&&!sheet.current.open)sheet.current.showModal();
+  },[log,workspace,tab]);
   const [reload, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -126,7 +133,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const pending = useRef(false);
   useEffect(() => {
     if (!quick) return;
-    setTab('entry');setCreating(true);setGrouping(false);setActive(undefined);
+    setTab('entry');setLog(true);setShortcut('');setCreating(false);setGrouping(false);setActive(undefined);
   }, [quick]);
 
   useEffect(() => {
@@ -143,13 +150,35 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
           initialTab.current=true;
           if(response.data.admin&&!visit&&!quick)setTab('review');
         }
-        setWorkspace(response.data);
+        validated.current=Date.now();setWorkspace(response.data);
       } catch {
         if (current) setFailure('Travel and expenses are unavailable. Try refreshing.');
       }
     })();
     return () => { current = false; };
-  }, [organization, rpc, reload, visit, quick]);
+  }, [organization, rpc, reload, visit, quick,queue.revision]);
+
+  useEffect(()=>{
+    if(queue.revision)setMessage(old=>old.startsWith('Draft saved locally')?'Expense draft synced.':old);
+  },[queue.revision]);
+  const validated=useRef(0);
+  async function quickSave(data:Partial<Draft>,file:File|undefined,submit:boolean){
+    if(!data.lines?.[0]?.purpose?.trim()){setFailure('Enter the business purpose before saving.');return false;}
+    if(submit)return command('log_expense',data,file?{0:file}:{},true);
+    if(Date.now()-validated.current>86400000){setFailure('Reconnect and refresh access before saving.');return false;}
+    if(pending.current)return false;
+    pending.current=true;setBusy(true);
+    try{
+      await enqueueExpense(queue.scope,data,file);
+      setFailure('');setMessage('Draft saved locally. Sync runs while signed in and online.');
+      setLog(false);setQuickRevision(value=>value+1);
+      return true;
+    }catch{
+      if(!navigator.onLine){setFailure('Could not save locally. Check device storage or reconnect and try again.');return false;}
+    }finally{pending.current=false;setBusy(false);}
+    return command('log_expense',data,file?{0:file}:{});
+
+  }
 
   async function command(action: string, data: Json, receipts:ReceiptFiles={}, submitAfter=false) {
     if (pending.current) return false;
@@ -174,7 +203,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
       let savedId=result.data?.id;
       let uploadIncomplete=false;
       let submittedCount=result.data?.submitted_count;
-      if(action==='log_expense')setQuickRevision(value=>value+1);
+      if(action==='log_expense'){setLog(false);setQuickRevision(value=>value+1);}
       if (savedId&&action!=='log_expense'&&action!=='submit_entries') setActive(savedId);
       if(result.data?.id&&result.data.revision!=null&&Object.keys(receipts).length){
         const draft=data as unknown as Draft;
@@ -353,7 +382,8 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
   const categoryNames=Object.fromEntries((workspace?.categories??[]).map(category=>[category.code,category.label]));
   const today=workspace?.today??'';
   const openRecord=(id:string,lineId?:string)=>{setJustReviewed(undefined);setActive(id);setActiveLine(lineId);setCreating(false);setGrouping(false);setFailure('');setMessage('');};
-  const startQuick=()=>{openTab('entry');setQuickFocus(value=>value+1);};
+  const startQuick=(category='')=>{openTab('entry');setShortcut(category);setLog(true);};
+  const {approved,pending:waiting}=monthlyExpense(workspace?.records??[],membership,today);
   const editor=selection&&workspace&&<ExpenseDetails key={`${selection.id}:${selection.revision}:${activeLine??''}`} initialLine={activeLine} record={selection} member={membership}
     categories={workspace.categories} context={editorContext} trips={trips} today={today} busy={busy}
     command={command} money={money} db={db} organization={organization} refresh={()=>refresh(value=>value+1)} loadReceipt={loadReceipt}
@@ -378,48 +408,65 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
         {(tab==='claim'||tab==='travel')&&<button className="secondary" type="button" disabled={busy||!workspace} onClick={()=>{
           setCreating(true);setGrouping(false);setActive(undefined);
         }}>{tab==='travel'?'New travel request':'New claim'}</button>}
-        <button className="avi-primary avi-with-icon expense-quick-cta" type="button" disabled={busy||!workspace} onClick={startQuick}>
-          <AviIcon name="add"/>Quick Expense
+        <button aria-label="Log Expense" hidden={log} className="avi-primary avi-with-icon expense-quick-cta" type="button" disabled={busy||!workspace} onClick={()=>startQuick()}>
+          <AviIcon name="add" size={28}/>
         </button>
       </div>
     </header>
-    {workspace&&<ExpenseKpis records={workspace.records} entries={entries} member={membership}
-      admin={workspace.admin&&tab!=='entry'&&tab!=='claim'} today={today} money={money}/>}
+    {workspace&&tab!=='entry'&&<ExpenseKpis records={workspace.records} entries={entries} member={membership}
+      admin={workspace.admin&&tab!=='claim'} today={today} money={money}/>}
     <nav className="expense-tabs" aria-label="Travel and expense views">
-      {visibleTabs.map(value=><button type="button" className="secondary" key={value} aria-current={tab===value?'page':undefined}
-        onClick={()=>openTab(value)}>{!workspace?.admin&&value==='team'?'Reviewed Claims':!workspace?.admin&&value==='settings'?'Finance Configuration':viewLabels[value]}
-        {value==='review'&&reviewQueue.length>0&&' · '+reviewQueue.length}</button>)}
+      {visibleTabs.filter(value=>['entry','claim','travel','reports'].includes(value)).map(value=><button type="button" className="secondary" key={value} aria-current={tab===value?'page':undefined}
+        onClick={()=>openTab(value)}>{viewLabels[value]}</button>)}
     </nav>
-    {failure&&<p role="alert" className="lead-feedback error">{failure} <button className="link" onClick={()=>{
+    {visibleTabs.some(value=>['team','review','settings'].includes(value))&&<div className="lead-actions">
+      {visibleTabs.filter(value=>['team','review','settings'].includes(value)).map(value=>
+        <button key={value} className={tab===value?'avi-primary':'secondary'} onClick={()=>openTab(value)}>
+          {value==='team'&&!workspace?.admin?'Reviewed Claims':viewLabels[value]}{value==='review'?' · '+reviewQueue.length:''}</button>)}</div>}
+    {failure&&!log&&<p role="alert" className="lead-feedback error">{failure} <button className="link" onClick={()=>{
       setFailure('');refresh(value=>value+1);
     }}>Refresh</button></p>}
     {message&&<p role="status" className="lead-feedback">{message}</p>}
     {!workspace&&!failure&&<p role="status">Loading travel and expenses…</p>}
     {workspace&&tab==='entry'&&<>
-      <section className="expense-surface expense-quick-card" ref={quickForm} aria-label="Quick Log Expense">
-        <h2><AviIcon name="pulse"/>Quick Log Expense</h2>
+      {!!queue.items.length&&<section className="expense-surface expense-content" aria-label="Offline drafts">
+        <strong>Local drafts</strong>
+        <p role="status">{(['pending','uploading','failed','conflict'] as const).map(state=>state+' '+queue.items.filter(item=>item.state===state).length).join(' · ')}</p>
+        <p>Keep this app open to sync. For conflicts, compare the export with the saved draft before editing.</p>
+        <button className="secondary" onClick={()=>window.dispatchEvent(new Event('expense-queued'))}>Retry sync</button>
+        <button className="secondary" onClick={()=>downloadFile(JSON.stringify(queue.items.map(item=>item.draft),null,2),'application/json','expense-drafts.json')}>Export draft text</button>
+      </section>}
+      <div className="expense-month">This Month<strong>{money(approved+waiting)}</strong>
+        <div><span>✓ Approved {money(approved)}</span><span>◷ Pending {money(waiting)}</span></div>
+      </div>
+      <div className="expense-shortcuts">{([['Scan Bill','camera','scan'],['Cab','cab','TAXI'],['Fuel','fuel','FUEL'],['Meal','meal','FOOD']] as const).map(([label,icon,key])=>
+        <button type="button" className="secondary" key={key} onClick={()=>startQuick(key)}><AviIcon name={icon} size={26}/>{label}</button>)}</div>
+      {log&&<dialog className="expense-quick-card" aria-label="Log Expense" ref={sheet} onCancel={event=>{event.preventDefault();if(!busy)setLog(false);}}>
+        <header><button className="link" aria-label="Back to expenses" disabled={busy} onClick={()=>setLog(false)}>‹</button><h2>Log Expense</h2></header>
+
         <QuickExpense key={quickRevision+':'+(quick??'')+':'+visit} today={today}
-          initial={{...blankLine,service_on:today,related:visit?[visit]:[]}} context={editorContext}
+          failure={failure} scan={shortcut==='scan'} initial={{...blankLine,category:workspace.categories.some(c=>c.code===shortcut&&c.active)?shortcut:'',service_on:today,related:visit?[visit]:[]}} context={editorContext}
           categories={workspace.categories} trips={trips} busy={busy}
-          save={(data,file,submit)=>command('log_expense',data,file?{0:file}:{},submit)}/>
+          save={quickSave}/>
         {workspace.admin&&<details><summary>Log for an employee or enter advanced details</summary>
           <DraftForm key={'advanced-'+quickRevision} kind="claim" single today={today} categories={workspace.categories}
             context={editorContext} employees={workspace.grade_directory??[]} membership={membership}
             initial={{lines:[{...blankLine,service_on:today}]}} trips={trips} files={[]} busy={busy}
             save={(data,receipts)=>command('log_expense',data,receipts)}/>
         </details>}
-      </section>
+      </dialog>}
       <section className="expense-surface expense-feed" aria-label="Recent daily expenses">
-        <header><h2>Recent Daily Expenses</h2><div className="lead-actions">
+        <header><h2>Recent Expenses</h2><button className="link" onClick={()=>{if(all){setSearch('');setGrouping(false);}setAll(!all);}}>{all?'Show less':'View All'}</button></header>
+        {all&&<div className="lead-actions">
           <button className="secondary" type="button" disabled={!drafts.length||busy} onClick={()=>{setActive(undefined);setGrouping(value=>!value);}}>
             Group into a claim</button>
           <button className="avi-primary" type="button" disabled={!drafts.length||busy}
             onClick={()=>void command('submit_entries',{entries:drafts.map(item=>item.id)})}>Submit All Drafts for Approval</button>
-        </div></header>
-        {grouping&&<GroupEntries entries={entries} trips={trips} today={today} busy={busy} submit={data=>command('group_claim',data)}/>}
-        {searchBox}
+        </div>}
+        {all&&grouping&&<GroupEntries entries={entries} trips={trips} today={today} busy={busy} submit={data=>command('group_claim',data)}/>}
+        {all&&searchBox}
         <div className="expense-feed-head" aria-hidden="true">{['Expense','Date','Business purpose','Amount','Receipt','Status'].map(label=><span key={label}>{label}</span>)}</div>
-        {dailyRows.length?<ul className="expense-rows">{dailyRows.map(({record,line})=>{
+        {dailyRows.length?<ul className="expense-rows">{dailyRows.slice(0,all?undefined:6).map(({record,line})=>{
           const route=[line?.route_from,line?.route_to].filter(Boolean).join(' → ');
           const frozen=line as Calculated|undefined;
           const linked=(line?.related??[]).map(id=>record.related_labels?.[id]).filter(Boolean).join(' · ');
@@ -431,7 +478,7 @@ export function Expenses({ db, organization, membership, quick }: { db: Supabase
             <strong>{frozen?.claimed!=null?money(Number(frozen.claimed)):line?.amount?
               (line.currency&&line.currency!=='INR'?line.currency+' '+line.amount:money(Number(line.amount))):record.draft_mileage_amount!=null?money(record.draft_mileage_amount):'—'}</strong>
             <div>{line?.receipt_id?<button className="secondary expense-file-action" type="button" aria-label={'Open receipt for '+record.draft.title}
-              onClick={()=>openRecord(record.id,line.id)}><AviIcon name="receipt"/>Receipt</button>:line?.vehicle?<small>Mileage Policy</small>:<small>—</small>}</div>
+              onClick={()=>openRecord(record.id,line.id)}><ReceiptThumb id={line.receipt_id} load={loadReceipt}/></button>:line?.vehicle?<small>Mileage Policy</small>:<small>—</small>}</div>
             <div><ExpenseStatus record={record}/>{record.status==='Draft'&&(entryCounts.get(entrySignature(record))??0)>1&&<small>Possible Duplicate</small>}</div>
           </li>;
         })}</ul>:<p className="expense-empty">No daily expenses match this view.</p>}

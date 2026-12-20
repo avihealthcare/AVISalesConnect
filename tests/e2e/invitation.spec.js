@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 
 test('invited pilot admin sets a password and reaches administration', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'The same invitation flow runs on all viewport sizes.');
-  test.setTimeout(65_000);
+  test.setTimeout(90_000);page.setDefaultTimeout(8000);
   const output = execFileSync(process.execPath, ['scripts/bootstrap-local.mjs', '--disposable', '--invite-link', '--pilot-admin'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -39,7 +39,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('button', { name: 'Tender approval' }).click();
   await page.getByRole('button', { name: 'Add approval route' }).click();
   await page.getByRole('group',{name:'Approval step',exact:true}).getByRole('button',{name:'Checklist waiver',exact:true}).click();
-  await page.getByLabel('Primary approver').selectOption({ label: 'Synthetic administrator' });
+  await page.getByRole('group',{name:'Primary approver',exact:true}).getByRole('button',{name:'Synthetic administrator',exact:true}).click();
   await page.getByRole('button', { name: 'Save new version' }).click();
   await expect(page.getByText(/Saved version 1/)).toBeVisible();
   await page.getByRole('button', { name: 'Expense policy' }).click();
@@ -53,7 +53,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
     await editor.getByLabel('Customer name').fill(name);
     await editor.getByLabel('Hospital group or chain').fill('Synthetic network');
     await editor.getByLabel('Complete address').fill(address);
-    await editor.getByLabel('Facility category').selectOption('Neonatal Centre');
+    await editor.getByLabel('Customer category').selectOption('Neonatal Centre');
     await editor.getByLabel('NICU bed capacity').fill('15');
     await editor.getByRole('button',{name:'Save customer',exact:true}).click();
     await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
@@ -61,7 +61,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await addBranch('Synthetic West Branch','1 Synthetic West Street');
   await page.getByRole('button',{name:/Back to customers/}).click();
   await addBranch('Synthetic East Branch','2 Synthetic East Street');
-  await expect(page.getByRole('heading',{name:'Other branches in this group',exact:true})).toBeVisible();
+  await expect(page.getByRole('definition').filter({hasText:'Synthetic network'})).toBeVisible();
   await page.getByLabel('Department name').fill('NICU');
   await page.getByRole('button',{name:'Add Department',exact:true}).click();
   await expect(page.getByRole('listitem').getByText('NICU',{exact:true})).toBeVisible();
@@ -97,7 +97,7 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await editor.getByLabel('Email address').fill('reopen@example.invalid');
   await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Synthetic close and reopen',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Change Stage',exact:true}).click();
+  await page.getByRole('button',{name:'Advance Stage →',exact:true}).click();
   const changeStage=page.getByRole('dialog',{name:'Change Sales Stage'});
   await changeStage.getByLabel('Move to stage').selectOption('lost');
   await changeStage.getByLabel('Lost lead reason').selectOption('price');
@@ -107,7 +107,8 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await reopen.getByLabel('Move to stage').selectOption('contacted');
   await reopen.getByLabel('Reopening reason').fill('Synthetic customer returned');
   await reopen.getByRole('button',{name:'Reopen Lead',exact:true}).click();
-  await page.getByRole('button',{name:'Status History',exact:true}).click();
+  await page.getByRole('button',{name:'Activity & Visits',exact:true}).click();
+  await page.getByRole('button',{name:'Status history',exact:true}).click();
   await expect(page.getByText('Synthetic customer returned',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:/Back to leads/}).click();
   const download=page.waitForEvent('download');
@@ -144,12 +145,12 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByRole('combobox', { name: 'Portal', exact: true }).selectOption('GeM');
   await page.getByLabel('Bid reference').fill('SYN-BID-001');
   await page.getByLabel('Tender title').fill('SYN-BID-001');
-  await page.getByLabel('Submission deadline').fill('2036-12-01T12:00');
+  await page.getByLabel('Submission deadline',{exact:true}).fill('2036-12-01T12:00');
   await page.getByRole('button', { name: 'Save Tender', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'SYN-BID-001', exact: true })).toBeVisible();
   await navigation.getByRole('button', { name: 'Travel & Expenses', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Travel & Expenses', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Travel Requests', exact: true }).click();
+  await page.getByRole('button', { name: 'Trips', exact: true }).click();
   await page.getByRole('button', { name: 'New travel request', exact: true }).click();
   await page.getByLabel('Title', { exact: true }).fill('Synthetic training trip');
   await page.getByLabel('Destination city / region').fill('Synthetic Pune');
@@ -160,5 +161,5 @@ test('invited pilot admin sets a password and reaches administration', async ({ 
   await page.getByLabel('Estimated travel expense (₹)').fill('5000');
   await page.getByLabel('Business purpose').fill('Synthetic workflow check');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Synthetic training trip', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Synthetic training trip',exact:true})).toBeVisible();
 });

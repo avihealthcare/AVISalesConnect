@@ -1,12 +1,13 @@
 import { useState, type ChangeEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import {downloadWorkbook,readLeadWorkbook} from './spreadsheets';
+import {downloadFile,readLeadWorkbook} from './spreadsheets';
 import type { Database } from '../../../packages/domain/database.types';
 
+import {leadColumns,leadPayload,leadTemplate} from './leadSheet';
 const fields = ['prospect_name', 'received_at', 'contact_route', 'missing_contact_reason', 'requirement_text'] as const;
 const template = fields.join(',') + '\r\n';
 type LeadInput = Record<typeof fields[number], string | null> & { source: 'CSV' };
-type ImportRow = { number: number; name: string; input: LeadInput; issue?: string; saved?: boolean };
+type ImportRow = { number: number; name: string; input: LeadInput; extended?:ReturnType<typeof leadPayload>; issue?: string; saved?: boolean };
 
 export function readCsv(text: string) {
   const input = text.replace(/^\uFEFF/, '');
@@ -39,7 +40,7 @@ export function readCsv(text: string) {
   return rows;
 }
 
-async function requestKey(input: LeadInput) {
+async function requestKey(input: unknown) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(input))));
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
@@ -47,8 +48,8 @@ async function requestKey(input: LeadInput) {
   return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
 }
 
-export function LeadImport({ db, organization, onSaved }: {
-  db: SupabaseClient<Database>; organization: string; onSaved: () => void;
+export function LeadImport({ db, organization, sources, onSaved }: {
+  db: SupabaseClient<Database>; organization: string; sources:string[]; onSaved: () => void;
 }) {
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [message, setMessage] = useState('');
@@ -78,6 +79,9 @@ export function LeadImport({ db, organization, onSaved }: {
       if (!names.includes('prospect_name') || !names.includes('received_at') || new Set(names).size !== names.length) {
         throw new Error('Use the template headers, including prospect_name and received_at.');
       }
+      const allowed:string[]=[...leadColumns,'contact_route'];
+      if(names.some(name=>!allowed.includes(name)))throw Error('Unknown column. Use the template headers.');
+      const rich=names.some(name=>!(fields as readonly string[]).includes(name));
       const used = new Set<string>();
       const reviewed = data.map((row, index): ImportRow => {
         const read = (name: string) => row[names.indexOf(name)]?.trim() || null;
@@ -89,6 +93,17 @@ export function LeadImport({ db, organization, onSaved }: {
           source: 'CSV', prospect_name: read('prospect_name'), received_at: timed ? timestamp!.toISOString() : original,
           contact_route: read('contact_route'), missing_contact_reason: read('missing_contact_reason'), requirement_text: read('requirement_text'),
         };
+        if(rich){
+          try{
+            if(parsed.formulas.has(index+1))throw Error('Replace formulas with values.');
+            if(row.length!==names.length)throw Error('Column count differs from the header.');
+            const extended=leadPayload(read,sources);
+            const key=JSON.stringify(extended);
+            if(used.has(key))throw Error('Exact repeat in this file.');
+            used.add(key);
+            return {number:index+parsed.firstRow+1,name:extended.fields.customer!,input,extended};
+          }catch(error){return {number:index+parsed.firstRow+1,name:input.prospect_name||'',input,issue:(error as Error).message};}
+        }
         const fingerprint = JSON.stringify(input);
         const issue = parsed.formulas.has(index+1) ? 'Replace formulas with their values.'
           : row.length !== names.length ? 'Column count differs from the header.'
@@ -116,7 +131,9 @@ export function LeadImport({ db, organization, onSaved }: {
     let saved = 0;
     try {
       for (const row of rows.filter(row => !row.issue && !row.saved)) {
-        const result = await db.rpc('create_intake_record', {
+        const result = row.extended ? await db.rpc('command_lead_management',{
+          p_org:organization,p_key:await requestKey(row.extended),p_action:'create',p_input:row.extended,
+        }) : await db.rpc('create_intake_record', {
           p_org: organization, p_key: await requestKey(row.input), p_kind: 'lead', p_input: row.input,
         });
         if (result.error) {
@@ -136,15 +153,15 @@ export function LeadImport({ db, organization, onSaved }: {
   }
 
   return <div className="lead-form">
-    <p>Upload a CSV, XLS or XLSX file. For workbooks, use the first sheet. Excel date cells are read as India time (IST).</p>
+    <p>Upload a CSV, XLS or XLSX file. For workbooks, use the first sheet. Excel dates use IST. Enter hospital, receipt date, and a phone, email or reason. See Instructions in the Excel template.</p>
     <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download="salesconnect-leads-template.csv">Download CSV template</a>
-    <button className="secondary" type="button" onClick={()=>void downloadWorkbook([[...fields]],'Leads','salesconnect-leads-template.xlsx')
+    <button className="secondary" type="button" onClick={()=>void leadTemplate(sources).then(bytes=>downloadFile(bytes,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','salesconnect-leads-template.xlsx'))
       .catch(()=>{setInvalidFile(true);setMessage('Unable to download the Excel template. Try again.');})}>Download Excel template</button>
     <label>CSV or Excel file<input type="file" accept=".csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={preview} /></label>
     {message && <p role={invalidFile ? 'alert' : 'status'}>{message}</p>}
     {rows.length > 0 && <>
-      <div className="table-scroll"><table><thead><tr><th scope="col">Row</th><th scope="col">Lead</th><th scope="col">Review</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.number}><td>{row.number}</td><td>{row.name}</td><td>{row.saved ? 'Saved' : row.issue ?? 'Ready'}</td></tr>)}</tbody>
+      <div className="table-scroll"><table><thead><tr><th scope="col">Row</th><th scope="col">Lead</th><th scope="col">Contact / product</th><th scope="col">Review</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.number}><td>{row.number}</td><td>{row.name}</td><td>{row.extended?.fields.mobile||row.extended?.fields.email||row.input.contact_route} {row.extended?.products[0]?.model}</td><td>{row.saved ? 'Saved' : row.issue ?? 'Ready'}</td></tr>)}</tbody>
       </table></div>
       <button type="button" disabled={busy || !ready} onClick={commit}>{busy ? 'Importing…' : `Import ${ready} valid ${ready === 1 ? 'row' : 'rows'}`}</button>
     </>}

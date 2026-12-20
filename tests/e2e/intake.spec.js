@@ -1,3 +1,5 @@
+import {readFile} from 'node:fs/promises';
+import {read,utils,write} from 'xlsx';
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 
@@ -138,6 +140,17 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     });
     await page.getByRole('button', { name: 'Import 1 valid row' }).click();
     await expect(page.getByText('1 CSV row saved or matched to your earlier import.')).toBeVisible();
+    const [template]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download Excel template',exact:true}).click()]);
+    const book=read(await readFile(await template.path()));
+    const [columns]=utils.sheet_to_json(book.Sheets.Leads,{header:1});
+    const cells={prospect_name:'Synthetic sheet clinic',received_at:'2025-01-01',mobile:'9000000111',
+      product_model:'Synthetic sheet unit',quantity:'2',email:'example@example.invalid',city:'Mumbai'};
+    utils.sheet_add_aoa(book.Sheets.Leads,[columns.map(key=>cells[key]||'')],{origin:'A2'});
+    await page.getByLabel('CSV or Excel file').setInputFiles({name:'synthetic.xlsx',
+      mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:write(book,{type:'buffer',bookType:'xlsx'})});
+    await expect(page.getByText('Synthetic sheet clinic',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Import 1 valid row'}).click();
+    await expect(page.getByText('1 XLSX row saved or matched to your earlier import.')).toBeVisible();
     await page.getByRole('dialog',{name:'Import leads from CSV or Excel',exact:true}).getByRole('button',{name:'Close dialog'}).click();
     await expect(page.getByText('Two, quoted items')).toBeVisible();
     await page.getByRole('button',{name:'Filters',exact:true}).click();

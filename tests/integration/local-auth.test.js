@@ -317,7 +317,8 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   assert.equal((await changeShare(users[0].api, { p_expires_at: new Date(Date.now() + 7200_000).toISOString() })).error?.code, 'PT409');
   const visibleShare = await readShared(users[1].api);
   assert.ifError(visibleShare.error);
-  assert.deepEqual(visibleShare.data, [{ id: share.p_resource }]);
+  assert.deepEqual(visibleShare.data, [], 'legacy shares do not confer customer ownership');
+  assert.deepEqual((await readShared(users[0].api)).data, [{id:share.p_resource}], 'owner retains access');
   const otherAccount = raced.find(result => !result.error).data;
   assert.deepEqual((await users[1].api.from('accounts').select('id').eq('id', otherAccount)).data, []);
   assert.ok((await users[1].api.from('accounts').update({name:'Forbidden'}).eq('id', share.p_resource)).error);
@@ -451,7 +452,8 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
   managerResults.forEach(result => assert.ifError(result.error));
   assert.equal(new Set(managerResults.map(result => result.data)).size, 1);
   assert.equal((await changeScope('set_manager', foreignMember, secondRep)).error?.code, 'PT409', 'cycles are rejected');
-  assert.deepEqual(await visibleAccount(), [secondAccount.data]);
+  assert.deepEqual(await visibleAccount(), [], 'reporting line alone does not turn intake staff into a CRM manager');
+  assert.deepEqual((await users[0].api.from('accounts').select('id').eq('id',secondAccount.data)).data,[{id:secondAccount.data}]);
   assert.ok((await users[1].api.from('accounts').update({name:'Forbidden'}).eq('id', secondAccount.data)).error, 'team readers cannot edit');
   assert.ifError((await changeScope('set_manager', secondRep, null)).error);
   assert.deepEqual(await visibleAccount(), [], 'removing the reporting line invalidates team access');
@@ -460,7 +462,7 @@ test('real local Auth, API and Storage enforce record scope, quarantine and deac
     select organization_id,id,'account.read.organization' from public.roles where organization_id='${foreignOrg}' and code='super_admin';`);
   assert.ifError((await changeScope('set_record_territory', secondAccount.data, territory)).error);
   assert.ifError((await changeScope('grant_territory', foreignMember, territory)).error);
-  assert.deepEqual(await visibleAccount(), [secondAccount.data]);
+  assert.deepEqual(await visibleAccount(), [], 'legacy territory grant does not confer ownership');
   assert.ifError((await changeScope('revoke_territory', foreignMember, territory)).error);
   assert.deepEqual(await visibleAccount(), []);
   assert.equal(sql(`select count(*) from private.audit_events where request_id='${managerKey}' and action='staff.scope.set_manager';`).toString().trim(), '1');

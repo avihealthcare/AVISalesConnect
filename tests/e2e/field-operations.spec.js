@@ -277,12 +277,12 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await page.getByRole('button',{name:'Completed',exact:true}).click();
   await expect(createdTask).toContainText('Completed');
   await page.goto(expenseShortcut);
-  await expect(page.getByRole('heading',{name:'Quick Log Expense',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Log Expense',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Remove link',exact:true})).toBeVisible();
   await page.evaluate(()=>{window.fixturePosition={latitude:19.1,longitude:72.9};});
-  const quick=page.getByRole('region',{name:'Quick Log Expense'});
-  await quick.getByRole('button',{name:'Capture Location',exact:true}).click();
-  await expect(quick.getByRole('link',{name:'View Map ↗'})).toHaveAttribute('href',/19.1,72.9/);
+  const quick=page.getByRole('dialog',{name:'Log Expense'});
+  await quick.getByRole('button',{name:'Refresh GPS'}).click();
+  await expect(quick.getByLabel('Travel from')).toHaveValue(/19.10000, 72.90000/);
   if(info.project.name==='desktop'){
     await page.goto('/field-visits');
     await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();

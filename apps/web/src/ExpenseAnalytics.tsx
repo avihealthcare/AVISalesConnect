@@ -1,3 +1,4 @@
+import { ExpenseChoice } from './ExpenseChoice';
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
@@ -143,14 +144,14 @@ export function ExpenseAnalytics({ db,organization,today,categories,money }: { d
   }
   return <section className="expense-content" aria-label="Expense analytics">
     <div className="policy-fields">
-      <label>Reporting period<select value={range} onChange={event=>setRange(event.target.value as Range)}>
-        {ranges.map(value=><option key={value}>{value}</option>)}</select></label>
-      <label>Employee<select value={employee} onChange={event=>setEmployee(event.target.value)}>
-        <option value="">All visible staff</option>{report?.members.map(member=><option value={member.id} key={member.id}>{member.employee}</option>)}</select></label>
-      <label>Territory / region<select value={region} onChange={event=>setRegion(event.target.value)}>
-        <option value="">All visible regions</option>{regions.map(item=><option key={item}>{item}</option>)}</select></label>
-      <label>Category<select value={category} onChange={event=>setCategory(event.target.value)}>
-        <option value="">All categories</option>{categoryOptions.map(item=><option key={item} value={item}>{categoryLabel(item)}</option>)}</select></label>
+      <ExpenseChoice label="Reporting period" value={range} onChange={selectedValue=>setRange(selectedValue as Range)}>
+        {ranges.map(value=><option key={value}>{value}</option>)}</ExpenseChoice>
+      <ExpenseChoice label="Employee" value={employee} onChange={selectedValue=>setEmployee(selectedValue)}>
+        <option value="">All visible staff</option>{report?.members.map(member=><option value={member.id} key={member.id}>{member.employee}</option>)}</ExpenseChoice>
+      <ExpenseChoice label="Territory / region" value={region} onChange={selectedValue=>setRegion(selectedValue)}>
+        <option value="">All visible regions</option>{regions.map(item=><option key={item}>{item}</option>)}</ExpenseChoice>
+      <ExpenseChoice label="Category" value={category} onChange={selectedValue=>setCategory(selectedValue)}>
+        <option value="">All categories</option>{categoryOptions.map(item=><option key={item} value={item}>{categoryLabel(item)}</option>)}</ExpenseChoice>
     </div>
     <p className="muted">Service dates {dates.p_from} to {dates.p_to}. Payments reflect the current ledger.</p>
     {loading&&<p role="status">Loading expense analytics…</p>}{error&&<p className="error" role="alert">{error}</p>}
@@ -183,8 +184,8 @@ export function ExpenseAnalytics({ db,organization,today,categories,money }: { d
           })}</tbody></table></div>
       </section>
       <div className="lead-actions">
-        <label>Report<select value={kind} onChange={event=>setKind(event.target.value as ReportKind)}>
-          {Object.entries(reports).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <ExpenseChoice label="Report" value={kind} onChange={selectedValue=>setKind(selectedValue as ReportKind)}>
+          {Object.entries(reports).map(([value,label])=><option key={value} value={value}>{label}</option>)}</ExpenseChoice>
         <button className="secondary" disabled={busy} onClick={()=>void exportReport('csv')}>Export CSV</button>
         <button className="secondary" disabled={busy} onClick={()=>void exportReport('xlsx')}>Export Excel</button>
       </div>

@@ -1,3 +1,4 @@
+import {confirmDraftRemoval} from './expenseQueue';
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -109,7 +110,7 @@ function App() {
     else clearSession();
     setBusy(false);
   }
-  async function signOut() { if (client) { setBusy(true); const result = await client.auth.signOut(); if (result.error) setError('Sign-out failed. Please try again.'); setBusy(false); } }
+  async function signOut() { if (!await confirmDraftRemoval())return; if (client) { setBusy(true); const result = await client.auth.signOut(); if (result.error) setError('Sign-out failed. Please try again.'); setBusy(false); } }
   if (page === 'home' && client && workspace?.memberships.length) return <Suspense fallback={<p role="status">Loading SalesConnect…</p>}>
     <IntakeWorkspace key={session?.user.id} db={client} signOut={signOut} busy={busy} />
     {error && <p role="alert" className="error">{error}</p>}

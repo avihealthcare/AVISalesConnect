@@ -70,6 +70,11 @@ test('registers a tender and manages draft requirements, clarifications and bid 
   if(withFiles)await expect(btn('View / Download Authority Letter (PDF)',authorityCard)).toBeVisible();
   await page.getByRole('button',{name:/Back to tender register/}).click();
   await page.getByLabel('Participation / Authorized Dealer').selectOption('dealer:Synthetic Channel Partner');
+  for(const key of ['stage','state','estimate','deadline']){
+    await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption(key);
+    await page.getByRole('button',{name:'↑ Ascending'}).click();
+    await page.getByRole('button',{name:'↓ Descending'}).click();
+  }
   const authorizedTender=page.getByRole('row',{name:new RegExp(bidReference)});
   await expect(authorizedTender).toContainText('Authorized Dealer: Synthetic Channel Partner');
   await btn('Open tender',authorizedTender).click();

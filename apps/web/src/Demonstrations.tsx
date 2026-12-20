@@ -3,13 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { AviIcon } from './AviIcon';
 import { RecordFiles } from './RecordFiles';
-import { DemoActionForm, DemoEquipmentForm, DemoRequestForm, DemoSettingsForm, type DemoActionSelection, type SaveDemo } from './DemonstrationForms';
+import { UnitHistory, DemoActionForm, DemoEquipmentForm, DemoRequestForm, DemoSettingsForm, type DemoActionSelection, type SaveDemo } from './DemonstrationForms';
 import { addDemoDays, demoActions, demoDate, demoProbability, demoStages, type DemoDetail, type DemoEquipment,
   type Demonstration, type DemoStatus, type DemoWorkspace } from './demoModel';
 
 type Db = SupabaseClient<Database>;
 type DemoTab = 'Pipeline' | 'Equipment Register' | 'Availability Calendar';
-type Dialog = { section: 'request' | 'settings' } | { section: 'equipment'; unit?: DemoEquipment }
+type Dialog = {section:'history';unit:DemoEquipment} | { section: 'request' | 'settings' } | { section: 'equipment'; unit?: DemoEquipment }
   | ({ section: 'action'; row?:Demonstration } & DemoActionSelection);
 
 const eventTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
@@ -207,19 +207,20 @@ export function Demonstrations({ db, organization, selectedId, navigate }: {
           </details>}
         </>}
         {tab==='Equipment Register' && <EquipmentRegister workspace={workspace}
-          edit={unit => open({ section:'equipment',unit })} />}
+          history={unit=>open({section:'history',unit})} edit={unit => open({ section:'equipment',unit })} />}
         {tab==='Availability Calendar' && <AvailabilityCalendar workspace={workspace} navigate={navigate} />}
       </div>
     </>}
     {dialog?.section==='request' && <DemoRequestForm {...forms} />}
     {dialog?.section==='settings' && <DemoSettingsForm {...forms} />}
+    {dialog?.section==='history'&&<UnitHistory {...forms} unit={dialog.unit}/>}
     {dialog?.section==='equipment' && <DemoEquipmentForm {...forms} unit={dialog.unit} />}
     {dialog?.section==='action' && actionRow && <DemoActionForm key={dialog.action+actionRow.version} {...forms}
       action={dialog.action} extension={dialog.extension} record={actionRow} />}
   </section>;
 }
 
-function EquipmentRegister({ workspace, edit }: { workspace: DemoWorkspace; edit: (unit?: DemoEquipment) => void }) {
+function EquipmentRegister({ workspace, edit, history }: { history:(unit:DemoEquipment)=>void; workspace: DemoWorkspace; edit: (unit?: DemoEquipment) => void }) {
   const [filter,setFilter] = useState('');
   const rows = workspace.units.filter(row => !filter || row.product_id===filter);
   return <>
@@ -239,7 +240,7 @@ function EquipmentRegister({ workspace, edit }: { workspace: DemoWorkspace; edit
         <td><Status value={unit.availability_status} /></td>
         <td>{unit.equipment_condition}<small>Calibrated {demoDate(unit.last_calibration_date)}</small></td>
         {workspace.manage && <td><button type="button" className="secondary" aria-label={'Edit '+unit.equipment_id}
-          disabled={['In Transit','At Customer Site'].includes(unit.availability_status)} onClick={() => edit(unit)}>Edit</button></td>}
+          disabled={['In Transit','At Customer Site'].includes(unit.availability_status)} onClick={() => edit(unit)}>Edit</button> <button className="secondary" onClick={()=>history(unit)}>History ({unit.placement_history?.length??0})</button></td>}
       </tr>)}</tbody>
     </table></div> : <p className="demo-empty muted">No demo units are registered for this selection.</p>}
   </>;

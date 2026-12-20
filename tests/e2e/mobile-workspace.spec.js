@@ -67,8 +67,11 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   await page.getByRole('button',{name:'Switch to dark mode'}).click();
   await expect(page.locator('.sales-shell')).toHaveAttribute('data-theme','dark');
   const actions=page.getByRole('region',{name:'Quick actions'});
+  await expect(actions.getByRole('button',{name:'Attendance'})).toBeVisible();
   await actions.getByRole('button',{name:'Add Lead',exact:true}).click();
-  await page.getByRole('dialog',{name:'Add Lead',exact:true}).getByRole('button',{name:'Manual Entry'}).click();
+  for(const name of ['Scan Visiting Card','Scan QR Code','Import from Phone Contacts','Manual Lead Entry'])
+    await expect(page.getByRole('dialog',{name:'Add Lead',exact:true}).getByRole('button',{name,exact:true})).toBeVisible();
+  await page.getByRole('dialog',{name:'Add Lead',exact:true}).getByRole('button',{name:'Manual Lead Entry'}).click();
   const lead=page.getByRole('dialog',{name:'Add New Lead',exact:true});
   await expect(lead).toBeVisible();
   const hospital=lead.getByLabel('Hospital / Organization Name');
@@ -85,8 +88,8 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
   }
   await page.getByRole('button',{name:'Open quick actions'}).click();
   await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Submit Expense',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Quick Log Expense',exact:true})).toBeVisible();
-  await expect(page.getByLabel('Camera Photo')).toHaveAttribute('capture','environment');
+  await expect(page.getByRole('heading',{name:'Log Expense',exact:true})).toBeVisible();
+  await expect(page.getByLabel('Receipt camera')).toHaveAttribute('capture','environment');
 });
 
 test('Leads uses stacked cards, live search, capture review and linked visit check-in on phones', async ({ page }, info) => {

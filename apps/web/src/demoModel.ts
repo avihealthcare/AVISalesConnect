@@ -6,6 +6,7 @@ export type EquipmentCondition = typeof equipmentConditions[number];
 export type FleetStatus = 'Available' | 'Reserved' | 'In Transit' | 'At Customer Site' | 'Under Maintenance' | 'Retired';
 
 export interface DemoEquipment {
+  placement_history?: {started:string;returned:string;site:string;outcome:string}[];
   id: string; equipment_id: string; product_id: string; product_model: string; serial_number: string;
   base_location: string; current_location: string; availability_status: FleetStatus; equipment_condition: EquipmentCondition;
   responsible_employee_id: string | null; custodian: string | null; accessories_checklist: string | null;
@@ -66,7 +67,7 @@ export const demoActions = {
   customer_feedback: 'Log customer feedback', technical_feedback: 'Log technical feedback', complete: 'Complete & Log Feedback',
   queue_return: 'Mark return pending', return: 'Record return inspection', cancel: 'Cancel request',
   request_extension: 'Request Demo Extension', approve_extension: 'Approve extension', reject_extension: 'Reject extension',
-  save_unit: 'Save equipment unit', settings: 'Save demo settings',
+  add_history:'Add past demonstration', save_unit: 'Save equipment unit', settings: 'Save demo settings',
 } as const;
 export type DemoAction = keyof typeof demoActions;
 

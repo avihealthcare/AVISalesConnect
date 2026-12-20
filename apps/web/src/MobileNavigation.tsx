@@ -1,7 +1,10 @@
+import {captureActions} from './leadCaptureOptions';
+const leadActions=captureActions.map(([key])=>key);
 import { useEffect, useRef, useState } from 'react';
 import { AviIcon } from './AviIcon';
 
 const actionDetails = {
+  attendance: ['Attendance','clock'],
   'add-lead': ['Add Lead', 'users'],
   qr: ['Scan QR Code', 'qr'],
   contacts: ['Import from Phone Contacts', 'users'],
@@ -12,7 +15,7 @@ const actionDetails = {
   'add-contact': ['Add Contact', 'users'],
   expense: ['Submit Expense', 'receipt'],
   'follow-up': ['Schedule Follow-up', 'calendar'],
-  manual: ['Manual Entry', 'add'],
+  manual: ['Manual Lead Entry', 'add'],
   scan: ['Scan Visiting Card', 'camera'],
 } as const;
 
@@ -35,7 +38,7 @@ export function MobileQuickActions({ actions, launch }: ActionProps) {
       else launch(action);
     }}/>
     {choose && <MobileSheet title="Add Lead" close={() => setChoose(false)}>
-      <ActionGrid actions={['manual','scan']} launch={action => { setChoose(false); launch(action); }}/>
+      <ActionGrid actions={leadActions} launch={action => { setChoose(false); launch(action); }}/>
     </MobileSheet>}
   </section>;
 }
@@ -93,7 +96,7 @@ export function MobileNavigation({ screen, items, actions, launch, signOut, busy
         <AviIcon name="more" size={21}/><span>More</span>
       </button>
     </nav>
-    {screen!=='leads' && !!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
+    {screen!=='leads' && screen!=='expenses' && !!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
       <AviIcon name="add" size={27}/>
     </button>}
     {menu && <MobileSheet title={menu === 'more' ? 'More' : menu === 'lead' ? 'Add Lead' : 'Quick actions'} close={close}>
@@ -102,7 +105,7 @@ export function MobileNavigation({ screen, items, actions, launch, signOut, busy
           {item.label}{!!item.count && <span className="avi-queue-count">{item.count}</span>}
         </button>)}
         <button type="button" className="secondary" disabled={busy} onClick={signOut}>Sign out</button>
-      </div> : <ActionGrid actions={menu==='lead'?['manual','scan']:actions} launch={action => {
+      </div> : <ActionGrid actions={menu==='lead'?leadActions:actions} launch={action => {
         if (action === 'add-lead') setMenu('lead');
         else { close(); launch(action); }
       }}/>}

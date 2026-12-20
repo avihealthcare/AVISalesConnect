@@ -43,7 +43,7 @@ test('finance downloads a recorded reimbursement in Zoho Books XLS format', asyn
   await page.getByLabel('Email', { exact: true }).fill(email[1]);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Approval Queue', exact: true }).click();
+  await page.getByRole('button', { name: /^Approval Queue( · [0-9]+)?$/ }).click();
   await page.getByRole('button',{name:/Export CSV \/ Excel/}).click();
   await page.getByText('Zoho Books export for recorded reimbursements', { exact: true }).click();
   await page.getByRole('group',{name:'Payment mode',exact:true}).getByRole('button',{name:'NEFT',exact:true}).click();
@@ -73,8 +73,9 @@ test('finance downloads a recorded reimbursement in Zoho Books XLS format', asyn
   await page.getByLabel('Car Rate',{exact:true}).fill('11.00');
   await page.getByRole('button',{name:'Save Policy Rates',exact:true}).click();
   await expect(page.getByText('Last updated by Synthetic administrator',{exact:false})).toBeVisible();
-  await page.getByRole('button',{name:'Quick Expense',exact:true}).click();
-  await page.getByRole('button',{name:'Fuel / Mileage',exact:true}).click();
+  await page.getByRole('button',{name:'Log Expense',exact:true}).click();
+  await page.getByRole('dialog',{name:'Log Expense'}).getByRole('button',{name:'Fuel',exact:true}).click();
+  await page.getByLabel(/Own vehicle/).check();
   await page.getByRole('button',{name:/Car.*₹11.00/}).click();
   await page.getByLabel('Distance (km)',{exact:true}).fill('24.5');
   await expect(page.getByLabel('Calculated amount (₹)',{exact:true})).toHaveValue('269.50');

@@ -76,6 +76,19 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await assert.rejects(command('register', { ...register, deadline: '2030-01-01T20:00+05:30', reference: 'T-002' }), /offset does not match/i);
     await assert.rejects(command('register', { ...register, portal_url: 'javascript:alert(1)', reference: 'T-003' }), /check constraint/i);
     const advance = async (action, payload) => { version = (await command(action, payload, id, version)).version; };
+    const shared=await command('register',{...register,reference:'T-SHARED'});
+    await db.exec('reset role');
+    await db.query("insert into public.roles(organization_id,code,name) values($1,'super_admin','Synthetic admin') on conflict do nothing",[org]);
+    await db.query(`insert into public.member_roles(organization_id,membership_id,role_id,effective_from)
+      select $1,$2,id,now() from public.roles where organization_id=$1 and code='super_admin'`,[org,reviewer.member]);
+    await as(reviewer);
+    assert.equal((await workspace(shared.id)).can_edit,true);
+    const adminEdit=await command('product_requirement',{product_name:'Synthetic unit',model:'Synthetic',quantity:1,unit_price:'125.50'},shared.id,shared.version);
+    const adminLot=await command('add_lot',{number:'Synthetic lot',description:'Cross-owner update'},shared.id,adminEdit.version);
+    assert.equal((await workspace(shared.id)).record.version,adminLot.version);
+    await db.exec('reset role');
+    await db.query("update public.member_roles set effective_to=clock_timestamp() where organization_id=$1 and membership_id=$2",[org,reviewer.member]);
+    await as(owner);
     const master=await command('register_details',{...register,reference:'T-EXT',title:'Synthetic institutional tender',
       priority:'Critical',geography:'Maharashtra',prebid_at:deadline(18),clarification_at:deadline(20)});
     assert.match((await workspace(master.id)).record.internal_id,/^AVI-TND-\d{4}-\d+$/);
@@ -110,6 +123,8 @@ test('tender command flow isolates records, pins decisions and freezes a two-lot
     await as(reviewer);
     const masked=await workspace(master.id);
     assert.equal(masked.can_view_tender_financials,false);
+    assert.equal((await workspace(shared.id)).can_edit,false);
+    await assert.rejects(command('add_lot',{number:'Denied'},shared.id,adminLot.version),{code:'42501'});
     assert.equal(masked.bid,null);
     assert.equal(masked.competitors[0].company,'Synthetic OEM');
     assert.equal(masked.competitors[0].price,undefined);

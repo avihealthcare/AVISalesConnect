@@ -244,7 +244,8 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     await assert.rejects(db.query('select public.set_expense_finance_access($1,$2,true)',[org,owner.member]),/Administrator access required/i);
     const entryDraft={title:'Synthetic meal',lines:[{category:'FOOD',purpose:'Hospital visit',service_on:businessDate,
       geography:'WEST',travel_type:'FIELD',amount:'20.00'}]};
-    const firstEntry=await cmd('log_expense',entryDraft);
+    await assert.rejects(cmd('log_expense',{...entryDraft,expected_member:randomUUID()}),/access denied/i);
+    const firstEntry=await cmd('log_expense',{...entryDraft,expected_member:owner.member});
     const secondEntry=await cmd('log_expense',{...entryDraft,title:'Second synthetic meal'});
     await assert.rejects(perform('submit',firstEntry),/weekly or monthly claim/i);
     const groupArgs={frequency:'Weekly',period:businessDate,entries:[firstEntry.id,secondEntry.id]};
