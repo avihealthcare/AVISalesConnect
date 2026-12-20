@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
 import '@fontsource-variable/inter';
 import './style.css';
+import './mobile.css';
 import { AuthProvider, useAuth } from './AuthContext';
 import { AviIcon } from './AviIcon';
 const IntakeWorkspace = lazy(async () => ({ default: (await import('./IntakeWorkspace')).IntakeWorkspace }));

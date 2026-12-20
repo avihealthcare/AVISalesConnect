@@ -107,8 +107,8 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   </section>;
 }
 
-export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogExpense,quick,onChanged,isAdmin=false}:{db:FieldDb;org:string;kind:FieldKind;
-  initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;isAdmin?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void;onChanged:()=>void}) {
+export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,openLead,canLogExpense,quick,onChanged,isAdmin=false}:{db:FieldDb;org:string;kind:FieldKind;
+  overdueFirst?:boolean;initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;isAdmin?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void;onChanged:()=>void}) {
   const [snapshot,setSnapshot]=useState<FieldSnapshot>();
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -119,15 +119,14 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
   const [revision,refresh]=useState(0);
   const [desktop,setDesktop]=useState(()=>window.matchMedia('(min-width: 768px)').matches);
   useEffect(()=>{
-    if(kind!=='attendance_session'||!isAdmin)return;
     const media=window.matchMedia('(min-width: 768px)');
     const change=()=>setDesktop(media.matches);
     media.addEventListener('change',change);
     return ()=>media.removeEventListener('change',change);
-  },[kind,isAdmin]);
+  },[]);
   const [personalAttendance,setPersonalAttendance]=useState(false);
   const teamAttendance=kind==='attendance_session'&&isAdmin&&desktop&&!personalAttendance;
-  const [view,setView]=useState(teamAttendance?attendanceTabs.team:moduleDefault[kind]);
+  const [view,setView]=useState(kind==='task'&&overdueFirst?'Overdue Tasks':teamAttendance?attendanceTabs.team:moduleDefault[kind]);
   const attendanceView=teamAttendance&&view===attendanceTabs.own?attendanceTabs.team:
     !teamAttendance&&view===attendanceTabs.team?attendanceTabs.own:view;
   const [day,setDay]=useState(indiaDay());
@@ -222,6 +221,11 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
       taskViews.filter(name=>name!=='Team Tasks'||Boolean(snapshot?.team.length));
   const modern=kind!=='attendance_session';
   const visitList=kind==='visit'&&!isReport&&view!=='Map View';
+  const shortTabs:Record<string,string>={
+    "Today's Tasks":'Today','Overdue Tasks':'Overdue ('+overdue.length+')',Completed:'Done','Calendar View':'Calendar','Team Tasks':'Team',
+    'All Visits':'All','Active Check-Ins':'Active','Daily Sales Reports (DSR)':'DSR','Map View':'Map',
+  };
+  const orderedTabs=!desktop&&kind==='task'?[taskViews[0],'Overdue Tasks','Upcoming','Completed','Calendar View',...views.filter(name=>name==='Team Tasks')]:views;
   const optionalDate=visitList||kind==='task'&&['Overdue Tasks','Completed','Team Tasks'].includes(view);
   const refreshRows=()=>refresh(value=>value+1);
 
@@ -243,9 +247,9 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
     {modern&&<div className="page-heading avi-lead-hero">
       <h1>{kind==='visit'&&<AviIcon name="calendar" size={23}/>} {fieldTitles[kind]}</h1>
       <div className="field-heading-actions">
-        {kind==='visit'&&<button className="secondary avi-with-icon" type="button" onClick={refreshRows}><AviIcon name="refresh"/>Refresh</button>}
+        {desktop&&kind==='visit'&&<button className="secondary avi-with-icon" type="button" onClick={refreshRows}><AviIcon name="refresh"/>Refresh</button>}
         {snapshot?.can_create&&modern&&(!active||kind!=='visit')&&!isReport&&
-          <button className="avi-primary avi-with-icon" type="button" onClick={()=>setEdit({action:kind==='visit'?'start':'create',day})}>
+          <button className="avi-primary avi-with-icon field-create" type="button" onClick={()=>setEdit({action:kind==='visit'?'start':'create',day})}>
             <AviIcon name="add"/>{kind==='visit'?'Check In to Visit':kind==='visit_plan'?'Plan Visit':'Create Task'}</button>}
       </div>
     </div>}
@@ -256,10 +260,10 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
       toggleTeam={()=>{setPersonalAttendance(!personalAttendance);setView(teamAttendance?attendanceTabs.own:attendanceTabs.team);}}
       reload={()=>{refreshRows();onChanged();}} loading={loading} error={error}/>}
     {modern&&<><section className="avi-data-card field-filter-bar" aria-label="Field views">
-      <div className="field-view-tabs"><div className="field-pills">
-        {views.map(name=><button className="secondary" type="button" key={name} aria-current={view===name?'page':undefined}
+      <div className="field-view-tabs"><div className="field-pills" data-kind={kind}>
+        {orderedTabs.map(name=><button className="secondary" type="button" key={name} aria-current={view===name?'page':undefined}
           onClick={()=>{setView(name);if(name==='Team Tasks')setOwner('');else if(kind==='task')setOwner('me');}}>
-          {name}{name==='Overdue Tasks'&&overdue.length>0&&<span className="field-overdue-count">{overdue.length}</span>}</button>)}
+          {desktop?name:shortTabs[name]??name}{desktop&&name==='Overdue Tasks'&&overdue.length>0&&<span className="field-overdue-count">{overdue.length}</span>}</button>)}
       </div></div>
       <div className="field-filter-tools">
         {kind==='visit_plan'||kind==='task'&&view==='Calendar View'?<div className="field-date-nav" role="group" aria-label="Calendar date">
@@ -270,15 +274,16 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
             onClick={()=>{setDay(today);if(optionalDate)setDateFilter(dateFilter===today?'':today);}}>Today</button>}
         {modern&&kind!=='visit_plan'&&<label className="field-date-filter">
           <span className="avi-sr-only">{isReport?'Report date':'Date filter'}</span>
+          {!desktop&&<span aria-hidden="true"><AviIcon name="calendar" size={16}/>{optionalDate?dateFilter||'Date':day}</span>}
           <input type="date" value={optionalDate?dateFilter:day} onChange={event=>{
             if(optionalDate)setDateFilter(event.target.value);
             if(event.target.value)setDay(event.target.value);
           }}/></label>}
         {(kind==='task'||visitList)&&<label className="field-search-input">
           <span className="avi-sr-only">{kind==='task'?'Search tasks':'Search visits'}</span><AviIcon name="search" size={16}/>
-          <input type="search" value={search} placeholder={kind==='task'?'Search tasks, hospitals, or tenders...':'Search hospital, city, or contact...'}
+          <input type="search" value={search} placeholder={!desktop?(kind==='task'?'Search tasks or hospitals':'Search visits or hospitals'):kind==='task'?'Search tasks, hospitals, or tenders...':'Search hospital, city, or contact...'}
             onChange={event=>setSearch(event.target.value)}/></label>}
-        {kind==='task'&&<button className="secondary avi-icon-button" type="button" aria-label="Refresh tasks" onClick={refreshRows}><AviIcon name="refresh"/></button>}
+        {(kind==='task'||!desktop&&kind==='visit')&&<button className="secondary avi-icon-button" type="button" aria-label={kind==='visit'?'Refresh visits':'Refresh tasks'} onClick={refreshRows}><AviIcon name="refresh"/></button>}
         {snapshot&&snapshot.team.length>0&&(kind==='visit_plan'||kind==='visit'||view==='Team Tasks')&&
           <TeamPicker team={snapshot.team} value={isReport&&owner===''?'me':owner} change={setOwner} all={!isReport}/>}
       </div>
@@ -287,7 +292,7 @@ export function FieldOperations({db,org,kind,initialPlan,onPlan,openLead,canLogE
       {loading&&<p className="avi-sr-only" role="status">Refreshing…</p>}
       {
         isReport?<Report {...{db,org,day,owner,revision}} data={snapshot} onEdit={setEdit}/>:
-        kind==='visit_plan'?<Planner {...{rows,day,today,view,setDay}} workspace={snapshot} edit={setEdit} checkIn={id=>{
+        kind==='visit_plan'?<Planner {...{rows,day,today,view,setDay,desktop}} workspace={snapshot} edit={setEdit} checkIn={id=>{
           if(snapshot.can_start_visit)onPlan(id);
         }}/>:<section className="field-record-section" aria-label="Field records">
           {kind==='visit'&&view==='Map View'&&snapshot.can_map?<VisitMap db={db} org={org} day={day}

@@ -309,6 +309,8 @@ export function Expenses({ db, organization, membership, quick, queue }: { queue
   }, [tab, showApprovalSetup]);
 
   function openTab(value: typeof tab) {
+    // An explicit tab selection takes precedence over the initial admin view.
+    initialTab.current=true;
     setShowApprovalSetup(false);
     setTab(value);
     setSearch('');

@@ -1,0 +1,153 @@
+.phone-only,.sales-shell button.phone-only {display:none}
+@media (max-width:767px) {
+  body {overflow-x:hidden}
+  .sales-shell:not([data-theme=dark]) {--ink:#0b2545;--action:#0066cc;--page:#f4f6f9;--surface:white}
+  .phone-only {display:block}
+  .sales-shell .wide-label,.sales-shell .avi-global-bar :is(.breadcrumb,.avi-global-search,.avi-leads-brand),
+  .phone-home ~ .metric-grid {display:none}
+  .sales-shell .sales-header.avi-global-bar,.phone-record-header {
+    position:sticky;top:0;z-index:35;display:flex;align-items:center;gap:6px;background:var(--surface);
+    height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 14px 0;border-bottom:1px solid var(--line)
+  }
+  .phone-title {flex:1;line-height:1.1;font-size:clamp(18px,5vw,22px);overflow-wrap:anywhere}
+  .sales-shell button.phone-search {display:grid;place-items:center;background:none;border:0;color:var(--ink);width:44px;padding:0}
+  .sales-shell .avi-global-bar .sales-actions {display:flex;gap:6px;margin:0;width:auto}
+  .sales-shell .search-sheet {margin:0;inset:0 0 auto;width:100%;max-width:none;padding:calc(12px + env(safe-area-inset-top)) 12px 12px;border:0;background:var(--surface)}
+  .search-sheet::backdrop {background:#0b254566}
+  .search-sheet form {display:flex;gap:6px}
+  .search-sheet input {min-width:0;flex:1;font-size:16px}
+  .sales-shell .search-sheet button {margin:0;width:44px;padding:0}
+  .sales-shell .sales-main .sales-content {padding:12px 12px calc(96px + env(safe-area-inset-bottom));background:var(--page);min-width:0}
+  .sales-content:has(.field-create,.lead-mobile-fab,.phone-home,.expense-quick-cta)::after {content:"";display:block;height:56px}
+  .sales-shell :is(.mobile-quick-fab,.lead-mobile-fab,.field-heading-actions .field-create,.expense-redesign .expense-quick-cta) {
+    position:fixed;inset:auto 16px calc(80px + env(safe-area-inset-bottom)) auto;z-index:19;
+    width:54px;height:54px;min-width:0;padding:0;margin:0;border:0;border-radius:50%;background:#0b2545;color:white;
+    display:grid;place-items:center;box-shadow:0 5px 14px #0b254538
+  }
+  .sales-shell:has(dialog[open],.lead-back,.demo-back,.phone-record-header,.demo-detail-title,.tender-detail,.product-detail,.customer-detail-tabs,[aria-label="Contact details"])
+    :is(.mobile-tabs,.mobile-quick-fab,.field-create,.lead-mobile-fab,.expense-quick-cta),
+  .sales-shell:has(.phone-record-header) .avi-global-bar {display:none}
+  .sales-shell :is(.sales-content nav,.field-pills,.settings-tabs,.lead-mobile-filters.avi-view-tabs,.expense-tabs,.demo-tabs,.lead-detail-tabs,.customer-detail-tabs) {
+    display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;scrollbar-width:none;max-width:100%;min-width:0
+  }
+  .sales-shell :is(.sales-content nav,.field-pills,.settings-tabs)>button {flex:none;white-space:nowrap;width:auto}
+  .sales-shell :is(.sales-content nav,.field-pills,.settings-tabs,.mobile-action-grid,.avi-kpis)::-webkit-scrollbar {display:none}
+  .phone-home {margin-bottom:20px}
+  .phone-home h2,.phone-home .mobile-quick h2,.phone-path h2 {font-size:18px;margin:18px 0 10px;color:var(--ink)}
+  .work-banner,.phone-priority,.sales-shell .phone-metrics button,.phone-summary,.lead-profile .avi-lead-work {
+    background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 6px #0b254509
+  }
+  .work-banner,.phone-priority {display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+  .work-banner {background:var(--soft-blue);border-color:#0066cc38;font-size:15px;padding:12px}
+  .sales-shell :is(.work-banner,.phone-priority) button {flex:none;display:flex;gap:5px;align-items:center;margin:0;min-height:44px;border:0;background:#06c;color:white;border-radius:24px;font-size:14px;padding:0 12px}
+  .phone-priority small {display:block;margin-top:5px;color:var(--muted)}
+  .phone-home .mobile-quick {background:none;padding:0;margin:0;border:0;box-shadow:none}
+  .phone-home .mobile-quick>.mobile-action-grid {display:flex;gap:0;overflow-x:auto;scrollbar-width:none}
+  .sales-shell .mobile-quick>.mobile-action-grid button {flex:0 0 25%;flex-direction:column;gap:7px;background:none;border:0;padding:3px 0;color:var(--ink);font-size:13px;box-shadow:none}
+  .mobile-quick>.mobile-action-grid button svg,.lead-profile .avi-lead-contact svg {width:50px;height:50px;padding:13px;background:#06c;color:white;border-radius:50%}
+  .phone-metrics,.lead-profile .lead-actions,.sales-shell .lead-sheet .lead-form-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .sales-shell .phone-metrics button {margin:0;text-align:left;color:var(--muted);font-size:14px;padding:12px;font-weight:500}
+  .phone-metrics svg {float:right;width:17px;color:var(--action)}
+  .phone-metrics strong,.phone-summary>strong {display:block;color:var(--ink);font-size:26px;margin-top:4px}
+  .sales-shell .phone-metrics [data-alert=true] {border-color:#f9bd60}
+  .phone-metrics [data-alert=true] :is(strong,svg) {color:#c25c00}
+  .sales-shell .avi-lead-console .avi-kpis .avi-kpi {display:flex;gap:6px;flex:0 0 auto;min-width:0;width:auto;min-height:44px;padding:8px;align-items:center;white-space:nowrap}
+  .sales-shell .avi-kpis .avi-kpi strong {font-size:16px;margin:0}
+  .avi-lead-console .avi-kpis .avi-kpi small {display:none}
+  .sales-shell .lead-mobile-filters.avi-view-tabs button {font-size:12px;padding:6px 9px}
+  .sales-shell .load-more {width:100%}
+  .phone-record-header {margin:-12px -12px 12px;height:auto;min-height:calc(56px + env(safe-area-inset-top))}
+  .phone-record-header strong {flex:1;text-align:center;overflow-wrap:anywhere}
+  .phone-record-header .avi-action-menu summary {font-size:24px;width:44px;min-height:44px;justify-content:center;border:none}
+  .sales-shell .phone-record-header button.link {text-decoration:none;min-height:44px;margin:0}
+  .lead-workspace:has(>.phone-record-header) {display:flex;flex-direction:column}
+  .phone-record-header {order:-1}
+  .phone-record-header .avi-action-menu {flex:none}
+  .phone-record-header .avi-action-menu>div {max-height:65dvh;overflow:auto}
+  .sales-shell .lead-profile {padding:0;background:none;border:0;box-shadow:none;overflow-wrap:anywhere}
+  .phone-summary :is(p,h1) {margin:6px 0}
+  .lead-profile .avi-lead-contact {display:flex;justify-content:space-evenly;margin:16px 0}
+  .lead-profile .avi-lead-contact a {display:grid;justify-items:center;gap:5px;text-decoration:none;color:var(--ink);font-size:14px}
+  .lead-profile .avi-lead-contact svg {background:var(--soft-blue);color:var(--ink)}
+  .phone-path ol {list-style:none;padding:0;display:flex;font-size:14px}
+  .phone-path li {flex:1;text-align:center;position:relative}
+  .phone-path li:not(:last-child)::before {content:"";position:absolute;top:10px;left:50%;width:100%;height:2px;background:var(--line)}
+  .phone-path li[data-complete=true]::before {background:#06c}
+  .phone-path li span {display:block;position:relative;margin:0 auto 6px;background:var(--surface);border:2px solid var(--line);width:22px;height:22px;border-radius:50%;line-height:18px}
+  .phone-path li[data-complete=true] span {border-color:#06c;color:var(--action)}
+  .phone-path li[aria-current] span {background:#06c;box-shadow:0 0 0 4px #0066cc24;border-color:white}
+  .sales-shell .lead-profile>.lead-actions button:not(.secondary) {background:#0b2545}
+  .sales-shell .lead-profile .lead-actions button {margin:0;padding:6px}
+  .sales-shell .lead-profile .avi-lead-work {display:grid;gap:10px;margin:16px 0}
+  .lead-profile .avi-lead-work button:nth-child(3) {grid-column:1/-1}
+  .sales-shell dialog.lead-sheet[open] {position:fixed;inset:0;margin:0;max-width:none;width:100%;height:100dvh;max-height:none;border:0;border-radius:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);overflow:hidden}
+  .lead-sheet>.lead-form {overflow-y:auto;min-height:0;flex:1;padding-bottom:0}
+  .lead-sheet>.lead-dialog-header {flex:none}
+  .quick-import {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px}
+  .sales-shell .quick-import button {display:grid;justify-items:center;gap:4px;margin:0;padding:8px 0;font-size:12px}
+  .sales-shell .lead-sheet :is(input,select,button) {min-height:44px}
+  .lead-sheet .lead-form-grid:has([name=city]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .lead-sheet .lead-form-grid:has([name=city])>*:not(:has([name=city],[name=state])) {grid-column:1/-1}
+  .sales-shell .lead-sheet .lead-form-actions {position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+}
+@media (max-width:767px) {
+  .field-console .avi-lead-hero {margin:0;padding:0;min-height:0}
+  .sales-shell .field-heading-actions .field-create {font-size:0;gap:0;display:flex;align-items:center;justify-content:center}
+  .field-create svg {width:26px;height:26px}
+  .field-filter-bar,.field-view-tabs,.field-pills,.field-filter-tools {width:100%}
+  .sales-shell .field-filter-bar {padding:0 0 10px;background:none;border:0;box-shadow:none}
+  .sales-shell .field-pills {background:var(--surface);border-radius:10px;padding:0}
+  .sales-shell .field-pills button,.sales-shell .field-pills button[aria-current] {min-height:44px;border-radius:0;box-shadow:none;padding:8px 11px;font-size:14px;border:0;border-bottom:3px solid transparent}
+  .sales-shell .field-pills button[aria-current] {color:var(--action);border-color:var(--action)}
+  .field-date-filter {position:relative;margin:0}
+  .field-date-filter span {display:flex;align-items:center;gap:5px;font-size:13px}
+  .field-date-filter span:not(.avi-sr-only) {border:1px solid var(--line);padding:9px 12px;border-radius:22px;background:var(--surface)}
+  .field-date-filter input {position:absolute;inset:0;opacity:0;width:100%;height:100%}
+  .field-date-filter:focus-within {outline:2px solid var(--action)}
+  .field-date-filter input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;margin:0}
+  .field-filter-tools .field-search-input {flex:1 0 75%;min-width:0}
+  .sales-shell .field-filter-tools>.avi-icon-button {width:44px;height:44px}
+  .sales-shell .field-pills[data-kind=task] button {font-size:13px;padding:6px 7px}
+  .sales-shell .field-pills[data-kind=visit_plan] button {flex:1;justify-content:center}
+  .planner-day h3.planner-day-heading {font-size:17px;padding:8px}
+  .planner-day .planner-empty {padding:24px 8px;font-size:15px;text-align:center}
+  .sales-shell .avi-global-bar .avi-bell {background:none;border:0;min-height:44px;width:40px}
+  .sales-shell .avi-global-bar .avi-bell svg {width:21px;height:21px}
+  .sales-shell .lead-sheet button.lead-close {min-width:44px}
+  .lead-profile .avi-lead-work {justify-content:stretch}
+  .sales-shell .lead-profile .lead-actions button {min-height:44px}
+  .field-task .field-task-line strong {flex-basis:100%;font-size:16px}
+  .field-task[data-accent=High] {border-left:3px solid #e64b52}
+  .sales-shell .field-task .field-task-check {border-radius:50%;height:22px;width:22px;min-height:0;min-width:0;padding:0}
+  .field-task .field-card-actions {display:flex;gap:5px}
+  .sales-shell .field-task .field-card-actions button {padding:6px;font-size:13px;min-height:40px;margin:0}
+  .field-visit-row {grid-template-columns:minmax(0,1fr) auto}
+  .field-visit-row .visit-row-identity {grid-column:1;grid-row:1}
+  .field-visit-row>div:nth-child(5) {grid-column:2;grid-row:1}
+  .field-visit-row .field-visit-cell,.visit-row-identity .visit-row-mark {display:none}
+  .field-visit-row .visit-meta {display:flex;align-items:center;flex-wrap:wrap;gap:5px;grid-column:1/-1;font-size:12px;color:var(--muted)}
+  .field-console .planner-kpis {grid-template-columns:repeat(4,minmax(0,1fr));background:var(--field-track);gap:0;padding:12px 0;border-radius:14px}
+  .planner-kpis>div {background:none;grid-template-columns:auto auto;justify-content:center;align-items:center;padding:0;border:0;border-radius:0;box-shadow:none;gap:5px}
+  .planner-kpis>div+div {border-left:1px solid var(--line)}
+  .planner-kpis dt {grid-row:2;grid-column:1/-1;text-align:center;white-space:nowrap}
+  .planner-kpis dd {grid-row:1;margin:0}
+  .field-console .planner-strip {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
+  .sales-shell .planner-strip button.secondary {background:none;border:0;color:var(--ink);padding:4px 0;margin:0;min-width:0;box-shadow:none}
+  .planner-strip b {display:grid;place-items:center;margin:6px auto 0;width:38px;height:38px;border:1px solid var(--line);border-radius:50%;font-size:16px}
+  .planner-strip [aria-pressed=true] b {background:#06c;color:white;border-color:#06c}
+
+  .phone-home + .page-heading,.sales-shell .lead-list-hero,.field-console .avi-lead-hero h1 {
+    display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;margin:0
+  }
+  .phone-home + .page-heading button {display:none}
+}
+
+@media (max-width:767px) {
+  .sales-shell .expense-redesign .expense-tabs button {flex:1 0 auto}
+  .expense-tabs + .lead-actions {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+  .expense-tabs + .lead-actions button {flex:none;white-space:nowrap}
+}
+@media (min-width:768px) and (max-width:1023px) {
+  .expense-redesign .avi-lead-hero {flex-wrap:wrap}
+  .expense-redesign .lead-actions {min-width:0;max-width:100%;flex-wrap:wrap}
+}

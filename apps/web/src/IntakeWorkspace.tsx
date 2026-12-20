@@ -85,6 +85,14 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   const [customerTab,setCustomerTab]=useState<'accounts'|'contact'>(()=>readRoute().customerTab);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [phone,setPhone]=useState(()=>window.matchMedia('(max-width:767px)').matches);
+  useEffect(()=>{
+    const viewport=window.matchMedia('(max-width:767px)');
+    const resize=()=>setPhone(viewport.matches);
+    viewport.addEventListener('change',resize);
+    return ()=>viewport.removeEventListener('change',resize);
+  },[]);
+  const searchDialog=useRef<HTMLDialogElement>(null);
   const searchInput=useRef<HTMLInputElement>(null);
   const [profile,setProfile]=useState('');
   const [notificationOpen,setNotificationOpen]=useState(false);
@@ -143,8 +151,10 @@ export function IntakeWorkspace({ db, signOut, busy }: {
   useEffect(()=>{
     const interval=window.setInterval(()=>{if(!document.hidden) refreshSummary();},60000);
     const shortcut=(event:KeyboardEvent)=>{
-      if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&searchInput.current&&!document.querySelector('dialog[open]')) {
-        event.preventDefault();searchInput.current.focus();
+      if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&(searchInput.current||searchDialog.current)&&!document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        if(window.matchMedia('(max-width:767px)').matches)searchDialog.current?.showModal();
+        else searchInput.current?.focus();
       }
     };
     document.addEventListener('keydown',shortcut);
@@ -159,6 +169,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
     setCustomerTab(destination==='contact'?'contact':'accounts');
     const path=routePath(next,name,destination);
     if(window.location.pathname!==path)window.history.pushState(null,'',path);
+    if(phone&&(next!==screen||name!==initialName))window.scrollTo(0,0);
     setScreen(next);setNotificationOpen(false);setQuick(undefined);
     setSearchTerm('');
     setLeadSearch(next==='leads'&&!/^[0-9a-f-]{36}$/i.test(name)?name:'');
@@ -251,7 +262,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           aria-expanded={!collapsed} aria-controls="sales-navigation" onClick={()=>setCollapsed(value=>!value)}><AviIcon name="sidebar" size={18}/></button>
         <div className="breadcrumb"><button type="button" className="link" onClick={()=>go('home')}>AVI SalesConnect</button>
           <span aria-hidden="true">›</span><strong>{title}</strong></div>
-        {canUseSearch&&<form className="global-search avi-global-search" onSubmit={event=>{
+        {canUseSearch&&!phone&&<form className="global-search avi-global-search" onSubmit={event=>{
           event.preventDefault();if(!contextualSearch)setSearchTerm(searchText.trim());setNavigationOpen(false);setNotificationOpen(false);
         }}>
           {contextualSearch?<span className="avi-context-search-icon"><AviIcon name="search"/></span>:
@@ -260,6 +271,18 @@ export function IntakeWorkspace({ db, signOut, busy }: {
             value={contextualSearch?leadSearch:searchText} onChange={event=>(contextualSearch?setLeadSearch:setSearchText)(event.target.value)}/>
           <kbd title="Focus search with Command+K or Control+K">⌘K</kbd>
         </form>}
+        <strong className="phone-only phone-title">{searchTerm?'Search':({home:'Dashboard',leads:'Leads',visit:'Visits',task:'Tasks',visit_plan:'Visit Planner'} as Record<string,string>)[screen]??title}</strong>
+        {canUseSearch&&phone&&<>
+          <button className="phone-only phone-search secondary" aria-label="Open search" onClick={()=>searchDialog.current?.showModal()}><AviIcon name="search" size={22}/></button>
+          <dialog className="search-sheet" ref={searchDialog} aria-label="Search">
+            <form method="dialog" onSubmit={()=>{if(!contextualSearch)setSearchTerm(searchText.trim());setNotificationOpen(false);}}>
+              <input autoFocus type="search" aria-label="Search hospitals and leads" placeholder="Search hospitals and leads" maxLength={140}
+                value={contextualSearch?leadSearch:searchText} onChange={event=>(contextualSearch?setLeadSearch:setSearchText)(event.target.value)}/>
+              <button aria-label="Search"><AviIcon name="search"/></button>
+              <button className="secondary" type="button" aria-label="Close search" onClick={()=>searchDialog.current?.close()}>×</button>
+            </form>
+          </dialog>
+        </>}
         <div className="sales-actions">
           {permissions?.has('lead.read')&&<button className="secondary avi-icon-button avi-bell" aria-label="Notifications"
             aria-expanded={notificationOpen} onClick={()=>{
@@ -283,8 +306,9 @@ export function IntakeWorkspace({ db, signOut, busy }: {
       </header>
       <main className="sales-content" id="workspace-content" tabIndex={-1}>
         {restricted&&!searchTerm ? <section className="panel"><h1>Access Restricted</h1><p>Contact your administrator for access to this module.</p>{can('home')&&<button onClick={()=>go('home')}>Go to Dashboard</button>}</section> : searchTerm ? <RecordSearch key={organization + searchTerm} db={db} organization={organization} term={searchTerm} open={go} /> : <>
-        {screen === 'home' && <MobileQuickActions actions={quickActions} launch={launch}/> }
-        {screen === 'home' && <Dashboard key={organization} db={db} organization={organization} permissions={permissions}
+        {screen === 'home' && <Dashboard shortcuts={<MobileQuickActions actions={quickActions} launch={launch}/>}
+          attendance={quickActions.includes('attendance')?()=>launch('attendance'):undefined}
+          tasks={can('task','task.read')?()=>go('task','','overdue'):undefined} planner={can('visit_plan','visit_plan.read')?()=>go('visit_plan'):undefined} key={organization} db={db} organization={organization} permissions={permissions}
           openLeads={() => go('leads')} openActiveLeads={() => go('leads', '', 'active')}
           openOverdueLeads={() => go('leads', '', 'overdue')}
           openAccounts={() => go('accounts')} openPlan={id=>go('visit',id)} />}
@@ -301,7 +325,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
         {screen === 'demo' && permissions?.has('demo.read') && <Demonstrations key={organization} db={db} organization={organization}
           selectedId={initialName||undefined} navigate={id=>go('demo',id??'')} />}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
-          && (fieldScreens.has(screen) ? <FieldOperations key={organization+screen+initialName} db={db} org={organization}
+          && (fieldScreens.has(screen) ? <FieldOperations overdueFirst={initialView==='overdue'} key={organization+screen+initialName} db={db} org={organization}
             canLogExpense={can('expenses')} isAdmin={access.admin} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace

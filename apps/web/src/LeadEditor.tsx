@@ -25,12 +25,14 @@ type CardReview = {
   onMatchInput: (fields: MatchInputs) => void;
 };
 type EditorProps = {
+  imports?:ReactNode;
   capture?: { fields: CardFields; source: 'qr_code_scan' | 'phone_contacts'; message: string };
   db?: SupabaseClient<Database>; organization?: string; workspace: Workspace; lead?: LeadDetail; save: (payload: Json, scanAnother?: boolean) => Promise<void>;
   onClose: () => void; busy: boolean; error: string; card?: CardReview; startProduct?:boolean;
 };
 export function LeadEditor(props: EditorProps) {
-  return <LeadDialog title={props.lead ? `Edit ${props.lead.number}` : 'Add New Lead'} onClose={props.onClose}>
+  return <LeadDialog className="lead-sheet" title={props.lead ? `Edit ${props.lead.number}` : 'Add New Lead'} onClose={props.onClose}>
+    {props.imports}
     <LeadForm {...props}/>
   </LeadDialog>;
 }
@@ -133,7 +135,7 @@ export function LeadForm({ workspace, lead, save, onClose, busy, error, card, ca
   }
 
   return (
-    <form onSubmit={submit} className="lead-form" onChange={card ? event => {
+    <form onSubmit={submit} className="lead-form" onInput={event=>{event.currentTarget.dataset.dirty="true";}} onChange={card ? event => {
       const target: EventTarget = event.target;
       if (!(target instanceof HTMLInputElement)) return;
       if (!['customer','mobile','alternate_mobile','email'].includes(target.name)) return;

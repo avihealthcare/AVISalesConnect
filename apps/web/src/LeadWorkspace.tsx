@@ -141,6 +141,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
   const filters={view,source,stage,priority,owner,territory,city,product_category:productCategory,sort,mode};
   const query={search:search.trim(),...filters,mode:display,offset:page*pageSize};
   const queryKey=JSON.stringify(query);
+  const appending=mobile&&page>0&&appliedQuery.current===JSON.stringify({...query,offset:(page-1)*pageSize});
 
   useEffect(() => {
     const controller=new AbortController();
@@ -148,21 +149,34 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
     setLoading(true);
     setListError('');
     const fail=()=>{window.clearTimeout(deadline);if(current){setListError('Unable to load leads.');setLoading(false);}};
-    const timer=window.setTimeout(()=>{
-      void db.rpc('read_lead_management',{p_org:organization,p_query:JSON.parse(queryKey)})
-        .abortSignal(controller.signal).then(result=>{
+    const timer=window.setTimeout(async()=>{
+      try {
+        const query=JSON.parse(queryKey);
+        // Re-read accumulated pages on invalidation so edits and removals also update earlier cards.
+        const append=mobile&&page>0&&appliedQuery.current===JSON.stringify({...query,offset:(page-1)*pageSize});
+        const rows:Workspace['rows']=[];
+        for(let index=mobile&&!append?0:page;index<=page;index++){
+          const result=await db.rpc('read_lead_management',{p_org:organization,p_query:{...query,offset:index*pageSize}})
+            .abortSignal(controller.signal);
           if(!current||controller.signal.aborted)return;
           const data=result.data as unknown as Workspace|null;
           if(result.error||!Array.isArray(data?.rows)){fail();return;}
+          rows.push(...data.rows);
+          if(index<page&&rows.length<data.total)continue;
           window.clearTimeout(deadline);
           appliedQuery.current=queryKey;
-          setListing(data);
+          setListing(previous=>{
+            const combined=append&&previous?[...previous.rows,...rows]:rows;
+            return {...data,rows:Array.from(new Map(combined.map(row=>[row.id,row])).values())};
+          });
           setLoading(false);
-        },fail);
+          break;
+        }
+      } catch {fail();}
     },120);
     const deadline=window.setTimeout(()=>{controller.abort();fail();},12000);
     return ()=>{current=false;controller.abort();window.clearTimeout(timer);window.clearTimeout(deadline);};
-  },[db,organization,queryKey,revision]);
+  },[db,organization,queryKey,revision,mobile,page,pageSize]);
 
   useEffect(() => {
     if(!leadId)return;
@@ -375,7 +389,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
   const saveViewButton=<button className="secondary avi-with-icon" type="button" disabled={preferences.saved.length>=20}
     onClick={()=>{if(viewsMenu.current)viewsMenu.current.open=false;setMobileSheet(undefined);setError('');setDialog('save-view');}}><AviIcon name="add" size={14}/>Save View</button>;
   const viewTabs=<>{mainViews.map(([key,title])=><button className="secondary" type="button" key={key}
-    aria-current={!activeSaved&&view===key?'page':undefined} onClick={()=>chooseView(key)}>{title}</button>)}</>;
+    aria-current={!activeSaved&&view===key?'page':undefined} onClick={()=>chooseView(key)}>{mobile&&key==='all'?'All':title}</button>)}</>;
   const moreViews=<details className="avi-action-menu" ref={viewsMenu}>
     <summary>{selectedView?.name??(mainViews.some(([key])=>view===key)?'More Views':currentView)} <AviIcon name="chevron" size={13}/></summary>
     <div>
@@ -436,7 +450,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
           <div>{captureButtons}</div>
         </details>}
       </div>}</div>}
-    {mobile&&listing?.can_create&&<button type="button" className="lead-mobile-fab" aria-label="Add New Lead"
+    {mobile&&listVisible&&listing?.can_create&&<button type="button" className="lead-mobile-fab" aria-label="Add New Lead"
       onClick={()=>setMobileSheet('create')}><AviIcon name="add" size={27}/></button>}
     {mobileSheet==='create'&&<MobileSheet title="Add New Lead" close={()=>setMobileSheet(undefined)}>
       <div className="lead-capture-options">{captureButtons}</div>
@@ -470,7 +484,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
         {mobile?<nav className="lead-mobile-filters avi-view-tabs" aria-label="Lead views">
           {viewTabs}
           <button type="button" className="secondary lead-mobile-filter-button" onClick={()=>setMobileSheet('filters')}>
-            Filters &amp; Views {filterCount>0&&<span className="avi-queue-count">{filterCount}</span>}
+            Filters {filterCount>0&&<span className="avi-queue-count">{filterCount}</span>}
           </button>
         </nav>:<>
           <div className="lead-desktop-controls" aria-label="Lead list controls">
@@ -499,7 +513,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
         <button type="button" onClick={()=>{setDialog('assignment');setError('');}}>Assign Selected</button>
         <button className="link" type="button" onClick={()=>setSelected([])}>Clear selection</button></div>}
       {listError ? <p role="alert">{listError} <button className="link" onClick={()=>refresh(value=>value+1)}>Retry</button></p>
-        : !listing || appliedQuery.current!==queryKey ? <p className="lead-mobile-loading lead-list-state" role="status">Loading leads…</p>
+        : !listing || (appliedQuery.current!==queryKey&&!appending) ? <p className="lead-mobile-loading lead-list-state" role="status">Loading leads…</p>
         : <div>
           {listing.rows.length===0 ? <div className="panel lead-empty"><h2>No leads match this view</h2>
             </div>
@@ -515,7 +529,7 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
             </div>
             : <LeadTable listing={listing} logVisit={logVisit} remove={isAdmin?askDelete:undefined} selected={selected} toggle={toggle} open={open} editable={editable} quick={quick} toggleAll={()=>
                 setSelected(selected.length===listing.rows.length?[]:listing.rows)} />}
-          {listing.total>0 && <div className="lead-pagination"><span>Showing {page*pageSize+1}–{Math.min((page+1)*pageSize,listing.total)} of {listing.total} leads</span>
+          {mobile ? (page+1)*pageSize<listing.total&&<button className="secondary load-more" disabled={loading} onClick={()=>setPage(page+1)}>Load more</button> : listing.total>0 && <div className="lead-pagination"><span>Showing {page*pageSize+1}–{Math.min((page+1)*pageSize,listing.total)} of {listing.total} leads</span>
             <button className="secondary" disabled={page===0||loading} onClick={()=>{setSelected([]);setPage(value=>value-1);}}>Previous</button>
             <button className="secondary" disabled={(page+1)*pageSize>=listing.total||loading} onClick={()=>{setSelected([]);setPage(value=>value+1);}}>Next</button>
           </div>}
@@ -548,7 +562,11 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
       setCapture({fields,message,source:'phone_contacts'});setDialog('create');
     }}/>}
     {listing && (dialog==='create' || (dialog==='edit'&&activeDetail?.can_edit)) &&
-      <LeadEditor key={dialog} startProduct={dialog==='edit'&&startProduct} capture={dialog==='create'?capture:undefined} db={db} organization={organization} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
+      <LeadEditor imports={mobile&&dialog==='create'&&!capture?<div className="quick-import">{captureActions.filter(([action])=>action!=='manual').map(([action,,icon],index)=>
+        <button type="button" key={action} className="secondary" disabled={busy} onClick={event=>{
+          const form=event.currentTarget.closest('dialog')?.querySelector('form');
+          if(!form?.dataset.dirty||window.confirm('Discard the current entry and import a new lead?'))chooseCapture(action);
+        }}><AviIcon name={icon}/>{['Scan Card','Scan QR','From Contacts'][index]}</button>)}</div>:null} key={dialog} startProduct={dialog==='edit'&&startProduct} capture={dialog==='create'?capture:undefined} db={db} organization={organization} workspace={listing} lead={dialog==='edit'?activeDetail:undefined} save={saveEditor} onClose={clearInFlight} busy={busy} error={error} />}
     {dialog==='stage'&&listing&&activeDetail?.can_edit && <StageChange workspace={listing} lead={activeDetail} initialStage={stageChoice} busy={busy} error={error} onClose={clearInFlight}
       save={async (action,input)=>{if(await mutate(action,input)) {if(movingCard) openLead(undefined);setMovingCard(false);setDialog(undefined);}}} />}
     {movingCard&&!activeDetail&&!detailError&&<p role="status">Loading selected lead…</p>}
@@ -561,10 +579,6 @@ export function LeadWorkspace({ db, organization, membership, isAdmin, canEditOw
         {error&&<p role="alert" className="error">{error}</p>}
         <div className="lead-form-actions"><button className="secondary" type="button" onClick={clearInFlight}>Cancel</button><button>Save View</button></div>
       </form></LeadDialog>}
-    {mobile&&activeDetail&&listing?.can_manage&&!dialog&&<div className="lead-actions">
-      <button type="button" className="secondary" onClick={()=>{setSelected([{id:activeDetail.data.id,version:activeDetail.data.row_version}]);setDialog('assignment');}}>Reassign Lead</button>
-      {isAdmin&&<button type="button" className="secondary" onClick={()=>{setDeleteTarget({id:activeDetail.data.id,name:activeDetail.data.prospect_name});setDialog('archive');}}>Delete Lead</button>}
-    </div>}
     {dialog==='archive'&&isAdmin&&deleteTarget&&<LeadDialog title="Delete Lead" onClose={()=>{if(!busy)clearInFlight();}}>
       <div className="lead-form"><p>Are you sure you want to delete {deleteTarget.name}? This action cannot be undone from the Leads workspace.</p>
         {error&&<p className="error" role="alert">{error}</p>}
@@ -624,8 +638,8 @@ function LeadKpis({desktop,metrics,error,choose}:{desktop:boolean;metrics?:LeadC
     {title:'Overdue Follow-ups',value:metrics?.overdue,badge:metrics?.overdue?'Needs attention':'On track',detail:'Active leads with a past-due next follow-up',view:'overdue',warning:Boolean(metrics?.overdue)},
   ];
   return <section className="avi-kpis" aria-label="Lead performance">
-    {items.map(item=><button className="secondary avi-kpi" key={item.title} type="button" onClick={()=>choose(item.view)} title={item.detail}>
-      <span>{item.title}</span>
+    {items.map((item,index)=><button className="secondary avi-kpi" key={item.title} type="button" onClick={()=>choose(item.view)} title={item.detail}>
+      <span>{desktop?item.title:['Active','Pipeline','Demos','Overdue'][index]}</span>
       {metrics?<strong>{typeof item.value==='number'?number.format(item.value):item.value}</strong>
         :error?<strong aria-label="Unavailable">—</strong>:<span className="avi-skeleton avi-kpi-placeholder" aria-hidden="true"/>}
       {metrics&&item.badge&&<small data-warning={item.warning??false}>{item.badge}</small>}

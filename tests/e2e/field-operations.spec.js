@@ -170,7 +170,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 
   await page.goto('/visit-planner');
-  await page.getByRole('button',{name:/Plan visit on/}).filter({visible:true}).first().click();
+  await page.getByRole('button',{name:info.project.name==='phone'?'Plan Visit':/Plan visit on/}).filter({visible:true}).first().click();
   await expect(dialog.locator('select')).toHaveCount(0);
   await expect(dialog.getByLabel('Date (IST)',{exact:true})).not.toHaveValue('');
   await dialog.getByRole('button',{name:'Today',exact:true}).click();
@@ -199,10 +199,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await dialog.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
   await expect(page.getByRole('row').filter({hasText:hospital}).filter({hasText:'Active'})).toBeVisible();
   expect(await page.evaluate(()=>window.gpsAttempts.filter(Boolean).length)).toBe(highBefore+1);
-  if(info.project.name==='phone'){
-    await page.getByRole('button',{name:'Open quick actions'}).click();
-    await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Record Visit',exact:true}).click();
-  } else await page.getByRole('row').filter({hasText:hospital}).filter({hasText:'Active'}).getByRole('button',{name:'Check Out',exact:true}).click();
+  await page.getByRole('row').filter({hasText:hospital}).filter({hasText:'Active'}).getByRole('button',{name:'Check Out',exact:true}).click();
   await page.evaluate(()=>{window.fixturePosition={latitude:19.1,longitude:72.9};});
   await expect(dialog.locator('form').first().locator('[required]:not([name=outcome])')).toHaveCount(0);
   await dialog.getByRole('button',{name:'Capture Location'}).click();
@@ -215,12 +212,12 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await expect(page.getByText('Visit report saved.')).toBeVisible();
   const expenseShortcut = await page.getByRole('link', { name: '+ Log Expense' }).getAttribute('href');
   expect(expenseShortcut).toMatch(/^\/expenses\?visit=[a-f0-9-]{36}$/);
-  await page.getByRole('button',{name:'Daily Sales Reports (DSR)',exact:true}).click();
+  await page.getByRole('button',{name:info.project.name==='phone'?'DSR':'Daily Sales Reports (DSR)',exact:true}).click();
   const report=page.getByRole('region',{name:'Daily Sales Report'});
   await expect(report).toContainText('1 of 1');
   await expect(report).toContainText(hospital);
   await expect(report.getByText('Visits with location exceptions').locator('..')).toContainText('0');
-  await page.getByRole('button',{name:'Map View',exact:true}).click();
+  await page.getByRole('button',{name:info.project.name==='phone'?'Map':'Map View',exact:true}).click();
   await expect(page.getByRole('img',{name:/Check-in and registered hospital positions/})).toBeVisible();
   await page.goto('/field-visits');
   await page.getByRole('button',{name:'Check In to Visit',exact:true}).click();
@@ -274,7 +271,7 @@ test('field team completes attendance, planned visit, DSR and follow-up with eve
   await createdTask.getByRole('button',{name:'Complete Synthetic proposal follow-up'}).click();
   await dialog.getByLabel('Completion notes').fill('Synthetic quote confirmed. No further action needed.');
   await dialog.getByRole('button',{name:'Complete Task',exact:true}).click();
-  await page.getByRole('button',{name:'Completed',exact:true}).click();
+  await page.getByRole('button',{name:info.project.name==='phone'?'Done':'Completed',exact:true}).click();
   await expect(createdTask).toContainText('Completed');
   await page.goto(expenseShortcut);
   await expect(page.getByRole('heading',{name:'Log Expense',exact:true})).toBeVisible();

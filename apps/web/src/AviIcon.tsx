@@ -1,4 +1,5 @@
 const paths = {
+  mail:'M3 5h18v14H3zM3 6l9 7 9-7',
   cab:'M3 17v-6l3-7h12l3 7v6H3Zm0-6h18M6 14h1m10 0h1M5 17v3m14-3v3',
   fuel:'M3 21h12M5 21V4h8v17M5 11h8m0 3h3v3a2 2 0 0 0 4 0V9l-4-5',
   meal:'M4 3v6q3 4 6 0V3M7 3v18m11 0V3q-5 4-4 10h4',

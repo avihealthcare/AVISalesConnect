@@ -32,8 +32,8 @@ export function MobileQuickActions({ actions, launch }: ActionProps) {
   const [choose, setChoose] = useState(false);
   if (!actions.length) return null;
   return <section className="mobile-quick" aria-label="Quick actions">
-    <h2>Quick actions</h2>
-    <ActionGrid actions={actions} launch={action => {
+    <h2>Quick Actions</h2>
+    <ActionGrid compact actions={(['add-lead','check-in','expense','follow-up','attendance'] as QuickAction[]).filter(key=>actions.includes(key))} launch={action => {
       if (action === 'add-lead') setChoose(true);
       else launch(action);
     }}/>
@@ -43,11 +43,11 @@ export function MobileQuickActions({ actions, launch }: ActionProps) {
   </section>;
 }
 
-function ActionGrid({ actions, launch }: ActionProps) {
+function ActionGrid({ actions, launch, compact }: ActionProps & {compact?:boolean}) {
   return <div className="mobile-action-grid">{actions.map(action => {
     const [label, icon] = actionDetails[action];
     return <button type="button" key={action} onClick={() => launch(action)}>
-      <AviIcon name={icon} size={20}/><span>{label}</span>
+      <AviIcon name={icon} size={20}/><span>{compact&&action==='expense'?'Expense':compact&&action==='follow-up'?'Follow-up':label}</span>
     </button>;
   })}</div>;
 }
@@ -96,7 +96,7 @@ export function MobileNavigation({ screen, items, actions, launch, signOut, busy
         <AviIcon name="more" size={21}/><span>More</span>
       </button>
     </nav>
-    {screen!=='leads' && screen!=='expenses' && !!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
+    {screen==='home' && !!actions.length && <button type="button" className="mobile-quick-fab" aria-label="Open quick actions" onClick={() => setMenu('actions')}>
       <AviIcon name="add" size={27}/>
     </button>}
     {menu && <MobileSheet title={menu === 'more' ? 'More' : menu === 'lead' ? 'Add Lead' : 'Quick actions'} close={close}>

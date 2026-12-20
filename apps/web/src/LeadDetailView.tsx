@@ -1,7 +1,7 @@
 import {useWorkspaceRead} from './AuthContext';
 import { FieldLinkedRecords } from './FieldLinkedRecords';
 import { DemoHistory } from './DemoHistory';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { telephone, waLink } from './customerModel';
@@ -123,21 +123,13 @@ export function StageChange({ workspace, lead, initialStage, onClose, save, busy
   </LeadDialog>;
 }
 
-function SalesPath({ workspace, stage, select }: {
-  workspace:Workspace;stage:string;select?: (code:string)=>void;
-}) {
-  const track=useRef<HTMLOListElement>(null);
-  const current=useRef<HTMLLIElement>(null);
-  useEffect(()=>{
-    const row=track.current, active=current.current;
-    if(row&&active) row.scrollLeft=active.offsetLeft-row.offsetLeft-(row.clientWidth-active.clientWidth)/2;
-  },[stage]);
-  return <section className="avi-lead-path" aria-labelledby="avi-stage-label">
-    <div><h2 id="avi-stage-label">Sales path</h2><span className="muted">Current stage · {label(workspace,'stage',stage)}</span></div>
-    <ol ref={track}>{options(workspace,'stage',stage).map(item=><li key={item.code} ref={item.code===stage?current:undefined}>
-      {select&&item.active&&item.code!==stage?<button type="button" className="secondary" onClick={()=>select(item.code)}>{item.label}</button>
-        : <span aria-current={item.code===stage?'step':undefined}>{item.label}</span>}
-    </li>)}</ol>
+function SalesPath({index}:{index:number}) {
+  const current=index<0?-1:Math.max(0,index-2);
+  return <section className="phone-path"><h2>Sales Path</h2>
+    <ol>{['Inquiry','Demo','Quote','Won'].map((name,i)=>
+      <li key={name} data-complete={i<current} aria-current={i===current?'step':undefined}>
+        <span>{i<current?'✓':''}</span>{name}
+      </li>)}</ol>
   </section>;
 }
 
@@ -323,7 +315,18 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   const ownerInitials=owner.split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 
   return <>
-    <button className="link lead-back" type="button" onClick={back}>← Back to leads</button>
+    {desktop?<button className="link lead-back" type="button" onClick={back}>← Back to leads</button>:
+      <header className="phone-record-header"><button className="link" type="button" aria-label="Back to leads" onClick={back}>← Leads</button>
+        <strong>{data.prospect_name}</strong>
+        <details className="avi-action-menu"><summary aria-label="More lead actions">⋮</summary><div>
+          {tabs.map(name=><button key={name} className="secondary" onClick={event=>{
+            event.currentTarget.closest('details')!.open=false;setLogging(false);setTab(name);
+          }}>{name}</button>)}
+          {schedule&&scheduleVisit&&<button className="secondary" onClick={scheduleVisit}>Schedule Visit</button>}
+          {reassign&&<button className="secondary" onClick={reassign}>Reassign Lead</button>}
+          {archive&&<button className="secondary" onClick={archive}>Delete Lead</button>}
+        </div></details>
+      </header>}
     {desktop?<div className="lead-desktop-detail">
       <header className="lead-desktop-card lead-desktop-header">
         <div className="lead-desktop-heading"><div>
@@ -445,24 +448,26 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
         </aside>
       </div>
     </div>:    <section className="panel lead-profile">
-      <div className="page-heading"><div>
+      <div className="phone-summary">
         <p className="lead-number">{lead.number}</p><h1>{data.prospect_name}</h1>
         <div className="lead-tags"><span className="lead-badge" data-tone={stage?.behavior}>{stage?.label ?? data.sales_stage}</span>
           <span className="lead-badge" data-tone={data.priority.toLowerCase()}>{data.priority}</span>
-          <span>{lead.owner_name ?? 'Unassigned'}</span><strong>{money(data.expected_value)}</strong></div>
+          </div>
+        <p>{[data.city,data.state,lead.owner_name].filter(Boolean).join(' · ')}</p>
+        <small>Estimated Pipeline Value</small><strong>{money(data.expected_value)}</strong></div>
         <div className="avi-lead-contact">
-          {phone&&<a href={`tel:${phone}`}>Call</a>}
-          {email&&<a href={`mailto:${encodeURIComponent(email).replace('%40','@')}?subject=${encodeURIComponent(`AVI Healthcare inquiry · ${lead.number}`)}`}>Email</a>}
-          {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+          {phone&&<a href={`tel:${phone}`}><AviIcon name="call"/>Call</a>}
+          {email&&<a href={`mailto:${encodeURIComponent(email).replace('%40','@')}?subject=${encodeURIComponent(`AVI Healthcare inquiry · ${lead.number}`)}`}><AviIcon name="mail"/>Email</a>}
+          {whatsapp&&<a href={whatsapp} target="_blank" rel="noopener noreferrer"><AviIcon name="message"/>WhatsApp</a>}
         </div>
-      </div><div className="lead-actions">
+      <SalesPath index={stageIndex}/>
+      <div className="lead-actions">
         {lead.can_edit && <button className="secondary" type="button" onClick={()=>edit()}>Edit Lead</button>}
         {lead.can_edit && (!isClosed || lead.can_reopen) && <button type="button" onClick={()=>changeStage()}>{isClosed ? 'Reopen Lead' : 'Change Stage'}</button>}
-      </div></div>
-      <SalesPath workspace={workspace} stage={data.sales_stage} select={lead.can_edit&&!isClosed?changeStage:undefined} />
+      </div>
       <div className="avi-lead-work">
-        <div><span>Next action</span><strong>{data.next_action??'No follow-up planned'}</strong>
-          {data.next_action_due_at&&<small>{dateTime(data.next_action_due_at)}</small>}</div>
+        <div><span>Next Action</span><strong>{nextTitle}</strong>
+          {nextDate&&<small>{dateTime(nextDate)}</small>}</div>
         <div className="lead-actions">
           {lead.can_edit&&<><button className="secondary" type="button" onClick={()=>beginActivity('Call')}>Log Call</button>
             <button className="secondary" type="button" onClick={()=>beginActivity('Note')}>Add Note</button></>}

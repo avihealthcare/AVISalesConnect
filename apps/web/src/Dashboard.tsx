@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../../../packages/domain/database.types';
 
+import { taskOverdue } from './FieldWorkspaceViews';
 import { AviIcon } from './AviIcon';
 import { addDays, indiaDay, timeOnly, type FieldSnapshot } from './fieldModel';
 
 const monthDay=(today:string,offset:number)=>new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1+offset,1)).toISOString().slice(0,10);
 const midnight=(day:string)=>day+'T00:00:00+05:30';
 
-export function Dashboard({ db, organization, permissions, openLeads, openActiveLeads, openOverdueLeads, openAccounts, openPlan }: {
+export function Dashboard({ shortcuts,attendance,tasks,planner,db, organization, permissions, openLeads, openActiveLeads, openOverdueLeads, openAccounts, openPlan }: {
+  shortcuts:React.ReactNode; attendance?:()=>void; tasks?:()=>void; planner?:()=>void;
   db: SupabaseClient<Database>; organization: string; permissions?: Set<string>; openLeads: () => void;
   openActiveLeads: () => void; openOverdueLeads: () => void; openAccounts: () => void; openPlan:(id:string)=>void;
 }) {
@@ -66,11 +68,53 @@ export function Dashboard({ db, organization, permissions, openLeads, openActive
     return () => { current = false; };
   }, [db, organization, revision, permissions, today, lastMonth, month]);
 
+  const [work,setWork]=useState<FieldSnapshot>();
+  const [due,setDue]=useState<number>();
+  useEffect(()=>{
+    const phone=window.matchMedia('(max-width:767px)');
+    let active=true;
+    function load(){
+      if(!phone.matches)return;
+      for(const kind of ['attendance_session','task'] as const){
+        if(kind==='task'?!tasks:!attendance)continue;
+        void db.rpc('field_workspace',{p_org:organization,p_kind:kind,p_query:{from:addDays(today,-30),through:addDays(today,60)}}).then(result=>{
+          if(!active||result.error||!result.data)return;
+          const snapshot=result.data as unknown as FieldSnapshot;
+          if(kind==='attendance_session')setWork(snapshot);
+          else setDue(snapshot.rows.filter(row=>row.owner_id===snapshot.actor&&taskOverdue(row,Date.now())).length);
+        });
+      }
+    }
+    load();
+    phone.addEventListener('change',load);
+    return ()=>{active=false;phone.removeEventListener('change',load);};
+  },[db,organization,today,revision,Boolean(tasks),Boolean(attendance)]);
+  const own=work?.rows.filter(row=>row.owner_id===work.actor);
+  const working=own?.some(row=>row.status==='Open');
+  const finished=own?.some(row=>row.planned_at&&indiaDay(row.planned_at)===today);
+  const priority=todayPlans.filter(row=>row.owner_id===visits?.actor&&row.status==='Planned')
+    .sort((a,b)=>Date.parse(a.planned_at!)-Date.parse(b.planned_at!))[0];
   const cards = [
     ['Active leads', openActiveLeads, 'lead.read','users'], ['Hospitals and customers', openAccounts, 'account.read','building'],
     ['Overdue lead follow-ups', openOverdueLeads, 'lead.read','clock'],
   ] as const;
   return <>
+    <div className="phone-only phone-home">
+      {attendance&&<div className="work-banner"><strong>{!work?'Workday Status':working?'Workday Started':finished?'Workday Ended':'Workday Not Started'}</strong>
+        <button onClick={attendance}><AviIcon name="pin"/>{work?.can_create&&!working&&!finished?'Start Workday':'Attendance'}</button></div>}
+      {shortcuts}
+      <h2>Performance Overview</h2>
+      <div className="phone-metrics">
+        {permissions?.has('lead.read')&&<button onClick={openActiveLeads}><AviIcon name="users"/>Active Leads<strong>{summary?.metrics[0]??'—'}</strong></button>}
+        {planner&&<button onClick={planner}><AviIcon name="pin"/>Today's Visits<strong>{visits?todayPlans.length:'—'}</strong></button>}
+        {tasks&&<button onClick={tasks} data-alert={Boolean(due)}><AviIcon name="clock"/>Overdue Tasks<strong>{due??'—'}</strong></button>}
+        {permissions?.has('account.read')&&<button onClick={openAccounts}><AviIcon name="building"/>Hospitals<strong>{summary?.metrics[1]??'—'}</strong></button>}
+      </div>
+      {planner&&<><h2>Today's Priority</h2><div className="phone-priority">
+        {priority?<><div><strong>{priority.account_name??priority.title}</strong><small>{priority.details.purpose} · {timeOnly(priority.planned_at)}</small></div>
+          {visits?.can_start_visit&&<button onClick={()=>openPlan(priority.id)}>▷ Start</button>}</>:visits?'No remaining visits today':'Visit schedule unavailable'}
+      </div></>}
+    </div>
     <div className="page-heading">
       <div><h1>Executive Sales &amp; Field Operations Overview</h1>
         <p className="muted">Customer activity and sales pipeline for your organization</p></div>

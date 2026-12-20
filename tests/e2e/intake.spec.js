@@ -61,6 +61,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   } else {
     await expect(page.getByRole('button', { name: 'Attachments', exact: true })).toHaveCount(0);
   }
+  if(info.project.name==='phone')await page.locator('.lead-back').click();
   await open('Leads');
   if(info.project.name==='phone')await page.getByRole('button',{name:'Add New Lead',exact:true}).click();
   else await page.locator('summary').filter({hasText:'Add New Lead'}).click();
@@ -211,6 +212,7 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
     }
   }
   if(info.project.name!=='desktop')await open('Customers');
+  if(info.project.name==='phone')await page.getByRole('button',{name:'Open search'}).click();
   await page.getByLabel('Search hospitals and leads').fill('Synthetic Hospital');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Search results' })).toBeVisible();

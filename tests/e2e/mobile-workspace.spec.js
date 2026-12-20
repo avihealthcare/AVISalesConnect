@@ -85,6 +85,7 @@ test('mobile tabs, More and quick actions open the existing permitted forms', as
     const editor=page.getByRole('dialog',{name:title,exact:true});
     await expect(editor).toBeVisible();
     await editor.getByRole('button',{name:'Close dialog'}).click();
+    await nav.getByRole('button',{name:'Home',exact:true}).click();
   }
   await page.getByRole('button',{name:'Open quick actions'}).click();
   await page.getByRole('dialog',{name:'Quick actions'}).getByRole('button',{name:'Submit Expense',exact:true}).click();
@@ -101,11 +102,10 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
   await signIn(page);
   await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('button',{name:'Leads',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Hospital & Institutional Leads'})).toBeVisible();
-  const search=page.getByPlaceholder('Search hospitals, leads, equipment...');
+  const search=page.getByRole('dialog',{name:'Search'}).getByRole('searchbox');
   const fab=page.getByRole('button',{name:'Add New Lead',exact:true});
-  await expect(page.getByRole('button',{name:'AVI Healthcare home'})).toBeVisible();
-  await expect(page.getByRole('searchbox')).toHaveCount(1);
-  await expect(page.getByRole('banner').getByRole('button',{name:'Switch to dark mode'})).toBeHidden();
+  const openSearch=page.getByRole('button',{name:'Open search'});
+  await expect(openSearch).toBeVisible();
   await fab.click();
   const actions=page.getByRole('dialog',{name:'Add New Lead',exact:true});
   for (const name of ['Scan Visiting Card','Scan QR Code','Import from Phone Contacts','Manual Lead Entry']) {
@@ -122,6 +122,15 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
   await editor.getByRole('button',{name:'Add product',exact:true}).click();
   await editor.getByLabel('Product model').fill('Synthetic Radiant Warmer');
   await editor.getByRole('button',{name:'Create Lead',exact:true}).click();
+  await expect(page.locator('.phone-record-header')).toBeVisible();
+  await expect(page.locator('.mobile-tabs')).toBeHidden();
+  await expect(fab).toBeHidden();
+  await expect(page.locator('.phone-path li')).toHaveText(['Inquiry','Demo','Quote','Won']);
+  for(const width of [375,390,430]){
+    await page.setViewportSize({width,height:812});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.screenshot({path:info.outputPath('detail.png')});
   await page.getByRole('button',{name:/Back to leads/}).click();
 
   const card=page.getByRole('article').filter({hasText:'Synthetic QR Hospital'});
@@ -135,23 +144,26 @@ test('Leads uses stacked cards, live search, capture review and linked visit che
     await expect(page.locator('.lead-mobile-card')).toHaveCount(1);
     expect(await card.boundingBox()).toMatchObject({x:12});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-    if(width<=430) expect(await page.locator('.avi-kpis').evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
-    const pageButtons=await page.locator('.lead-pagination').boundingBox();
-    const action=await fab.boundingBox();
-    expect(pageButtons.x+pageButtons.width).toBeLessThan(action.x);
+    expect(await page.locator('.avi-kpis').evaluate(el=>[...el.children].every(card=>card.scrollWidth<=card.clientWidth+1))).toBe(true);
+    await expect(page.locator('.lead-pagination')).toHaveCount(0);
   }
+  await openSearch.click();
+  await expect(search).toBeFocused();
   await search.fill('no results for this phrase');
+  await search.press('Enter');
   await expect(page.getByText('No leads match this view')).toBeVisible();
+  await openSearch.click();
   await search.fill('Synthetic Radiant Warmer');
+  await search.press('Enter');
   await expect(card).toBeVisible();
-  await page.getByRole('button',{name:'Filters & Views'}).click();
+  await page.getByRole('button',{name:'Filters'}).click();
   const filters=page.getByRole('dialog',{name:'Filters & Views',exact:true});
   await filters.getByRole('combobox',{name:'Stage',exact:true}).selectOption('qualified');
   await filters.getByRole('button',{name:'Kanban',exact:true}).click();
   await filters.getByRole('button',{name:'Show Leads',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Filters & Views 1'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Filters 1'})).toBeVisible();
   await expect(page.getByText('No leads match this view')).toBeVisible();
-  await page.getByRole('button',{name:'Filters & Views 1'}).click();
+  await page.getByRole('button',{name:'Filters 1'}).click();
   await filters.getByRole('button',{name:'Clear Filters',exact:true}).click();
   await filters.getByRole('button',{name:'Show Leads',exact:true}).click();
   await expect(card).toBeVisible();
@@ -304,4 +316,79 @@ test('visit check-in resumes after permission changes and supports provisional e
   await expect(visit.getByLabel('Location exception reason (optional)')).toHaveValue('');
   await visit.getByRole('button',{name:'Confirm Check-In',exact:true}).click();
   await expect(page.getByRole('row').filter({hasText:'Synthetic Basement Hospital'})).toContainText('Synthetic Basement Hospital');
+});
+
+test('mobile layout keeps tabs reachable and a single action above navigation',async ({page},info)=>{
+  test.skip(info.project.name!=='phone');
+  test.setTimeout(90000);
+  await signIn(page);
+  const nav=page.locator('.mobile-tabs');
+  const fab=page.locator(':is(.field-create,.mobile-quick-fab,.lead-mobile-fab,.expense-quick-cta):visible');
+  for(const [url,title] of [['dashboard','Dashboard'],['field-visits','Visits'],['visit-planner','Visit Planner'],['tasks','Tasks'],['leads','Leads']]){
+    await page.goto('/'+url);
+    await expect(page.locator('.phone-title')).toHaveText(title);
+    await expect(fab).toHaveCount(1);
+    for(const width of [375,390,414,430]){
+      await page.setViewportSize({width,height:812});
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+      const rect=await fab.boundingBox();
+      expect(rect.y+rect.height).toBeLessThan((await nav.boundingBox()).y);
+      expect(rect.x+rect.width).toBe(width-16);
+      expect(await page.locator('.avi-global-bar').evaluate(el=>el.offsetHeight)).toBe(56);
+      for(const strip of await page.locator('.field-pills,.lead-mobile-filters,.planner-strip:visible').all()){
+        expect(await strip.evaluate(el=>{
+          const items=[...el.querySelectorAll('button')];
+          el.scrollLeft=el.scrollWidth;
+          const fits=items.every(item=>item.offsetTop===items[0].offsetTop&&item.scrollWidth<=item.clientWidth+1)
+            &&items.at(-1).getBoundingClientRect().right<=el.getBoundingClientRect().right+1;
+          el.scrollLeft=0;
+          return fits;
+        }),url+' '+width).toBe(true);
+      }
+      if(width===375)await page.screenshot({path:info.outputPath(url+'.png')});
+    }
+    await page.getByRole('button',{name:'Open search'}).click();
+    await expect(page.getByRole('searchbox',{name:'Search hospitals and leads'})).toBeFocused();
+    await expect(nav).toBeHidden();
+    await page.getByRole('button',{name:'Close search'}).click();
+  }
+  await page.setViewportSize({width:375,height:812});
+  await fab.click();
+  await page.getByRole('button',{name:'Manual Lead Entry'}).click();
+  await expect(nav).toBeHidden();
+  await expect(fab).toHaveCount(0);
+  const sheet=page.locator('.lead-sheet');
+  await expect(sheet.getByText('Scan Card',{exact:true})).toBeVisible();
+  await expect(sheet.getByText('Create Lead',{exact:true})).toBeInViewport();
+  expect((await sheet.getByLabel('City',{exact:true}).boundingBox()).y).toBe((await sheet.getByLabel('State',{exact:true}).boundingBox()).y);
+  await page.screenshot({path:info.outputPath('entry.png')});
+});
+
+test('mobile Load more retains the previous page and resets on a new filter',async({page},info)=>{
+  test.skip(info.project.name!=='phone');
+  await signIn(page);
+  // Supply a synthetic second page without creating 26 records for each browser run.
+  await page.route('**/rpc/read_lead_management',async route=>{
+    const query=route.request().postDataJSON()?.p_query;
+    if(query?.offset==null||query.view!=='all')return route.continue();
+    const response=await route.fetch();
+    const json=await response.json();
+    json.total=26;
+    json.rows=Array.from({length:query.offset?1:25},(_,index)=>{
+      const id=query.offset+index+1;
+      return {id:String(id),number:'LD-'+id,customer:'Synthetic clinic '+id,stage:'new',source:'indiamart',updated_at:new Date().toISOString()};
+    });
+    await route.fulfill({response,json});
+  });
+  await page.goto('/leads');
+  const cards=page.locator('.lead-mobile-card');
+  await expect(cards).toHaveCount(25);
+  await page.getByRole('button',{name:'Load more'}).click();
+  await expect(cards).toHaveCount(26);
+  await expect(cards.first()).toContainText('Synthetic clinic 1');
+  await expect(cards.last()).toContainText('Synthetic clinic 26');
+  await expect(page.getByRole('button',{name:'Load more'})).toHaveCount(0);
+  await page.getByRole('button',{name:'My Leads',exact:true}).click();
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByText('No leads match this view')).toBeVisible();
 });

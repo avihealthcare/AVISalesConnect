@@ -128,6 +128,12 @@ export function VisitRecords({rows,workspace,db,org,now,edit}:{rows:Entry[];work
         minutes<1440?Math.floor(minutes/60)+' hr ago':dateTime(entry.planned_at);
       return <div className="field-visit-group" role="rowgroup" key={entry.id}>
         <div className="field-visit-row" role="row" data-active={active}>
+          <div role="cell" className="phone-only visit-meta">
+            <span>{entry.details.purpose??entry.title}</span> •
+            {entry.details.start_evidence?<EvidenceBadge evidence={entry.details.start_evidence}/>:<span>No GPS evidence</span>} •
+            <time dateTime={entry.planned_at??entry.created_at}>{relative}</time>
+            {active&&<small aria-label="Elapsed visit time">{interval(entry.planned_at,now)}</small>}
+          </div>
           <div className="visit-row-identity" role="cell"><span className="visit-row-mark"><AviIcon name={entry.visit_lead_title?'tasks':'building'} size={17}/></span>
             <div><strong>{entry.visit_lead_title??entry.account_name??entry.title}</strong>
               {visitSubtitle&&<small>{visitSubtitle}</small>}
@@ -164,7 +170,7 @@ export function VisitRecords({rows,workspace,db,org,now,edit}:{rows:Entry[];work
   </div>;
 }
 
-export function Planner({rows,workspace,day,today,view,setDay,edit,checkIn}:{rows:Entry[];workspace:FieldSnapshot;day:string;today:string;
+export function Planner({rows,workspace,day,today,view,setDay,edit,checkIn,desktop}:{desktop:boolean;rows:Entry[];workspace:FieldSnapshot;day:string;today:string;
   view:string;setDay:(day:string)=>void;edit:(edit:FieldEdit)=>void;checkIn:(id:string)=>void}) {
   const days=daysFor(day);
   const ordered=[...rows].sort((a,b)=>Date.parse(a.planned_at??'')-Date.parse(b.planned_at??''));
@@ -177,7 +183,7 @@ export function Planner({rows,workspace,day,today,view,setDay,edit,checkIn}:{row
   const renderDay=(date:string,button:boolean)=>{
     const visits=ordered.filter(entry=>entry.planned_at&&indiaDay(entry.planned_at)===date);
     return <section className="planner-day" data-today={date===today} key={date}>
-      {button&&workspace.can_create?<button type="button" className="secondary planner-day-heading"
+      {desktop&&button&&workspace.can_create?<button type="button" className="secondary planner-day-heading"
         aria-label={'Plan visit on '+dateLabel(date)} onClick={()=>edit({action:'create',day:date})}>
         {dateLabel(date)}<AviIcon name="add" size={14}/></button>:<h3 className="planner-day-heading">{dateLabel(date)}</h3>}
       {visits.map(entry=><article className="planner-visit" key={entry.id}>
@@ -192,13 +198,14 @@ export function Planner({rows,workspace,day,today,view,setDay,edit,checkIn}:{row
           {workspace.can_update&&<button type="button" className="secondary" onClick={()=>edit({action:'reschedule',entry})}>Reschedule</button>}
         </div>}
       </article>)}
-      {!visits.length&&<p className="planner-empty">No visits</p>}
+      {!visits.length&&<p className="planner-empty">{desktop?'No visits':'No visits scheduled for this day.'}</p>}
     </section>;
   };
   return <>
-    <dl className="planner-kpis">{counts.map(([label,count,icon])=><div key={label}><AviIcon name={icon}/><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-    <div className="planner-strip" role="group" aria-label="Week dates">{days.map(date=>
-      <button key={date} type="button" className="secondary" aria-pressed={day===date} onClick={()=>setDay(date)}>{dateLabel(date)}</button>)}</div>
+    <dl className="planner-kpis">{counts.map(([label,count,icon],index)=><div key={label}><AviIcon name={icon}/><dt><span className="wide-label">{label}</span><span className="phone-only">{['Planned','Today','Demos','Follow-ups'][index]}</span></dt><dd>{count}</dd></div>)}</dl>
+    <div className="planner-strip" role="group" aria-label="Week dates">{days.map((date,index)=>
+      <button key={date} type="button" className="secondary" aria-pressed={day===date} aria-label={dateLabel(date)} onClick={()=>setDay(date)}><span className="wide-label">{dateLabel(date)}</span>
+        <span className="phone-only">{'MTWTFSS'[index]}<b>{Number(date.slice(-2))}</b></span></button>)}</div>
     {view==='Week'?<>
       <div className="planner-grid">{days.map(date=>renderDay(date,true))}</div>
       <div className="planner-mobile-agenda">{renderDay(day,true)}</div>
