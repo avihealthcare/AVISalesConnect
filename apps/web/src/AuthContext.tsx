@@ -8,6 +8,7 @@ export type Membership = { id: string; organization_id: string; organizations: {
 type Access = {
   admin: boolean;
   role: 'admin' | 'manager' | 'user';
+  manager_team_policy?: boolean;
   is_active: boolean;
   can_view_tender_financials: boolean;
   modules: string[];
