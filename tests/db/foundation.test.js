@@ -753,7 +753,53 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const readPolicy = organization => db.query('select public.read_operating_policy_settings($1) as settings', [organization]);
     assert.equal((await readPolicy(o1)).rows[0].settings.expense, null, 'a live email/password session can read admin settings');
     await assert.rejects(readPolicy(o2), {code:'42501'});
-    await db.exec(`reset role; update auth.sessions set not_after=now() - interval '1 day' where id='${adminSession}'; set role authenticated;`);
+
+    const scopeChange = (action, subject, target, key=crypto.randomUUID()) => db.query(
+      'select public.change_staff_scope($1,$2,$3,$4,$5) as member', [o1,action,subject,target,key]);
+    const reportingCapability = async () => (await db.query('select public.workspace_user_directory($1) as staff',[o1]))
+      .rows[0].staff.find(member=>member.self).can_manage_reporting_lines;
+    assert.equal(await reportingCapability(),false);
+    await assert.rejects(scopeChange('set_manager',m1,m3),{code:'42501'});
+    const reportingRole=crypto.randomUUID(), managerRole=crypto.randomUUID();
+    await db.exec(`reset role;
+      insert into public.roles(id,organization_id,code,name) values
+        ('${reportingRole}','${o1}','reporting_line_admin','Synthetic reporting administrator'),
+        ('${managerRole}','${o1}','workspace_manager_reporting_fixture','Synthetic manager');
+      insert into public.role_permissions values ('${o1}','${reportingRole}','staff.reporting.manage');
+      insert into public.member_roles(organization_id,membership_id,role_id,effective_from) values
+        ('${o1}','${masterOwner}','${reportingRole}',now()),('${o1}','${m3}','${reportingRole}',now()),
+        ('${o1}','${m3}','${managerRole}',now());
+      set role authenticated;`);
+    assert.equal(await reportingCapability(),true);
+    await assert.rejects(scopeChange('set_manager',masterOwner,m3),{code:'42501'});
+    await assert.rejects(scopeChange('set_manager',m1,masterOwner),{code:'42501'});
+    await assert.rejects(scopeChange('set_manager',m1,m3),{code:'42501'},'inactive employees cannot be assigned a manager');
+    await db.exec(`reset role; update public.memberships set status='Active' where id='${m1}'; set role authenticated;`);
+    await assert.rejects(scopeChange('set_manager',m1,m2),{code:'42501'});
+    await assert.rejects(scopeChange('set_manager',m3,m1),{code:'22023'});
+    for(const action of ['grant_territory','revoke_territory','set_record_territory']) {
+      await assert.rejects(scopeChange(action,action==='set_record_territory'?east.id:m1,territoryFixture),{code:'42501'});
+    }
+    const reportingKey=crypto.randomUUID();
+    assert.equal((await scopeChange('set_manager',m1,m3,reportingKey)).rows[0].member,m1);
+    assert.equal((await scopeChange('set_manager',m1,m3,reportingKey)).rows[0].member,m1);
+    await assert.rejects(scopeChange('set_manager',m1,null,reportingKey),{code:'PT409'});
+    await db.exec(`select set_config('request.jwt.claim.sub','${u3}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${repSession}"}',false);`);
+    await assert.rejects(scopeChange('set_manager',m1,null),{code:'42501'},'the designation also requires an Admin role');
+    await db.exec(`reset role;
+      insert into public.member_roles(organization_id,membership_id,role_id,effective_from)
+        values ('${o1}','${m1}','${managerRole}',now());
+      set role authenticated;
+      select set_config('request.jwt.claim.sub','${u2}',false);
+      select set_config('request.jwt.claims','{"aal":"aal1","session_id":"${adminSession}"}',false);`);
+    await assert.rejects(scopeChange('set_manager',m3,m1),{code:'PT409'});
+    assert.equal((await scopeChange('set_manager',m1,null)).rows[0].member,m1);
+    await db.exec('reset role');
+    assert.equal((await db.query("select count(*) as total from private.audit_events where request_id=$1 and action='staff.scope.set_manager'",[reportingKey])).rows[0].total,1);
+    await db.exec(`update auth.sessions set not_after=now() - interval '1 day' where id='${adminSession}'; set role authenticated;`);
+    assert.equal(await reportingCapability(),false);
+    await assert.rejects(scopeChange('set_manager',m1,m3,reportingKey),{code:'42501'});
     await assert.rejects(readPolicy(o1), {code:'42501'});
     await assert.rejects(fieldRead('attendance_session'), {code:'42501'});
   } finally { await db.close(); }

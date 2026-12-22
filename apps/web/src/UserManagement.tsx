@@ -18,7 +18,7 @@ type StaffRole='user'|'manager'|'admin';
 const roleLabels:Record<StaffRole,string>={user:'Standard User',manager:'Manager',admin:'Admin'};
 type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;role?:StaffRole;modules:string[];
   tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;product_access?:ProductFlags;active:boolean;password_pending:boolean;self:boolean;last_login:string|null;
-  reporting_manager?:string|null};
+  reporting_manager?:string|null;can_manage_reporting_lines?:boolean};
 type Mode={action:'create'}|{action:'update'|'reset'|'activate'|'deactivate';member:Member};
 
 function strongPassword() {
@@ -52,6 +52,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
   },[db,organization,revision]);
   const rows=users?.filter(member=>[member.name,member.email,member.designation,member.region].some(value=>
     value?.toLowerCase().includes(search.trim().toLowerCase())));
+  const canManageReportingLines=users?.some(member=>member.self&&member.can_manage_reporting_lines);
   function start(next:Mode){setMode(next);setError('');setNotice('');}
   async function save(body:Record<string,unknown>) {
     if(!mode||pending.current)return;
@@ -94,7 +95,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         <td>{member.last_login?dateTime(member.last_login):'—'}</td>
         <td><div className="lead-actions">
           <button className="secondary" type="button" onClick={()=>start({action:'update',member})}>Edit Permissions</button>
-          {member.active&&!member.self&&<button className="secondary" type="button" onClick={()=>{
+          {canManageReportingLines&&member.active&&!member.self&&<button className="secondary" type="button" onClick={()=>{
             setFinancialError('');setReportingMember(member);
           }}>Reporting Manager</button>}
           {!member.admin&&member.modules.includes('tenders')&&<button className="secondary" type="button" onClick={()=>{
@@ -121,7 +122,10 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
         try{
           const result=await db.rpc('change_staff_scope',{p_org:organization,p_action:'set_manager',
             p_subject:reportingMember.id,p_target:target,p_key:crypto.randomUUID()});
-          if(result.error){setFinancialError(result.error.message);return;}
+          if(result.error){
+            setFinancialError(result.error.code==='42501'?'Reporting line access or staff eligibility changed. Reopen User Management and try again.':result.error.message);
+            return;
+          }
           setReportingMember(undefined);setNotice('Reporting line saved.');refresh(value=>value+1);
         }catch{setFinancialError('Unable to confirm the reporting line.');}
         finally{pending.current=false;setBusy(false);}
