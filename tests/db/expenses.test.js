@@ -318,15 +318,14 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     }
     await as(manager);
     const roleAccess=(await db.query('select public.workspace_access($1) as result',[org])).rows[0].result;
-    assert.deepEqual(roleAccess.modules,['leads','customers','expenses']);
-    assert.deepEqual(roleAccess.permissions,['account.read','lead.read']);
+    assert.ok(['leads','customers','expenses'].every(module=>roleAccess.modules.includes(module)));
+    assert.deepEqual(roleAccess.permissions,['account.create','account.read','lead.create','lead.read']);
     assert.deepEqual((await db.query('select id from public.accounts where id=any($1::uuid[])',[[ids.teamAccount,ids.otherAccount]])).rows,[{id:ids.teamAccount}]);
     assert.deepEqual((await db.query('select id from public.leads where id=any($1::uuid[])',[[ids.teamLead,ids.otherLead]])).rows,[{id:ids.teamLead}]);
     const customers=(await db.query("select public.read_customer_master($1,'{}',null) as result",[org])).rows[0].result;
     assert.deepEqual(customers.rows.map(row=>row.id),[ids.teamAccount]);
-    assert.equal(customers.can_create,false);
-    await assert.rejects(db.query("select public.create_intake_record($1,$2,'account',$3)",[org,randomUUID(),{name:'Synthetic denied',account_type:'Hospital'}]),/read-only/i);
-    await assert.rejects(db.query("select public.command_lead_management($1,'edit',$2,$3)",[org,randomUUID(),{id:ids.teamLead}]),/read-only/i);
+    assert.equal(customers.can_create,true);
+    await assert.rejects(db.query("select public.command_lead_management($1,'edit',$2,$3)",[org,randomUUID(),{id:ids.teamLead}]),{code:'PT404'});
     assert.ok((await workspace()).records.every(row=>row.owner_id===manager.member));
     await assert.rejects(perform('finance_approve',bulkClaim,{allowances:['20','10']}),/administrator|unavailable/i);
     const managerDraft=await cmd('log_expense',entryDraft);
@@ -361,8 +360,9 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
       return db.query("select public.admin_workspace_staff($1,$2,'update',$3,null,$4) as result",
         [org,senior.user,manager.member,{name:'Synthetic Manager',role:'manager',admin:false,modules}]);
     };
-    const managerModules=['leads','customers','expenses','attendance','field_visits','follow_ups'];
-    await saveManager([...managerModules,'dashboard','visit_planner']);
+    const managerModules=['attendance','customers','dashboard','demonstrations','expenses','field_visits',
+      'follow_ups','leads','products','tenders','visit_planner'];
+    await saveManager(managerModules);
     await db.exec('reset role');
     // A Manager and an inactive employee on the reporting line must still be excluded.
     await db.query('insert into public.member_roles(organization_id,membership_id,role_id,effective_from) values ($1,$2,$3,now())',
@@ -386,9 +386,11 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     for (const kind of ['attendance_session','visit','task']) {
       const report=await field(kind);
       assert.deepEqual(report.team.map(record=>record.id),[owner.member]);
-      assert.deepEqual(new Set(report.rows.map(record=>record.owner_id)),new Set([owner.member]));
-      assert.equal(report.can_create,false);
-      assert.equal(report.can_update,false);
+      assert.ok(report.rows.some(record=>record.owner_id===owner.member));
+      assert.ok(report.rows.every(record=>[owner.member,manager.member].includes(record.owner_id)));
+      assert.equal(report.can_create,true);
+      assert.equal(report.can_update,true);
+      assert.equal(report.team_read_only,true);
       await assert.rejects(field(kind,{owner:finance.member}),{code:'42501'});
       await assert.rejects(field(kind,{},otherOrg),{code:'42501'});
     }
@@ -401,6 +403,43 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     assert.equal(dailyReport.can_review,false);
     assert.deepEqual((await db.query('select id from public.accounts where id=any($1::uuid[])',[[ids.teamAccount,ids.otherAccount]])).rows,[{id:ids.teamAccount}]);
     assert.deepEqual((await db.query('select id from public.leads where id=any($1::uuid[])',[[ids.teamLead,ids.otherLead]])).rows,[{id:ids.teamLead}]);
+
+    const createOrEdit = async (workspace,action,input) => (await db.query(
+      'select '+(workspace==='lead'?'public.command_lead_management':'public.command_customer_master')+'($1,$2,$3,$4) as result',
+      [org,action,randomUUID(),input])).rows[0].result;
+    const customerFields={name:'Synthetic Manager customer',category:'Hospital',status:'Active'};
+    const ownCustomer=await createOrEdit('customer','create',{fields:customerFields});
+    const ownLead=await createOrEdit('lead','create',{fields:{customer:'Synthetic Manager lead',account:ownCustomer.id,
+      source:'hospital_visit',routing:'self',missing_contact_reason:'Synthetic contact pending'}});
+    assert.deepEqual((await db.query('select id from public.accounts where id=$1',[ownCustomer.id])).rows,[{id:ownCustomer.id}]);
+    assert.deepEqual((await db.query('select id from public.leads where id=$1',[ownLead.id])).rows,[{id:ownLead.id}]);
+    await createOrEdit('lead','activity',{id:ownLead.id,version:ownLead.version,kind:'Note',summary:'Synthetic personal follow-up'});
+    const customerVersion=(await db.query('select master_version from public.accounts where id=$1',[ownCustomer.id])).rows[0].master_version;
+    await createOrEdit('customer','edit',{id:ownCustomer.id,version:customerVersion,fields:{...customerFields,city:'Synthetic City'}});
+    await assert.rejects(createOrEdit('customer','edit',{id:ids.teamAccount,version:0,fields:customerFields}),{code:'PT404'});
+    await assert.rejects(createOrEdit('lead','activity',{id:ids.teamLead,version:0,kind:'Note',summary:'Synthetic denied'}),{code:'PT404'});
+    await assert.rejects(db.query("select public.log_customer_activity($1,$2,$3,'Note','Synthetic denied')",[org,ids.teamAccount,randomUUID()]),{code:'42501'});
+    await assert.rejects(createOrEdit('customer','contact_create',{fields:{name:'Synthetic denied',account:ids.teamAccount},links:[{account:ids.teamAccount}]}),{code:'PT404'});
+
+    const fieldAction = async (kind,action,input) => (await db.query('select public.field_command($1,$2,$3,$4,$5) as result',
+      [org,kind,action,randomUUID(),input])).rows[0].result;
+    const startTime=today+'T09:30:00+05:30';
+    const ownAttendance=await fieldAction('attendance_session','start',{work_mode:'Field Work',exception:'Synthetic indoor attendance'});
+    assert.ok((await field('attendance_session')).rows.some(row=>row.id===ownAttendance.id&&row.owner_id===manager.member));
+    const visitInput={account:ownCustomer.id,title:'Synthetic personal visit',purpose:'Other',priority:'Medium'};
+    const ownPlan=await fieldAction('visit_plan','create',{...visitInput,starts_at:startTime,ends_at:today+'T10:00:00+05:30'});
+    assert.ok((await field('visit_plan')).rows.some(row=>row.id===ownPlan.id&&row.owner_id===manager.member));
+    const ownVisit=await fieldAction('visit','start',{...visitInput,exception:'Synthetic indoor visit'});
+    assert.ok((await field('visit')).rows.some(row=>row.id===ownVisit.id&&row.owner_id===manager.member));
+    const taskInput={title:'Synthetic personal task',starts_at:startTime,task_type:'Customer Call',priority:'Medium'};
+    const ownTask=await fieldAction('task','create',taskInput);
+    const taskRows=(await field('task')).rows;
+    const ownTaskRow=taskRows.find(row=>row.id===ownTask.id);
+    assert.equal(ownTaskRow.owner_id,manager.member);
+    await fieldAction('task','complete',{id:ownTask.id,version:ownTaskRow.version,reason:'Synthetic completed'});
+    const teamTask=taskRows.find(row=>row.owner_id===owner.member);
+    await assert.rejects(fieldAction('task','complete',{id:teamTask.id,version:teamTask.version}),{code:'PT404'});
+    await assert.rejects(fieldAction('task','create',{...taskInput,owner:owner.member}),{code:'42501'});
 
     await saveManager(managerModules.filter(module=>module!=='attendance'));
     await as(manager);

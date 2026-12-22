@@ -43,7 +43,7 @@ export function TaskCards({rows,workspace,now,edit,start,starting}:{rows:Entry[]
   return <ul className="field-task-list">{rows.map(entry=>{
     const overdue=taskOverdue(entry,now);
     const open=taskOpen(entry);
-    const actionable=open&&workspace.can_update;
+    const actionable=open&&workspace.can_update&&(!workspace.team_read_only||entry.owner_id===workspace.actor);
     const priority=entry.details.priority??'Medium';
     const related=entry.related_name??entry.account_name;
     const pending=starting===entry.id;
@@ -159,7 +159,7 @@ export function VisitRecords({rows,workspace,db,org,now,edit}:{rows:Entry[];work
               onClick={()=>edit({action:'finish',entry})}>Check Out</button>:
               <button type="button" className="secondary" aria-expanded={details===entry.id}
                 onClick={()=>setDetails(details===entry.id?'':entry.id)}>View Details</button>}
-            {!own&&entry.status==='Pending Review'&&workspace.can_update&&
+            {!own&&entry.status==='Pending Review'&&workspace.can_update&&!workspace.team_read_only&&
               <button type="button" className="secondary" onClick={()=>edit({action:'review_location',entry})}>Review Location Exception</button>}
           </div>
         </div>

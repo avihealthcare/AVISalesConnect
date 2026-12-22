@@ -13,13 +13,12 @@ export const moduleGroups=[
   {name:'Catalog & Sales',modules:[['products','Product Catalogue'],['tenders','Tenders'],['demonstrations','Demonstrations']]},
 ] as const;
 const allModules=moduleGroups.flatMap(group=>group.modules.map(([id])=>id));
-const managerModules=new Set(['leads','customers','expenses','attendance','field_visits','follow_ups']);
 const labels:ReadonlyMap<string,string>=new Map(moduleGroups.flatMap(group=>group.modules.map(([id,name])=>[id,name] as const)));
 type StaffRole='user'|'manager'|'admin';
 const roleLabels:Record<StaffRole,string>={user:'Standard User',manager:'Manager',admin:'Admin'};
 type Member={id:string;name:string;email:string|null;designation:string|null;region:string|null;admin:boolean;role?:StaffRole;modules:string[];
   tender_financials?:boolean;expense_finance?:boolean;demo_service?:boolean;product_access?:ProductFlags;active:boolean;password_pending:boolean;self:boolean;last_login:string|null;
-  reporting_manager?:string|null;can_manage_reporting_lines?:boolean;manager_team_policy?:boolean};
+  reporting_manager?:string|null;can_manage_reporting_lines?:boolean};
 type Mode={action:'create'}|{action:'update'|'reset'|'activate'|'deactivate';member:Member};
 
 function strongPassword() {
@@ -54,7 +53,6 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
   const rows=users?.filter(member=>[member.name,member.email,member.designation,member.region].some(value=>
     value?.toLowerCase().includes(search.trim().toLowerCase())));
   const canManageReportingLines=users?.some(member=>member.self&&member.can_manage_reporting_lines);
-  const managerTeamPolicy=users?.some(member=>member.self&&member.manager_team_policy)??false;
   function start(next:Mode){setMode(next);setError('');setNotice('');}
   async function save(body:Record<string,unknown>) {
     if(!mode||pending.current)return;
@@ -183,7 +181,7 @@ export function UserManagement({db,organization,onChanged}:{db:SupabaseClient<Da
     </LeadDialog>}
     {catalogueMember&&<CatalogueAccess db={db} organization={organization} member={catalogueMember} close={()=>setCatalogueMember(undefined)}
       saved={()=>{setCatalogueMember(undefined);setNotice('Product access updated.');refresh(value=>value+1);onChanged();}}/>}
-    {mode&&<UserEditor mode={mode} managerTeamPolicy={managerTeamPolicy} close={()=>{if(!busy){setMode(undefined);setError('');}}} save={save} busy={busy} error={error}/>}
+    {mode&&<UserEditor mode={mode} close={()=>{if(!busy){setMode(undefined);setError('');}}} save={save} busy={busy} error={error}/>}
   </div>;
 }
 
@@ -213,7 +211,7 @@ function CatalogueAccess({db,organization,member,close,saved}:{db:SupabaseClient
   </LeadDialog>;
 }
 
-function UserEditor({mode,managerTeamPolicy,close,save,busy,error}:{mode:Mode;managerTeamPolicy:boolean;close:()=>void;save:(data:Record<string,unknown>)=>Promise<void>;busy:boolean;error:string}) {
+function UserEditor({mode,close,save,busy,error}:{mode:Mode;close:()=>void;save:(data:Record<string,unknown>)=>Promise<void>;busy:boolean;error:string}) {
   const member='member' in mode?mode.member:undefined;
   const [role,setRole]=useState<StaffRole>(member?.role??(member?.admin?'admin':'user'));
   const admin=role==='admin';
@@ -223,8 +221,7 @@ function UserEditor({mode,managerTeamPolicy,close,save,busy,error}:{mode:Mode;ma
   const details=mode.action==='create'||mode.action==='update';
   const temporary=mode.action==='create'||mode.action==='reset';
   const names={create:'Create New User',update:'Edit Permissions',reset:'Reset Password',activate:'Activate User',deactivate:'Deactivate User'};
-  const allowedModules=role==='manager'&&managerTeamPolicy?allModules.filter(id=>managerModules.has(id)):allModules;
-  const chosen=admin?allModules:modules.filter(id=>allowedModules.some(allowed=>allowed===id));
+  const chosen=admin?allModules:modules;
   function toggle(ids:readonly string[]) {
     setModules(current=>ids.every(id=>current.includes(id))?current.filter(id=>!ids.includes(id)):[...new Set([...current,...ids])]);
   }
@@ -252,16 +249,14 @@ function UserEditor({mode,managerTeamPolicy,close,save,busy,error}:{mode:Mode;ma
         {!details&&!temporary&&<p>{mode.action==='deactivate'?'Deactivate access for':'Restore access for'} {member?.name}?</p>}
       </fieldset>
       {details&&<section><div className="card-heading"><h3>Module Access</h3>
-        <button className="secondary" type="button" disabled={admin||busy} onClick={()=>toggle(allowedModules)}>
-          {allowedModules.every(id=>chosen.includes(id))?'Deselect All Modules':'Select All Modules'}</button></div>
+        <button className="secondary" type="button" disabled={admin||busy} onClick={()=>toggle(allModules)}>
+          {allModules.every(id=>chosen.includes(id))?'Deselect All Modules':'Select All Modules'}</button></div>
         {admin&&<p className="lead-feedback">Admins automatically have full access to all modules and all organizational leads.</p>}
         <div className="user-module-matrix">{moduleGroups.map(group=>{
-          const available=group.modules.filter(([id])=>allowedModules.includes(id));
-          if(!available.length)return null;
-          const ids=available.map(([id])=>id);
+          const ids=group.modules.map(([id])=>id);
           return <fieldset className="customer-360-card" disabled={admin||busy} key={group.name}><legend>{group.name}</legend>
             <button className="secondary" type="button" onClick={()=>toggle(ids)}>{ids.every(id=>chosen.includes(id))?'Deselect All':'Select All'}</button>
-            {available.map(([id,name])=><label className="lead-check" key={id}><input type="checkbox"
+            {group.modules.map(([id,name])=><label className="lead-check" key={id}><input type="checkbox"
               checked={chosen.includes(id)} onChange={()=>toggle([id])}/>{name}</label>)}</fieldset>;
         })}</div>
       </section>}
