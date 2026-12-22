@@ -355,6 +355,62 @@ test('expense workflow pins effective rules, separates approvals and reconciles 
     assert.equal((await perform('finance_approve',pendingClaim,{allowances:['20','10'],reason:'Synthetic approved policy exception',confirm_exceptions:true})).status,
       'Approved for Payment');
     await db.exec('reset role');
+
+    const saveManager = async modules => {
+      await db.exec('reset role; set role service_role');
+      return db.query("select public.admin_workspace_staff($1,$2,'update',$3,null,$4) as result",
+        [org,senior.user,manager.member,{name:'Synthetic Manager',role:'manager',admin:false,modules}]);
+    };
+    const managerModules=['leads','customers','expenses','attendance','field_visits','follow_ups'];
+    await saveManager([...managerModules,'dashboard','visit_planner']);
+    await db.exec('reset role');
+    // A Manager and an inactive employee on the reporting line must still be excluded.
+    await db.query('insert into public.member_roles(organization_id,membership_id,role_id,effective_from) values ($1,$2,$3,now())',
+      [org,finance.member,managerRole]);
+    await db.query('insert into private.reporting_lines(organization_id,member_id,manager_id) values ($1,$2,$4),($1,$3,$4)',
+      [org,finance.member,inactive.member,manager.member]);
+    await db.query('update public.leads set created_by=$1 where (organization_id,id)=($2,$3)',[owner.member,org,ids.otherLead]);
+    for (const [kind,status] of [['attendance_session','Completed'],['visit','Completed'],['task','Pending']]) {
+      for (const employee of [owner,finance,inactive,senior,outsider]) {
+        const tenant=employee===outsider?otherOrg:org;
+        await db.query('select private.field_insert($1,$2,$3,$2,null,null,null,$4,$5,now(),null,$6)',
+          [tenant,employee.member,kind,'Synthetic field record',status,{}]);
+      }
+    }
+    await as(manager);
+    const updatedAccess=(await db.query('select public.workspace_access($1) as result',[org])).rows[0].result;
+    assert.deepEqual(updatedAccess.modules,managerModules);
+    assert.equal(updatedAccess.manager_team_policy,true);
+    const field = async (kind,query={},tenant=org) => (await db.query('select public.field_workspace($1,$2,$3) as result',
+      [tenant,kind,query])).rows[0].result;
+    for (const kind of ['attendance_session','visit','task']) {
+      const report=await field(kind);
+      assert.deepEqual(report.team.map(record=>record.id),[owner.member]);
+      assert.deepEqual(new Set(report.rows.map(record=>record.owner_id)),new Set([owner.member]));
+      assert.equal(report.can_create,false);
+      assert.equal(report.can_update,false);
+      await assert.rejects(field(kind,{owner:finance.member}),{code:'42501'});
+      await assert.rejects(field(kind,{},otherOrg),{code:'42501'});
+    }
+    await assert.rejects(db.query("select public.field_command($1,'visit','acknowledge',$2,$3)",
+      [org,randomUUID(),{owner:owner.member,day:today,feedback:'Synthetic denied'}]),{code:'42501'});
+    await assert.rejects(db.query("select public.field_command($1,'attendance_session','review',$2,$3)",
+      [org,randomUUID(),{id:randomUUID(),status:'Approved'}]),{code:'42501'});
+    const dailyReport=(await db.query('select public.field_report($1,$2,$3) as result',[org,owner.member,today])).rows[0].result;
+    assert.equal(dailyReport.visits,1);
+    assert.equal(dailyReport.can_review,false);
+    assert.deepEqual((await db.query('select id from public.accounts where id=any($1::uuid[])',[[ids.teamAccount,ids.otherAccount]])).rows,[{id:ids.teamAccount}]);
+    assert.deepEqual((await db.query('select id from public.leads where id=any($1::uuid[])',[[ids.teamLead,ids.otherLead]])).rows,[{id:ids.teamLead}]);
+
+    await saveManager(managerModules.filter(module=>module!=='attendance'));
+    await as(manager);
+    assert.deepEqual((await db.query('select public.workspace_access($1) as result',[org])).rows[0].result.modules,
+      managerModules.filter(module=>module!=='attendance'));
+    await assert.rejects(field('attendance_session'),{code:'42501'});
+    assert.ok((await field('visit')).rows.length);
+    await as(manager,randomUUID());
+    await assert.rejects(field('visit'),{code:'42501'});
+    await db.exec('reset role');
     await db.exec('set role anon');
     await assert.rejects(workspace(), /permission denied/i);
   } finally {

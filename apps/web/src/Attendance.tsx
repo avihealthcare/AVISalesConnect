@@ -203,9 +203,9 @@ function csvCell(value: string|number|undefined) {
   return '"'+safe.replaceAll('"','""')+'"';
 }
 
-export function Attendance({db,org,data,view,day,today,setDay,setView,onEdit,now,isAdmin,teamView,toggleTeam,reload,loading,error}:{
+export function Attendance({db,org,data,view,day,today,setDay,setView,onEdit,now,isAdmin,canViewTeam,teamView,toggleTeam,reload,loading,error}:{
   db:FieldDb;org:string;data?:FieldSnapshot;view:string;day:string;today:string;setDay:(day:string)=>void;
-  setView:(view:string)=>void;onEdit:(edit:FieldEdit)=>void;now:number;isAdmin:boolean;teamView:boolean;
+  setView:(view:string)=>void;onEdit:(edit:FieldEdit)=>void;now:number;isAdmin:boolean;canViewTeam:boolean;teamView:boolean;
   toggleTeam:()=>void;reload:()=>void;loading:boolean;error:string;
 }) {
   const [filter,setFilter]=useState('');
@@ -305,9 +305,9 @@ export function Attendance({db,org,data,view,day,today,setDay,setView,onEdit,now
           if(event.target.value){setDay(event.target.value);setPage(1);}
         }}/></label>
         <button className="secondary" type="button" onClick={()=>{setDay(today);setPage(1);}}>Today</button>
-        <button className="secondary avi-with-icon" type="button" onClick={()=>void exportCsv()}
-          disabled={exporting||loading||!filtered.length}><AviIcon name="download"/>{exporting?'Exporting…':'Export CSV'}</button></>}
-        {isAdmin&&<button className="secondary" type="button" onClick={toggleTeam}>{teamView?'My Workday':'Team Attendance'}</button>}
+        {isAdmin&&<button className="secondary avi-with-icon" type="button" onClick={()=>void exportCsv()}
+          disabled={exporting||loading||!filtered.length}><AviIcon name="download"/>{exporting?'Exporting…':'Export CSV'}</button>}</>}
+        {canViewTeam&&<button className="secondary" type="button" onClick={toggleTeam}>{teamView?'My Workday':'Team Attendance'}</button>}
       </div>
     </header>
     {exportError&&<p className="error" role="alert">{exportError}</p>}

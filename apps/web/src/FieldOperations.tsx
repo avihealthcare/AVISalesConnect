@@ -107,8 +107,8 @@ function Report({db,org,day,owner,data,revision,onEdit}:{db:FieldDb;org:string;d
   </section>;
 }
 
-export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,openLead,canLogExpense,quick,onChanged,isAdmin=false}:{db:FieldDb;org:string;kind:FieldKind;
-  overdueFirst?:boolean;initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;isAdmin?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void;onChanged:()=>void}) {
+export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,openLead,canLogExpense,quick,onChanged,isAdmin=false,isTeamManager=false}:{db:FieldDb;org:string;kind:FieldKind;
+  overdueFirst?:boolean;initialPlan?:string;quick?:QuickLaunch;canLogExpense?:boolean;isAdmin?:boolean;isTeamManager?:boolean;onPlan:(id:string)=>void;openLead:(id:string)=>void;onChanged:()=>void}) {
   const [snapshot,setSnapshot]=useState<FieldSnapshot>();
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -125,12 +125,14 @@ export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,ope
     return ()=>media.removeEventListener('change',change);
   },[]);
   const [personalAttendance,setPersonalAttendance]=useState(false);
-  const teamAttendance=kind==='attendance_session'&&isAdmin&&desktop&&!personalAttendance;
-  const [view,setView]=useState(kind==='task'&&overdueFirst?'Overdue Tasks':teamAttendance?attendanceTabs.team:moduleDefault[kind]);
+  const canViewTeamAttendance=kind==='attendance_session'&&(isAdmin&&desktop||isTeamManager);
+  const teamAttendance=canViewTeamAttendance&&!personalAttendance;
+  const [view,setView]=useState(()=>kind==='task'&&overdueFirst?'Overdue Tasks':kind==='task'&&isTeamManager?'Team Tasks':
+    teamAttendance?attendanceTabs.team:moduleDefault[kind]);
   const attendanceView=teamAttendance&&view===attendanceTabs.own?attendanceTabs.team:
     !teamAttendance&&view===attendanceTabs.team?attendanceTabs.own:view;
   const [day,setDay]=useState(indiaDay());
-  const [owner,setOwner]=useState('me');
+  const [owner,setOwner]=useState(isTeamManager&&(kind==='visit'||kind==='task'&&!overdueFirst)?'':'me');
   const [search,setSearch]=useState('');
   const [dateFilter,setDateFilter]=useState('');
   const [starting,setStarting]=useState('');
@@ -218,7 +220,7 @@ export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,ope
       matchesField(search,row.title,row.account_name,row.account_city,row.account_state,row.visit_lead_title,row.site_name,row.contact_name,row.details.provisional_contact,row.details.completion?.meeting_contacts));
   }
   const views=kind==='visit_plan'?['Day','Week','Agenda']:kind==='visit'?['All Visits','Active Check-Ins','Completed','Daily Sales Reports (DSR)',...(snapshot?.can_map?['Map View']:[])]:
-      taskViews.filter(name=>name!=='Team Tasks'||Boolean(snapshot?.team.length));
+      taskViews.filter(name=>name!=='Team Tasks'||isTeamManager||Boolean(snapshot?.team.length));
   const modern=kind!=='attendance_session';
   const visitList=kind==='visit'&&!isReport&&view!=='Map View';
   const shortTabs:Record<string,string>={
@@ -256,7 +258,7 @@ export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,ope
     {message&&<p className="lead-feedback" role="status">{message} {createdLead&&<button className="link" onClick={()=>openLead(createdLead.id)}>View {createdLead.number} →</button>} {canLogExpense&&checkedOutVisit&&<a className="link" href={`/expenses?visit=${checkedOutVisit}`}>+ Log Expense</a>}</p>}
     {actionError&&<p className="error" role="alert">{actionError}</p>}
     {!modern&&<Attendance db={db} org={org} data={snapshot} view={attendanceView} day={day} today={today}
-      setDay={setDay} setView={setView} onEdit={setEdit} now={now} teamView={teamAttendance} isAdmin={isAdmin&&desktop}
+      setDay={setDay} setView={setView} onEdit={setEdit} now={now} teamView={teamAttendance} isAdmin={isAdmin&&desktop} canViewTeam={canViewTeamAttendance}
       toggleTeam={()=>{setPersonalAttendance(!personalAttendance);setView(teamAttendance?attendanceTabs.own:attendanceTabs.team);}}
       reload={()=>{refreshRows();onChanged();}} loading={loading} error={error}/>}
     {modern&&<><section className="avi-data-card field-filter-bar" aria-label="Field views">

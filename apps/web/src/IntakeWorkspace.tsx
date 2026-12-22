@@ -326,7 +326,7 @@ export function IntakeWorkspace({ db, signOut, busy }: {
           selectedId={initialName||undefined} navigate={id=>go('demo',id??'')} />}
         {selected?.salesField && selected.permission && permissions?.has(selected.permission)
           && (fieldScreens.has(screen) ? <FieldOperations overdueFirst={initialView==='overdue'} key={organization+screen+initialName} db={db} org={organization}
-            canLogExpense={can('expenses')} isAdmin={access.admin} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
+            canLogExpense={can('expenses')} isAdmin={access.admin} isTeamManager={access.manager_team_policy} onChanged={()=>refreshQueues(value=>value+1)} kind={screen as FieldKind} quick={quick} initialPlan={screen==='visit'?initialName:undefined} onPlan={id=>go('visit',id)} openLead={id=>go('leads',id)}/>
             : <SalesField key={organization + screen} db={db} organization={organization} kind={screen as SalesFieldKind} />)}
         {screen === 'leads' && current && permissions?.has('lead.read') && <LeadWorkspace
           key={organization+initialName+initialView} db={db} organization={organization} membership={current.id} isAdmin={access.admin} canEditOwn={permissions.has('lead.contact')} metrics={consoleMetrics} metricsError={summaryError} refreshMetrics={refreshSummary} notificationsOpen={notificationOpen} closeNotifications={()=>setNotificationOpen(false)} initialName={initialName} initialView={initialView} quick={quick} search={leadSearch} setSearch={setLeadSearch} clearSearch={()=>setLeadSearch('')}
