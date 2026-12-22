@@ -124,7 +124,7 @@ export function FieldOperations({db,org,kind,overdueFirst,initialPlan,onPlan,ope
     media.addEventListener('change',change);
     return ()=>media.removeEventListener('change',change);
   },[]);
-  const [personalAttendance,setPersonalAttendance]=useState(false);
+  const [personalAttendance,setPersonalAttendance]=useState(isTeamManager);
   const canViewTeamAttendance=kind==='attendance_session'&&(isAdmin&&desktop||isTeamManager);
   const teamAttendance=canViewTeamAttendance&&!personalAttendance;
   const [view,setView]=useState(()=>kind==='task'&&overdueFirst?'Overdue Tasks':kind==='task'&&isTeamManager?'Team Tasks':

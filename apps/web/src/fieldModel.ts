@@ -24,7 +24,7 @@ export type Correction={
   id:string;member_id:string;member_name:string;day:string;requested_status:string|null;start_at:string|null;end_at:string|null;
   justification:string;status:string;created_at:string;decided_at:string|null;review:string|null;
 };
-export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;can_map?:boolean;
+export type FieldSnapshot={actor:string;radius:number;can_create:boolean;can_start_visit:boolean;can_update:boolean;can_lead:boolean;can_contact:boolean;can_map?:boolean;team_read_only?:boolean;
   can_attach:boolean;can_download:boolean;team:Option[];rows:Entry[];corrections:Correction[];attendance_since?:string;can_verify_customer?:boolean;attendance_staff?:AttendanceStaff[]|null;attendance_pending_corrections?:number|null};
 export type References={accounts:(Option&{city?:string|null;lat?:number|null;lon?:number|null})[];sites:Site[];contacts:(Option&{role?:string|null})[];leads:Option[];
   products:Option[];related:(Option&{kind:string})[]};

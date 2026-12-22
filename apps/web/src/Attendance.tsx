@@ -376,10 +376,10 @@ export function Attendance({db,org,data,view,day,today,setDay,setView,onEdit,now
             <p>{item.requested_status??'Punch time correction'} · {istTime(item.start_at)} → {istTime(item.end_at)}</p>
             <p>{item.justification}</p>{item.review&&<p>{item.review}</p>}</div>
           <div><Badge tone={item.status==='Pending'?'warning':item.status==='Approved'?'success':undefined}>{item.status}</Badge>
-            {data.can_update&&item.member_id!==data.actor&&item.status==='Pending'&&
+            {data.can_update&&!data.team_read_only&&item.member_id!==data.actor&&item.status==='Pending'&&
               <button className="secondary" type="button" onClick={()=>onEdit({action:'review',correction:item})}>Review</button>}</div>
         </li>)}</ul>
-        {data.can_update&&allRows.some(row=>row.owner_id!==data.actor&&row.status==='Pending Review')&&
+        {data.can_update&&!data.team_read_only&&allRows.some(row=>row.owner_id!==data.actor&&row.status==='Pending Review')&&
           <div className="attendance-exceptions"><h3>Attendance location exceptions</h3>
             <ul className="field-records">{allRows.filter(row=>row.owner_id!==data.actor&&row.status==='Pending Review').map(entry=>
               <li className="field-record" key={entry.id}><strong>{entry.owner_name} · {dateTime(entry.planned_at)} IST</strong>
