@@ -664,6 +664,10 @@ function updatedLabel(value:string) {
   return `Updated ${Math.floor(minutes/1440)}d ago`;
 }
 
+function assignedTo(ownerName: string | null) {
+  return ownerName ? `Assigned to ${ownerName}` : 'Unassigned';
+}
+
 function MobileLeadCards({listing,open,logVisit,remove}:{
   listing:Workspace;open:(id:string)=>void;remove?:(row:LeadRow)=>void;logVisit?:(lead:NonNullable<QuickLaunch['lead']>)=>void;
 }) {
@@ -687,6 +691,7 @@ function MobileLeadCards({listing,open,logVisit,remove}:{
         {row.equipment.map(({model,quantity},index)=><li key={index}>{model} × {quantity}</li>)}
       </ul> : fallbackEquipment && <p className="lead-mobile-requirement">{fallbackEquipment}</p>}
       <p className="lead-mobile-meta">{[row.number, label(listing,'source',row.source), updatedLabel(row.updated_at)].map(cleanLeadText).filter(Boolean).join(' • ')}</p>
+      <p className="lead-mobile-meta">{assignedTo(row.owner_name)}</p>
       <div className="lead-mobile-card-actions">
         {phone?<a href={`tel:${phone}`}>{callLabel}</a>:<button type="button" disabled>{callLabel}</button>}
         {whatsapp?<a href={whatsapp} target="_blank" rel="noopener noreferrer">{whatsappLabel}</a>:<button type="button" disabled>{whatsappLabel}</button>}
@@ -720,7 +725,11 @@ function LeadTable({ listing, selected, toggle, toggleAll, open, editable, quick
       return <tr key={row.id} onClick={event=>{if(!(event.target as Element).closest('button,a,input,summary,details'))open(row.id);}}>
         <td><div className="lead-table-name">
           {listing.can_manage&&<input type="checkbox" aria-label={`Select ${row.number}`} checked={selected.some(item=>item.id===row.id)} onChange={()=>toggle(row)}/>}
-          <div><button className="link lead-customer" type="button" onClick={()=>open(row.id)}>{row.customer}</button><small>{row.number}</small></div>
+          <div>
+            <button className="link lead-customer" type="button" onClick={()=>open(row.id)}>{row.customer}</button>
+            <small>{row.number}</small>
+            <small>{assignedTo(row.owner_name)}</small>
+          </div>
         </div></td>
         <td>{row.contact&&<strong>{row.contact}</strong>}
           <small>{[row.designation,row.city||row.state].filter(Boolean).join(' · ')||'—'}</small></td>
