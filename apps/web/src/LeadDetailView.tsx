@@ -1,13 +1,14 @@
 import {useWorkspaceRead} from './AuthContext';
 import { FieldLinkedRecords } from './FieldLinkedRecords';
 import { DemoHistory } from './DemoHistory';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '../../../packages/domain/database.types';
 import { telephone, waLink } from './customerModel';
 import { RecordFiles } from './RecordFiles';
 import { cardExtras } from './visitingCardModel';
 import { LeadDialog } from './LeadEditor';
+import { LeadShareDialog } from './LeadShareDialog';
 import { AviIcon } from './AviIcon';
 import { addDays, indiaDay, type Entry, type FieldSnapshot } from './fieldModel';
 import type { Demonstration } from './demoModel';
@@ -265,6 +266,8 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   const [logging, setLogging] = useState(startCall);
   const [activityPreset,setActivityPreset]=useState(startCall?'Call':'');
   const [nextAction,setNextAction]=useState(false);
+  const [sharing,setSharing]=useState(false);
+  const shareTrigger=useRef<HTMLButtonElement>(null);
   const phone=telephone(data.mobile??data.contact_route);
   const email=data.email??(data.contact_route?.includes('@')?data.contact_route:undefined);
   const whatsapp=waLink(data.mobile??data.contact_route);
@@ -313,6 +316,9 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
   const nextDate=taskComesFirst?nextTask.planned_at:data.next_action_due_at;
   const nextTitle=taskComesFirst?nextTask.title:data.next_action??(nextDate?'Follow-up':'No follow-up planned');
   const ownerInitials=owner.split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase();
+  const shareButton=<button ref={shareTrigger} className="secondary avi-with-icon" type="button" onClick={()=>setSharing(true)}>
+    <AviIcon name="message"/>Share Lead
+  </button>;
 
   return <>
     {desktop?<button className="link lead-back" type="button" onClick={back}>← Back to leads</button>:
@@ -337,6 +343,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
             <span className="lead-owner-chip"><span aria-hidden="true">{ownerInitials}</span>{owner}</span>
           </div>
         </div><div className="lead-actions lead-desktop-actions">
+          {shareButton}
           {lead.can_edit&&<button className="secondary" type="button" onClick={()=>beginActivity('Call')}>Log Call</button>}
           {schedule&&scheduleVisit&&<button className="secondary" type="button" onClick={scheduleVisit}>Schedule Visit</button>}
           {lead.can_edit&&<button className="secondary" type="button" onClick={()=>edit()}>Edit Lead</button>}
@@ -464,6 +471,7 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
       <div className="lead-actions">
         {lead.can_edit && <button className="secondary" type="button" onClick={()=>edit()}>Edit Lead</button>}
         {lead.can_edit && (!isClosed || lead.can_reopen) && <button type="button" onClick={()=>changeStage()}>{isClosed ? 'Reopen Lead' : 'Change Stage'}</button>}
+        {shareButton}
       </div>
       <div className="avi-lead-work">
         <div><span>Next Action</span><strong>{nextTitle}</strong>
@@ -532,6 +540,10 @@ export function LeadDetailView({ db, organization, lead, workspace, tab: activeT
       {tab === 'Documents' && <><h2>Documents</h2>
         {documents}</>}
     </section>}
+    {sharing&&<LeadShareDialog lead={lead} workspace={workspace} onClose={()=>{
+      setSharing(false);
+      requestAnimationFrame(()=>shareTrigger.current?.focus());
+    }}/>}
     {nextAction&&schedule&&<LeadDialog title="Schedule Follow-up" onClose={()=>setNextAction(false)}>
       <form className="lead-form" onSubmit={event=>{
         event.preventDefault();

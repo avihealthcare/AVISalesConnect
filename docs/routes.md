@@ -5,6 +5,7 @@ Routes are a design outline, not implemented screens. All require an active auth
 - /sign-in and /recovery: invite-based access and recovery
 - /: scoped home and dashboard
 - /leads and /leads/:id: shared intake, review, activities and conversion; source is a filter
+  - Share Lead opens an editable WhatsApp message preview within the selected lead on desktop and mobile.
 - /customers and /customers/:id: accounts, sites and contacts
 - /opportunities and /opportunities/:id: sales stages and evidence
 - /activities and /field: tasks, attendance, plans and visits
