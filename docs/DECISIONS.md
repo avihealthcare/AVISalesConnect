@@ -124,3 +124,7 @@ Visit check-in and checkout both request a fresh high-accuracy fix. Coordinates 
 The user retired the standalone Opportunities and Reports experiences. Legacy URLs redirect to the dashboard, and workspace grants, dashboard widgets and customer and lead actions follow that change. Historical opportunity data, lead lifecycle and linked evidence stay in place. Daily Sales Reports and expense analytics remain available through their own modules.
 
 Catalogue sorting and selected-list starting prices run inside the existing permission-scoped catalogue read. A starting price is the least currently effective unit price from the selected list, using the list currency. Mixed-currency table results sort by currency and then amount. Demonstration submission uses the existing request and submit transitions in one transaction, retaining both events and independent approval.
+
+### 2026-12-24 — WhatsApp lead summaries
+
+AVI requested a Share Lead action on desktop and mobile. Prepare an editable message from the selected lead's scoped detail. Include the lead ID, organization, location, contact, equipment and quantities, requirement, stage, priority, source, assignee and scheduled follow-up details where available. The initial draft excludes commercial values, general notes, activity history, private files and record URLs. Keep the draft in the dialog. The user can copy it or open WhatsApp to choose a recipient and send it. The separate customer-chat action remains available.

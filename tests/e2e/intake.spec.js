@@ -101,6 +101,35 @@ test('staff signs in by email and saves a linked customer and lead', async ({ pa
   }
   await edit.getByRole('button', { name: 'Save Lead',exact:true }).click();
   await expect(edit).toHaveCount(0);
+  if (info.project.name === 'desktop') {
+    await expect(page.getByRole('list', { name: 'Equipment summary' })).toContainText('Synthetic monitor');
+  }
+  await page.evaluate(() => {
+    window.open = (url, target, features) => {
+      window.__aviLeadShare = { url, target, features };
+      return null;
+    };
+  });
+  await page.getByRole('button', { name: 'Share Lead', exact: true }).click();
+  const share = page.getByRole('dialog', { name: 'Share Lead on WhatsApp' });
+  const preview = share.getByLabel('Message preview');
+  await expect(preview).toHaveValue(/Synthetic Inquiry[\s\S]+inquiry@example\.invalid[\s\S]+IndiaMART/);
+  const summary = await preview.inputValue();
+  expect(summary).not.toContain('Synthetic referral notes');
+  if (info.project.name === 'desktop') {
+    expect(summary).toContain('• Synthetic warmer × 2\n• Synthetic monitor × 3');
+    expect(summary).toContain('Confirm the demonstration date');
+  }
+  const message = summary.replace('inquiry@example.invalid', 'Sales team & 🏥');
+  await preview.fill(message);
+  await share.getByRole('button', { name: 'Open WhatsApp' }).click();
+  const handoff = await page.evaluate(() => window.__aviLeadShare);
+  const url = new URL(handoff.url);
+  expect(url.origin + url.pathname).toBe('https://wa.me/');
+  expect(url.searchParams.get('text')).toBe(message);
+  expect(handoff.features).toBe('noopener,noreferrer');
+  await share.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(page.getByRole('button', { name: 'Share Lead', exact: true })).toBeFocused();
   expect(pageErrors).toEqual([]);
   if (info.project.name === 'desktop') {
     await page.getByRole('button',{name:'Equipment & Quotes',exact:true}).click();
