@@ -382,10 +382,11 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     const batchPayload = leadPayload(name => ({
       ...cells, prospect_name:'Synthetic qualified import', external_reference:'SYN-QUALIFIED-IMPORT',
     })[name] || null, ['csv']);
-    assert.throws(() => applyLeadImportOptions(batchPayload,m3,true), /next action or follow-up/);
+    const qualifiedStage = {code:'qualified',behavior:'qualified'};
+    assert.throws(() => applyLeadImportOptions(batchPayload,m3,qualifiedStage), /next action or follow-up/);
     const qualifiedImport = applyLeadImportOptions({
       ...batchPayload, fields:{...batchPayload.fields,next_action:'Confirm requirements'},
-    },m3,true);
+    },m3,qualifiedStage);
     await assert.rejects(leadCommand('create',{
       ...qualifiedImport, fields:{...qualifiedImport.fields,owner:m2},
     }),{code:'22023'});
@@ -397,6 +398,22 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal(qualifiedReadBack.owner,m3);
     assert.equal(qualifiedReadBack.data.next_action,'Confirm requirements');
     assert.ok(qualifiedReadBack.timeline.some(event => event.kind==='Assignment'));
+    const importCatalog = (await leadRead()).catalog.filter(item=>item.kind==='stage'&&item.active);
+    assert.ok(importCatalog.some(item=>item.code==='custom_wave'));
+    for (const stage of importCatalog) {
+      const input = applyLeadImportOptions({
+        ...batchPayload,
+        fields:{...batchPayload.fields,external_reference:'SYN-IMPORT-'+stage.code,next_action:'Review imported requirement'},
+      },m3,stage,'price','Historical closure');
+      const saved = await leadCommand('create',input);
+      const fetched = await leadRead({},saved.id);
+      assert.equal(fetched.data.sales_stage,stage.code);
+      assert.equal(fetched.owner,m3);
+      if (stage.behavior==='lost') assert.equal(fetched.data.loss_reason,'price');
+      if (stage.behavior==='closed') assert.match(fetched.data.description,/Historical closure/);
+    }
+    assert.throws(()=>applyLeadImportOptions(batchPayload,m3,{code:'lost',behavior:'lost'}),/lost lead reason/);
+    assert.throws(()=>applyLeadImportOptions(batchPayload,m3,{code:'not_qualified',behavior:'closed'}),/closure reason/);
     const customerRead=(query={},id=null,org=o1)=>db.query(
       'select public.read_customer_master($1,$2,$3) as result',[org,query,id]).then(result=>result.rows[0].result);
     const customerWrite=(action,input,key=crypto.randomUUID())=>db.query(

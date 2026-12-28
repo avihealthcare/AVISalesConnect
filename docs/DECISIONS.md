@@ -128,3 +128,5 @@ Catalogue sorting and selected-list starting prices run inside the existing perm
 ### 2026-12-24 — WhatsApp lead summaries
 
 AVI requested a Share Lead action on desktop and mobile. Prepare an editable message from the selected lead's scoped detail. Include the lead ID, organization, location, contact, equipment and quantities, requirement, stage, priority, source, assignee and scheduled follow-up details where available. The initial draft excludes commercial values, general notes, activity history, private files and record URLs. Keep the draft in the dialog. The user can copy it or open WhatsApp to choose a recipient and send it. The separate customer-chat action remains available.
+
+2026-12-28 — Standard Leads import now offers every active organization sales stage to users with lead management access. Stage behavior controls qualification checks, loss reasons and closure explanations. Custom stages use the same rules. The existing audited create command remains authoritative for authorization and stage availability. Batch settings are frozen after the first save attempt. No schema or permission migration is required.

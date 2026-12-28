@@ -181,3 +181,7 @@ Retain the ownership relation, audit events and legacy site records when reverti
 ### Catalogue and demonstration refresh
 
 On an authorized rollout, apply `20261208073503_catalogue_and_demo_experience.sql` before publishing the frontend. Verify the user-management module registry and worker accept the current modules, test old bookmarks, and check the catalogue with an allowed and a restricted list. On a synthetic customer, request a demo from an active product, confirm both lifecycle events, and approve as an independent authorized reviewer using an available serial. If the frontend needs a rollback, the new catalogue query parameters and request flag are optional, so older callers can still use their existing contracts. Restore retired flags only through a reviewed forward change with verified prior grants.
+
+### Standard Leads initial stages
+
+After uploading a Standard Leads file, authorized lead managers can select any active sales stage and an eligible assignee. Qualified-behavior stages require a requirement or product and a next action or follow-up date on each row. Lost stages require a configured loss reason for the batch. Closed stages require a closure explanation, retained in each lead description. Review row issues before saving. Retry a paused preview with its original settings. New uploads reset to New Inquiry and self-assignment.

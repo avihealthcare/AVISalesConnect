@@ -49,9 +49,9 @@ async function requestKey(input: unknown) {
   return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
 }
 
-export function LeadImport({ db, organization, sources, staff, qualifiedStage, onSaved }: {
+export function LeadImport({ db, organization, sources, staff, stages = [], lossReasons = [], onSaved }: {
   db: SupabaseClient<Database>; organization: string; sources:string[]; staff?:Person[];
-  qualifiedStage?:Option; onSaved: () => void;
+  stages?:Option[]; lossReasons?:Option[]; onSaved: () => void;
 }) {
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [message, setMessage] = useState('');
@@ -59,17 +59,21 @@ export function LeadImport({ db, organization, sources, staff, qualifiedStage, o
   const [fileLabel,setFileLabel] = useState('CSV');
   const [busy, setBusy] = useState(false);
   const [owner, setOwner] = useState('');
-  const [qualify, setQualify] = useState(false);
+  const [stage, setStage] = useState('new');
+  const [lossReason, setLossReason] = useState('');
+  const [closureReason, setClosureReason] = useState('');
+  const selectedStage = stages.find(item=>item.code===stage);
   const [started, setStarted] = useState(false);
   const committing = useRef(false);
   const unavailable = (owner !== '' && !staff?.some(person => person.id === owner))
-    || (qualify && !qualifiedStage);
+    || (stage !== 'new' && !selectedStage)
+    || (selectedStage?.behavior==='lost' && lossReason !== '' && !lossReasons.some(item=>item.code===lossReason));
   const prepared = rows.map(row => {
-    if (row.issue || row.saved || (!owner && !qualify)) return row;
+    if (row.issue || row.saved || (!owner && stage === 'new')) return row;
     try {
       const payload = row.extended ?? leadPayload(name =>
         name === 'source' ? 'csv' : row.input[name as keyof LeadInput] ?? null, sources);
-      return {...row, extended:applyLeadImportOptions(payload, owner, qualify)};
+      return {...row, extended:applyLeadImportOptions(payload, owner, selectedStage, lossReason, closureReason)};
     } catch (error) {
       return {...row, issue:(error as Error).message};
     }
@@ -81,7 +85,9 @@ export function LeadImport({ db, organization, sources, staff, qualifiedStage, o
     setRows([]);
     setStarted(false);
     setOwner('');
-    setQualify(false);
+    setStage('new');
+    setLossReason('');
+    setClosureReason('');
     setMessage('');
     setInvalidFile(false);
     if (!file) return;
@@ -186,16 +192,23 @@ export function LeadImport({ db, organization, sources, staff, qualifiedStage, o
     {rows.length > 0 && <>
       {staff&&<fieldset>
         <legend>Import options for this file</legend>
-        <label>Assign leads to<select value={owner} disabled={busy||started} onChange={event=>setOwner(event.target.value)}>
+        <label>Assign leads to<select aria-label="Assign leads to" value={owner} disabled={busy||started} onChange={event=>setOwner(event.target.value)}>
           <option value="">Me (signed-in importer)</option>
           {staff.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}
         </select></label>
-        {qualifiedStage&&<label>Initial sales stage<select value={qualify?'qualified':'new'} disabled={busy||started}
-          onChange={event=>setQualify(event.target.value==='qualified')}>
-          <option value="new">New Inquiry</option>
-          <option value="qualified">{qualifiedStage.label}</option>
+        {stages.length>0&&<label>Initial sales stage<select aria-label="Initial sales stage" value={stage} disabled={busy||started}
+          onChange={event=>{setStage(event.target.value);setLossReason('');setClosureReason('');}}>
+          {!stages.some(item=>item.code==='new')&&<option value="new">New Inquiry</option>}
+          {stages.map(item=><option key={item.code} value={item.code}>{item.label}</option>)}
         </select></label>}
-        {qualify&&<p>Each row needs a requirement or product and a next action or follow-up date.</p>}
+        {selectedStage?.behavior==='qualified'&&<p>Each row needs a requirement or product and a next action or follow-up date.</p>}
+        {selectedStage?.behavior==='lost'&&<label>Lost lead reason<select aria-label="Lost lead reason" value={lossReason} disabled={busy||started}
+          onChange={event=>setLossReason(event.target.value)}>
+          <option value="">Select reason</option>
+          {lossReasons.map(item=><option key={item.code} value={item.code}>{item.label}</option>)}
+        </select></label>}
+        {selectedStage?.behavior==='closed'&&<label>Closure reason<textarea value={closureReason} maxLength={1000}
+          disabled={busy||started} onChange={event=>setClosureReason(event.target.value)}/></label>}
       </fieldset>}
       {unavailable&&<p role="alert">The selected assignee or stage is no longer available.</p>}
       <div className="table-scroll"><table><thead><tr><th scope="col">Row</th><th scope="col">Lead</th><th scope="col">Contact / product</th><th scope="col">Review</th></tr></thead>
