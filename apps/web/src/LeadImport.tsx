@@ -1,9 +1,10 @@
-import { useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {downloadFile,readLeadWorkbook} from './spreadsheets';
 import type { Database } from '../../../packages/domain/database.types';
 
-import {leadColumns,leadPayload,leadTemplate} from './leadSheet';
+import {applyLeadImportOptions,leadColumns,leadPayload,leadTemplate} from './leadSheet';
+import {commandError, type Option, type Person} from './leadModel';
 const fields = ['prospect_name', 'received_at', 'contact_route', 'missing_contact_reason', 'requirement_text'] as const;
 const template = fields.join(',') + '\r\n';
 type LeadInput = Record<typeof fields[number], string | null> & { source: 'CSV' };
@@ -48,19 +49,39 @@ async function requestKey(input: unknown) {
   return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
 }
 
-export function LeadImport({ db, organization, sources, onSaved }: {
-  db: SupabaseClient<Database>; organization: string; sources:string[]; onSaved: () => void;
+export function LeadImport({ db, organization, sources, staff, qualifiedStage, onSaved }: {
+  db: SupabaseClient<Database>; organization: string; sources:string[]; staff?:Person[];
+  qualifiedStage?:Option; onSaved: () => void;
 }) {
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [message, setMessage] = useState('');
   const [invalidFile, setInvalidFile] = useState(false);
   const [fileLabel,setFileLabel] = useState('CSV');
   const [busy, setBusy] = useState(false);
-  const ready = rows.filter(row => !row.issue && !row.saved).length;
+  const [owner, setOwner] = useState('');
+  const [qualify, setQualify] = useState(false);
+  const [started, setStarted] = useState(false);
+  const committing = useRef(false);
+  const unavailable = (owner !== '' && !staff?.some(person => person.id === owner))
+    || (qualify && !qualifiedStage);
+  const prepared = rows.map(row => {
+    if (row.issue || row.saved || (!owner && !qualify)) return row;
+    try {
+      const payload = row.extended ?? leadPayload(name =>
+        name === 'source' ? 'csv' : row.input[name as keyof LeadInput] ?? null, sources);
+      return {...row, extended:applyLeadImportOptions(payload, owner, qualify)};
+    } catch (error) {
+      return {...row, issue:(error as Error).message};
+    }
+  });
+  const ready = prepared.filter(row => !row.issue && !row.saved).length;
 
   async function preview(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     setRows([]);
+    setStarted(false);
+    setOwner('');
+    setQualify(false);
     setMessage('');
     setInvalidFile(false);
     if (!file) return;
@@ -125,19 +146,21 @@ export function LeadImport({ db, organization, sources, onSaved }: {
   }
 
   async function commit() {
-    if (busy || !ready) return;
+    if (busy || committing.current || unavailable || !ready) return;
+    committing.current = true;
+    setStarted(true);
     setBusy(true);
     setMessage('');
     let saved = 0;
     try {
-      for (const row of rows.filter(row => !row.issue && !row.saved)) {
+      for (const row of prepared.filter(row => !row.issue && !row.saved)) {
         const result = row.extended ? await db.rpc('command_lead_management',{
           p_org:organization,p_key:await requestKey(row.extended),p_action:'create',p_input:row.extended,
         }) : await db.rpc('create_intake_record', {
           p_org: organization, p_key: await requestKey(row.input), p_kind: 'lead', p_input: row.input,
         });
         if (result.error) {
-          setMessage(`Import paused at ${fileLabel} row ${row.number}. Review your access or retry the remaining rows.`);
+          setMessage(`Import paused at ${fileLabel} row ${row.number}. ${commandError(result.error)}`);
           return;
         }
         saved += 1;
@@ -148,6 +171,7 @@ export function LeadImport({ db, organization, sources, onSaved }: {
       setMessage('The import paused. Retry the remaining rows to resume.');
     } finally {
       if (saved > 0) onSaved();
+      committing.current = false;
       setBusy(false);
     }
   }
@@ -160,10 +184,24 @@ export function LeadImport({ db, organization, sources, onSaved }: {
     <label>CSV or Excel file<input type="file" accept=".csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={preview} /></label>
     {message && <p role={invalidFile ? 'alert' : 'status'}>{message}</p>}
     {rows.length > 0 && <>
+      {staff&&<fieldset>
+        <legend>Import options for this file</legend>
+        <label>Assign leads to<select value={owner} disabled={busy||started} onChange={event=>setOwner(event.target.value)}>
+          <option value="">Me (signed-in importer)</option>
+          {staff.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}
+        </select></label>
+        {qualifiedStage&&<label>Initial sales stage<select value={qualify?'qualified':'new'} disabled={busy||started}
+          onChange={event=>setQualify(event.target.value==='qualified')}>
+          <option value="new">New Inquiry</option>
+          <option value="qualified">{qualifiedStage.label}</option>
+        </select></label>}
+        {qualify&&<p>Each row needs a requirement or product and a next action or follow-up date.</p>}
+      </fieldset>}
+      {unavailable&&<p role="alert">The selected assignee or stage is no longer available.</p>}
       <div className="table-scroll"><table><thead><tr><th scope="col">Row</th><th scope="col">Lead</th><th scope="col">Contact / product</th><th scope="col">Review</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.number}><td>{row.number}</td><td>{row.name}</td><td>{row.extended?.fields.mobile||row.extended?.fields.email||row.input.contact_route} {row.extended?.products[0]?.model}</td><td>{row.saved ? 'Saved' : row.issue ?? 'Ready'}</td></tr>)}</tbody>
+        <tbody>{prepared.map(row => <tr key={row.number}><td>{row.number}</td><td>{row.name}</td><td>{row.extended?.fields.mobile||row.extended?.fields.email||row.input.contact_route} {row.extended?.products[0]?.model}</td><td>{row.saved ? 'Saved' : row.issue ?? 'Ready'}</td></tr>)}</tbody>
       </table></div>
-      <button type="button" disabled={busy || !ready} onClick={commit}>{busy ? 'Importing…' : `Import ${ready} valid ${ready === 1 ? 'row' : 'rows'}`}</button>
+      <button type="button" disabled={busy || unavailable || !ready} onClick={commit}>{busy ? 'Importing…' : `Import ${ready} valid ${ready === 1 ? 'row' : 'rows'}`}</button>
     </>}
   </div>;
 }
