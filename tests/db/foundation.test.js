@@ -289,7 +289,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
       {code:'qr_code_scan',label:'QR Code Scan',active:true},{code:'phone_contacts',label:'Phone Contacts',active:true},
     ]);
     assert.equal(workspace.catalog.filter(entry => entry.kind==='stage').length,16);
-    const {leadPayload}=await import('../../apps/web/src/leadSheet.ts');
+    const {leadPayload,applyLeadImportOptions}=await import('../../apps/web/src/leadSheet.ts');
     const cells={prospect_name:'Synthetic spreadsheet clinic',received_at:'2026-01-01',contact:'Synthetic contact',
       mobile:'9000001223',email:'sheet@example.invalid',department:'NICU',product_model:'Sheet unit',quantity:'3',budget:'24000'};
     const imported=await leadCommand('create',leadPayload(name=>cells[name]||null,['csv']));
@@ -297,6 +297,7 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     assert.equal(readBack.data.department,'NICU');
     assert.equal(readBack.data.email,cells.email);
     assert.equal(Number(readBack.products[0].quantity),3);
+    assert.equal(readBack.data.sales_stage,'new');
     const createInput = { fields:{ customer:'Synthetic lead workflow',source:'indiamart',contact:'Synthetic buyer',
       external_reference:'INQUIRY-001',mobile:'+91 90000 00001',email:'Pilot@Example.invalid',stage:'demo_requested',
       department:'NICU',website:'https://example.invalid',hospital_address:'1 Synthetic Road',pincode:'400001',
@@ -378,6 +379,24 @@ test('foundation enforces tenant, owner, membership and mutation boundaries', as
     await assert.rejects(leadCommand('export',{query:{},format:'csv'}),{code:'42501'});
     await assert.rejects(leadCommand('activity',{id:routed.id,version:routed.version,kind:'Call',summary:'Read-only user'}),{code:'PT404'});
     await db.exec(`select set_config('request.jwt.claim.sub','${u2}',false);`);
+    const batchPayload = leadPayload(name => ({
+      ...cells, prospect_name:'Synthetic qualified import', external_reference:'SYN-QUALIFIED-IMPORT',
+    })[name] || null, ['csv']);
+    assert.throws(() => applyLeadImportOptions(batchPayload,m3,true), /next action or follow-up/);
+    const qualifiedImport = applyLeadImportOptions({
+      ...batchPayload, fields:{...batchPayload.fields,next_action:'Confirm requirements'},
+    },m3,true);
+    await assert.rejects(leadCommand('create',{
+      ...qualifiedImport, fields:{...qualifiedImport.fields,owner:m2},
+    }),{code:'22023'});
+    const qualifiedKey = crypto.randomUUID();
+    const qualifiedLead = await leadCommand('create',qualifiedImport,qualifiedKey);
+    assert.deepEqual(await leadCommand('create',qualifiedImport,qualifiedKey),qualifiedLead);
+    const qualifiedReadBack = await leadRead({},qualifiedLead.id);
+    assert.equal(qualifiedReadBack.data.sales_stage,'qualified');
+    assert.equal(qualifiedReadBack.owner,m3);
+    assert.equal(qualifiedReadBack.data.next_action,'Confirm requirements');
+    assert.ok(qualifiedReadBack.timeline.some(event => event.kind==='Assignment'));
     const customerRead=(query={},id=null,org=o1)=>db.query(
       'select public.read_customer_master($1,$2,$3) as result',[org,query,id]).then(result=>result.rows[0].result);
     const customerWrite=(action,input,key=crypto.randomUUID())=>db.query(

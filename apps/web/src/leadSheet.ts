@@ -11,7 +11,8 @@ export async function leadTemplate(sources:string[]=['csv']){
     ['Required','prospect_name (hospital or organisation) and received_at (past Excel date and time, IST).'],
     ['Contact','Enter mobile, alternate_mobile or email. Otherwise fill missing_contact_reason. Format phones as text.'],
     ['source','Blank defaults to csv. Available codes include '+sources.join(', ')],
-    ['Ownership','New leads start at New and are assigned to the importer.'],
+    ['Import options','Leads default to New Inquiry and are assigned to the importer. Lead managers can select an assignee and Qualified in the import preview.'],
+    ['Qualification','For Qualified, include a requirement or product and a next action or follow-up date on each row.'],
     ['Product','Supply product_model with optional product_category (default Other), quantity (default 1) and estimated_unit_price.'],
     ['Priority and probability','Hot, Warm, Cold or Unqualified. Enter probability as an integer from 0 to 100.'],
     ['Amounts','Use INR numbers without currency symbols. value is expected order value.'],
@@ -22,6 +23,27 @@ export async function leadTemplate(sources:string[]=['csv']){
   guide['!cols']=[{wch:28},{wch:125}];
   utils.book_append_sheet(workbook,guide,'Instructions');
   return write(workbook,{type:'array',bookType:'xlsx',compression:true}) as ArrayBuffer;
+}
+
+export function applyLeadImportOptions(
+  payload: ReturnType<typeof leadPayload>, owner: string, qualify: boolean,
+): ReturnType<typeof leadPayload> {
+  if (qualify) {
+    if (!payload.fields.requirements && !payload.products.length) {
+      throw Error('Qualified leads need a requirement or product.');
+    }
+    if (!payload.fields.next_action && !payload.fields.follow_up) {
+      throw Error('Qualified leads need a next action or follow-up date.');
+    }
+  }
+  return {
+    ...payload,
+    fields: {
+      ...payload.fields,
+      ...(owner ? { routing: 'manual', owner } : {}),
+      ...(qualify ? { stage: 'qualified' } : {}),
+    },
+  };
 }
 
 export function leadPayload(read:(name:string)=>string|null,sources:string[]){
@@ -58,6 +80,7 @@ export function leadPayload(read:(name:string)=>string|null,sources:string[]){
     const limits:Record<string,number>={contact:200,designation:150,department:150,product_model:200,pincode:20,website:200,competitor:200,city:120,state:120,country:120,product_category:150,external_reference:150,email:254,description:10000,requirement_text:10000};
     if(value&&value.length>(limits[name]??500))throw Error('Shorten '+name+'.');
   }
-  return {fields:{...rest,mobile:rest.mobile,email:rest.email,source,customer:prospect_name,requirements:requirement_text},
+  return {fields:{...rest,next_action:rest.next_action,follow_up:rest.follow_up,
+    mobile:rest.mobile,email:rest.email,source,customer:prospect_name,requirements:requirement_text},
     products:product_model?[{model:product_model,category:product_category||'Other',quantity:quantity||'1',estimated_unit_price}]:[]};
 }
