@@ -70,8 +70,8 @@ function LeadImportOptions({listing,db,organization,csv,indiaMart,onSaved}:{
     <div hidden={useIndiaMart}>{csv&&<LeadImport
       sources={listing?.catalog.filter(item=>item.kind==='source'&&item.active).map(item=>item.code)??[]}
       staff={listing?.can_manage?listing.staff:undefined}
-      qualifiedStage={listing?.can_manage?listing.catalog.find(item=>
-        item.kind==='stage'&&item.code==='qualified'&&item.active&&item.behavior==='qualified'):undefined}
+      stages={listing?.can_manage?listing.catalog.filter(item=>item.kind==='stage'&&item.active):[]}
+      lossReasons={listing?.can_manage?listing.catalog.filter(item=>item.kind==='loss'&&item.active):[]}
       db={db} organization={organization} onSaved={onSaved}/>}</div>
     <div hidden={!useIndiaMart}>{indiaMart&&<IndiaMartLeadImport db={db} organization={organization} onSaved={onSaved}/>}</div>
   </>;
