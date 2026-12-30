@@ -111,3 +111,7 @@ The desktop team Attendance roster, its territory and designation fields, and th
 Customers use owner membership on direct table reads and scoped CRM lookups. Legacy account shares and territory grants no longer independently authorize a salesperson. Active Admins see the tenant directory and alone can use the batch assignment. Existing read-only Manager access remains limited to direct-report-owned accounts. GPS evidence retention and access rules are unchanged.
 
 The Opportunities and Reports workspace grants are retired. Customer directory and detail omit opportunity statistics and rows. Catalogue sorting and starting prices use the same list visibility grants as catalogue detail. Demo requests use the existing customer ownership scope and approval requires server-issued `can_approve`; a requestor or responsible salesperson cannot approve their own request.
+
+### 2026-12-30 — Tender directory and stage changes
+
+Direct stage selection uses the existing tender editor check for the assigned executive or an Admin with tender access.
