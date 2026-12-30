@@ -215,10 +215,18 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     setStartForm('');
     navigate(id);
   }
+  const [deadlineFrom,setDeadlineFrom]=useState('');
+  const [deadlineTo,setDeadlineTo]=useState('');
+  const invalidRange=Boolean(deadlineFrom&&deadlineTo&&deadlineFrom>deadlineTo);
+  function matchesDeadline(record:TenderRecord) {
+    if(!deadlineFrom&&!deadlineTo)return true;
+    const day=localParts(Date.parse(record.deadline),record.source_timezone).slice(0,10);
+    return (!deadlineFrom||day>=deadlineFrom)&&(!deadlineTo||day<=deadlineTo);
+  }
   const [order,setOrder]=useState('deadline');
   const [descending,setDescending]=useState(false);
   const current=detail?.record.id===selected?detail:undefined;
-  const records=index?.records.filter(record=>Object.entries(filters).every(([key,value])=>!value||(key==='participation'?(value==='Authorized Dealer'?record.participation_mode:participationKey(record)):record[key as keyof TenderRecord])===value)
+  const records=index?.records.filter(record=>matchesDeadline(record)&&Object.entries(filters).every(([key,value])=>!value||(key==='participation'?(value==='Authorized Dealer'?record.participation_mode:participationKey(record)):record[key as keyof TenderRecord])===value)
     && [record.authority,record.internal_id,record.title,record.reference,record.authorized_dealer_name,...(record.products??[]).map(line=>line.model)]
       .some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())))??[];
   records.sort((a,b)=>{
@@ -254,6 +262,9 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
           <button type="button" className="secondary avi-icon-button" aria-label="Refresh tenders" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button>
         </div>
           <div className="avi-data-filters tender-filters">
+            <label>Submission deadline from<input type="date" value={deadlineFrom} max={deadlineTo||undefined} onChange={e=>setDeadlineFrom(e.target.value)}/></label>
+            <label>Submission deadline to<input type="date" value={deadlineTo} min={deadlineFrom||undefined} onChange={e=>setDeadlineTo(e.target.value)}/></label>
+            {invalidRange&&<p role="alert">The end date must be on or after the start date.</p>}
             <label>Search tenders<input type="search" placeholder="Tender ID, reference, authority or model" value={query} onChange={event=>setQuery(event.target.value)}/></label>
             {([['stage','Status',stages],['geography','State',null],['portal','Tender Portal',null],['priority','Priority',priorities],
               ['owner_name','Tender Executive',null],['salesperson_name','Salesperson',null]] as const).map(([key,label,choices])=>
@@ -284,7 +295,7 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
               <td><Stage value={record.stage}/><small>{record.priority}</small></td>
               <td>{record.owner_name}<small>{record.salesperson_name}</small></td>
               <td><button type="button" className="link" onClick={()=>open(record.id)}>Open tender</button></td>
-            </tr>):<tr><td colSpan={9}>{query||Object.values(filters).some(Boolean)?'No tenders match these filters.':'No tenders have been added.'}</td></tr>}</tbody>
+            </tr>):<tr><td colSpan={9}>{query||deadlineFrom||deadlineTo||Object.values(filters).some(Boolean)?'No tenders match these filters.':'No tenders have been added.'}</td></tr>}</tbody>
           </table></div>
       </div>
       {creating&&<LeadDialog className="tender-dialog tender-master-dialog" title="Add New Tender"
@@ -991,7 +1002,7 @@ function TenderSupplement({db,organization,tab,detail,command,busy,refresh,reque
           empty="No milestone dates."/>
       </>;
       if(edit){
-        add('stage','Change tender stage',[field('status','Lifecycle stage',{choices:options(stages),initial:record.stage}),reason('Change reason')]);
+        add('stage','Change tender stage',[field('status','Lifecycle stage',{choices:options(stages),initial:record.stage})]);
         if(editable&&record.bid_decision!=='Go')add('master','Edit tender master',masterFields(choices,finance,record));
       }
       if(detail.approvals.length||edit){

@@ -219,3 +219,7 @@ The private `admin_expense_workspaces` table opts an organization into Admin-onl
 ### Catalogue and Demonstrations workspace refresh
 
 Migration `20261208073503_catalogue_and_demo_experience.sql` adds sortable catalogue reads and active price-list starting amounts without adding tables. It composes the existing demonstration request and submission commands with stable idempotency keys. It retires two workspace module flags, removes opportunity data from the customer detail response and counts active leads independently. Historical opportunities, demo event rows and existing customer links are retained.
+
+### 2026-12-30 — Tender directory and stage changes
+
+The versioned stage command writes detailed_stage and records its audit receipt. Execution and billing still require an actual awarded lot. No data backfill. Restore the previous command definition with a forward migration for recovery.

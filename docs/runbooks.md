@@ -185,3 +185,7 @@ On an authorized rollout, apply `20261208073503_catalogue_and_demo_experience.sq
 ### Standard Leads initial stages
 
 After uploading a Standard Leads file, authorized lead managers can select any active sales stage and an eligible assignee. Qualified-behavior stages require a requirement or product and a next action or follow-up date on each row. Lost stages require a configured loss reason for the batch. Closed stages require a closure explanation, retained in each lead description. Review row issues before saving. Retry a paused preview with its original settings. New uploads reset to New Inquiry and self-assignment.
+
+### 2026-12-30 — Tender directory and stage changes
+
+Open Tender Directory and set Submission deadline from and to. Open a tender, choose Change Status, select the stage and save. Verify the stage after reopening. A formal bid submission or award uses its existing command.

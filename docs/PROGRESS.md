@@ -472,3 +472,7 @@ An isolated export of production main at 14f374f passed `npm run check` with 41 
 M2.2. Replaced the two-stage import selector with the active organization stage catalog for authorized lead managers, including custom stages. Stage behavior controls qualification validation and required loss/closure reasons. Lost reason codes are persisted through the existing command, and closure explanations are retained in each created lead description. Defaults, workbook headers, assignee selection and stable retry payloads remain compatible. No database migration is required.
 
 Verification: npm run check passed 41 tests and the production build with the existing chunk-size warning. Expanded PGlite coverage created and read back all active default stages and a custom stage, including assignees and loss/closure details. node tests/isolated/import-stages.mjs passed synthetic Chrome checks for selectable stages, missing reasons and next actions, and retry identity. git diff --check passed. Preparing the user-authorized release from live main e65c699 in an isolated worktree. Live verification follows deployment. Broader M6/M7 gates remain open.
+
+### 2026-12-30 — Tender directory and stage changes
+
+M4 tender maintenance. Added inclusive deadline filters and stage-only updates for the assigned executive and Admin. The synthetic tender database suite passed. Release and browser checks are tracked in the session handoff.
