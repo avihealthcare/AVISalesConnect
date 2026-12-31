@@ -86,6 +86,9 @@ const tabs=['Tender Overview','Product Requirements','Documents','Pre-Bid Clarif
   'Corrigenda & Deadline','EMD and Bank Guarantee','Financial Bid','Competitors','Authority Letter'];
 const portals=['GeM','CPPP / eProcure','State Medical Corp','Direct Institutional','Other'];
 const priorities=['Critical','High','Medium','Low'];
+const directoryFilters=[['stage','Status',stages],['geography','State',null],['portal','Tender Portal',null],['priority','Priority',priorities],
+  ['owner_name','Tender Executive',null],['salesperson_name','Salesperson',null]] as const;
+const filterLabel=(key:string)=>directoryFilters.find(item=>item[0]===key)?.[1]??'Participation / Authorized Dealer';
 const documentCategories=['Tender NIT / Bid Document','Technical Specifications','BoQ / Price Schedule','Corrigendum',
   'Pre-Bid Representation','Submitted Bid Packet','Authorization / Certificates','Other'];
 const approvalKinds=['Participation Approval','Special Pricing / Discount Approval','EMD / PBG Issuance Approval'];
@@ -225,6 +228,14 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
   }
   const [order,setOrder]=useState('deadline');
   const [descending,setDescending]=useState(false);
+  const [view,setView]=useState<'table'|'board'>('table');
+  const [expanded,setExpanded]=useState<'filters'|'dates'|null>(null);
+  const activeFilters=Object.entries(filters).filter(([,value])=>Boolean(value));
+  const hasFilters=Boolean(query||deadlineFrom||deadlineTo||activeFilters.length);
+  const clearFilters=()=>{setFilters({});setQuery('');setDeadlineFrom('');setDeadlineTo('');};
+  const togglePanel=(panel:'filters'|'dates')=>setExpanded(value=>value===panel?null:panel);
+  const filterPanelId=useId(), datePanelId=useId();
+  const dateLabel=deadlineFrom||deadlineTo?[deadlineFrom,deadlineTo].map(day=>day?new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'Any').join(' – '):'Date Range';
   const current=detail?.record.id===selected?detail:undefined;
   const records=index?.records.filter(record=>matchesDeadline(record)&&Object.entries(filters).every(([key,value])=>!value||(key==='participation'?(value==='Authorized Dealer'?record.participation_mode:participationKey(record)):record[key as keyof TenderRecord])===value)
     && [record.authority,record.internal_id,record.title,record.reference,record.authorized_dealer_name,...(record.products??[]).map(line=>line.model)]
@@ -238,10 +249,12 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
   });
   return <section className="avi-lead-console lead-workspace tender-console"  aria-labelledby="tender-heading">
     {selected&&<button type="button" className="link lead-back" onClick={()=>open()}>← Back to tender register</button>}
-    <header className="page-heading avi-lead-hero">
+    {!selected&&<nav className="tender-breadcrumbs" aria-label="Breadcrumb"><span>Dashboard</span><span aria-hidden="true">/</span><span>Sales</span><span aria-hidden="true">/</span><strong aria-current="page">Tenders</strong></nav>}
+    <header className={'page-heading avi-lead-hero'+(!selected?' tender-directory-hero':'')}>
       <div>
         {current&&<p className="lead-number">{current.record.internal_id} · {current.record.reference}</p>}
         <h1 id="tender-heading">{current?current.record.title:'Government & Institutional Tenders'}</h1>
+        {!selected&&<p className="tender-subtitle">Manage and track public, institutional, and government tender opportunities</p>}
         {current&&<div className="lead-tags"><span>{current.record.authority}</span><Stage value={current.record.stage}/>
           <Countdown deadline={current.record.deadline} now={tick}/><Participation record={current.record}/></div>}
       </div>
@@ -257,17 +270,32 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
     {loading&&!index&&!current&&<p role="status">Loading tenders…</p>}
     {!selected&&index&&!error&&<>
       <TenderKpis index={index}/>
-      <div className="avi-data-card" aria-label="Tender register">
-        <div className="avi-data-toolbar tender-directory-heading"><h2>Tender Directory</h2>
-          <button type="button" className="secondary avi-icon-button" aria-label="Refresh tenders" onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh"/></button>
+      <div className="avi-data-card tender-directory" aria-label="Tender register" aria-busy={loading}>
+        <div className="tender-directory-heading"><h2>Tender Directory</h2><span role="status">{records.length} {records.length===1?'tender':'tenders'}{hasFilters?' of '+index.records.length:''}</span></div>
+        <div className="tender-toolbar">
+          <label className="tender-search"><AviIcon name="search" size={19}/><span className="avi-sr-only">Search tenders</span>
+            <input type="search" placeholder="Search tender ID, title, authority..." value={query} onChange={event=>setQuery(event.target.value)}/></label>
+          <button type="button" className="secondary tender-control" aria-label={activeFilters.length?'Filters ('+activeFilters.length+')':'Filters'} aria-expanded={expanded==='filters'} aria-controls={filterPanelId} onClick={()=>togglePanel('filters')}>
+            <AviIcon name="filter"/>Filters{activeFilters.length>0&&<span className="tender-filter-count">{activeFilters.length}</span>}<AviIcon name="chevron" size={14}/>
+          </button>
+          <button type="button" className="secondary tender-control tender-date-trigger" aria-label={'Date Range'+(deadlineFrom||deadlineTo?': '+dateLabel:'')} aria-expanded={expanded==='dates'} aria-controls={datePanelId} onClick={()=>togglePanel('dates')}>
+            <AviIcon name="calendar"/><span>{dateLabel}</span><AviIcon name="chevron" size={14}/>
+          </button>
+          <div className="tender-sort">
+            <label><span>Sort by</span><select value={order} onChange={e=>setOrder(e.target.value)} title="Sort by">
+              <option value="deadline">Submission deadline</option><option value="stage">Status</option><option value="state">State</option>
+              {index.can_view_tender_financials&&<option value="estimate">Tender value</option>}</select></label>
+            <button type="button" className="secondary tender-control" onClick={()=>setDescending(!descending)}>{descending?'↓ Descending':'↑ Ascending'}</button>
+          </div>
+          <div className="tender-view" role="group" aria-label="Tender view">
+            <button type="button" className="secondary" aria-pressed={view==='table'} onClick={()=>setView('table')}><AviIcon name="table"/>Table</button>
+            <button type="button" className="secondary" aria-pressed={view==='board'} onClick={()=>setView('board')}><AviIcon name="kanban"/>Board</button>
+          </div>
+          <button type="button" className="secondary tender-control tender-refresh" aria-label="Refresh tenders" title="Refresh tenders" disabled={loading} onClick={()=>refresh(value=>value+1)}><AviIcon name="refresh" size={18}/></button>
         </div>
-          <div className="avi-data-filters tender-filters">
-            <label>Submission deadline from<input type="date" value={deadlineFrom} max={deadlineTo||undefined} onChange={e=>setDeadlineFrom(e.target.value)}/></label>
-            <label>Submission deadline to<input type="date" value={deadlineTo} min={deadlineFrom||undefined} onChange={e=>setDeadlineTo(e.target.value)}/></label>
-            {invalidRange&&<p role="alert">The end date must be on or after the start date.</p>}
-            <label>Search tenders<input type="search" placeholder="Tender ID, reference, authority or model" value={query} onChange={event=>setQuery(event.target.value)}/></label>
-            {([['stage','Status',stages],['geography','State',null],['portal','Tender Portal',null],['priority','Priority',priorities],
-              ['owner_name','Tender Executive',null],['salesperson_name','Salesperson',null]] as const).map(([key,label,choices])=>
+        <div id={filterPanelId} className="tender-filter-panel" hidden={expanded!=='filters'}>
+          <div className="tender-filter-grid">
+            {directoryFilters.map(([key,label,choices])=>
               <label key={key}>{label}<select value={filters[key]??''} onChange={event=>setFilters({...filters,[key]:event.target.value})}>
                 <option value="">All</option>{(choices??[...new Set(index.records.map(record=>record[key]).filter(Boolean) as string[])].sort())
                   .map(value=><option key={value}>{value}</option>)}
@@ -279,24 +307,35 @@ function TenderWorkspace({ db, organization, selectedId:selected, navigate }: Te
                 .map(value=><option key={value} value={value}>{value.slice(7)}</option>)}
             </select></label>
           </div>
-          <div className="lead-actions"><label>Sort by <select value={order} onChange={e=>setOrder(e.target.value)}>
-            <option value="deadline">Submission deadline</option><option value="stage">Status</option><option value="state">State</option>
-            {index.can_view_tender_financials&&<option value="estimate">Tender value</option>}</select></label>
-            <button className="secondary" onClick={()=>setDescending(!descending)}>{descending?'↓ Descending':'↑ Ascending'}</button></div>
-          <div className="table-scroll"><table className="lead-table">
+          <button type="button" className="secondary tender-control" onClick={()=>setExpanded(null)}>Done</button>
+        </div>
+        <div id={datePanelId} className="tender-filter-panel tender-range-panel" hidden={expanded!=='dates'}>
+          <label>Submission deadline from<input type="date" value={deadlineFrom} max={deadlineTo||undefined} onChange={e=>setDeadlineFrom(e.target.value)}/></label>
+          <label>Submission deadline to<input type="date" value={deadlineTo} min={deadlineFrom||undefined} onChange={e=>setDeadlineTo(e.target.value)}/></label>
+          <button type="button" className="secondary tender-control" onClick={()=>setExpanded(null)}>Done</button>
+        </div>
+        {invalidRange&&<p className="tender-range-error error" role="alert">The end date must be on or after the start date.</p>}
+        {hasFilters&&<div className="tender-active-filters" aria-label="Active filters">
+          {activeFilters.map(([key,value])=><button type="button" className="secondary tender-filter-chip" key={key} aria-label={'Clear '+filterLabel(key)+' filter'} onClick={()=>setFilters(previous=>({...previous,[key]:''}))}>
+            <span>{filterLabel(key)}: <strong>{value.startsWith('dealer:')?value.slice(7):value}</strong></span><span aria-hidden="true">×</span></button>)}
+          {(deadlineFrom||deadlineTo)&&<button type="button" className="secondary tender-filter-chip" aria-label="Clear date range" onClick={()=>{setDeadlineFrom('');setDeadlineTo('');}}><span>{dateLabel}</span><span aria-hidden="true">×</span></button>}
+          {query&&<button type="button" className="secondary tender-filter-chip" aria-label="Clear search" onClick={()=>setQuery('')}><span>Search: <strong>{query}</strong></span><span aria-hidden="true">×</span></button>}
+          <button type="button" className="link tender-clear" onClick={clearFilters}>Clear all</button>
+        </div>}
+        {view==='table'?<div className="table-scroll tender-table-scroll" tabIndex={0} role="region" aria-label="Tender directory table (scroll horizontally for more columns)"><table className="lead-table tender-directory-table">
             <thead><tr>{['Internal ID / Bid No.','Tender / Authority','State','Products & Qty','Est. Value','Submission Deadline',
-              'Status','Executive / Rep','Actions'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+              'Status','Executive / Rep','Actions'].map((label,i)=><th scope="col" className={i===8?'tender-sticky-action':undefined} key={label}>{label}</th>)}</tr></thead>
             <tbody>{records.length?records.map(record=><tr key={record.id}>
-              <td><button type="button" className="link lead-number" onClick={()=>open(record.id)}>{record.internal_id}</button><small>{record.reference}</small></td>
+              <td><button type="button" className="link tender-id" onClick={()=>open(record.id)}>{record.internal_id}</button><small>{record.reference}</small></td>
               <td><strong>{record.title}</strong><small>{record.authority} · {record.portal}</small><Participation record={record}/></td><td>{record.geography??'—'}</td>
-              <td>{record.products?.map(line=>line.model+' × '+line.quantity).join(', ')||'—'}</td>
-              <td>{index.can_view_tender_financials?rupees(record.estimate):mask}</td>
-              <td>{formatTime(record.deadline,record.source_timezone)}<small><Countdown deadline={record.deadline} now={tick}/></small></td>
+              <td className="tender-numeric">{record.products?.map(line=>line.model+' × '+line.quantity).join(', ')||'—'}</td>
+              <td className="tender-money">{index.can_view_tender_financials?rupees(record.estimate):mask}</td>
+              <td><span className="tender-deadline-time" title={record.source_timezone}>{formatTime(record.deadline,record.source_timezone)}</span><small><Countdown deadline={record.deadline} now={tick} directory/></small></td>
               <td><Stage value={record.stage}/><small>{record.priority}</small></td>
               <td>{record.owner_name}<small>{record.salesperson_name}</small></td>
-              <td><button type="button" className="link" onClick={()=>open(record.id)}>Open tender</button></td>
-            </tr>):<tr><td colSpan={9}>{query||deadlineFrom||deadlineTo||Object.values(filters).some(Boolean)?'No tenders match these filters.':'No tenders have been added.'}</td></tr>}</tbody>
-          </table></div>
+              <td className="tender-sticky-action"><TenderOpen onClick={()=>open(record.id)}/></td>
+            </tr>):<tr><td colSpan={9} className="tender-empty">{hasFilters?'No tenders match these filters.':'No tenders have been added.'}</td></tr>}</tbody>
+          </table></div>:<TenderBoard records={records} finance={index.can_view_tender_financials} now={tick} onOpen={open} hasFilters={hasFilters}/>}
       </div>
       {creating&&<LeadDialog className="tender-dialog tender-master-dialog" title="Add New Tender"
         subtitle="Create a new government or institutional tender entry" onClose={()=>{if(!savingTender.current)setCreating(false);}}>
@@ -334,11 +373,37 @@ function Participation({record}:{record:TenderRecord}) {
 function Stage({value}:{value:string}) {
   return <span className="lead-badge" data-tone={stageTone(value)}>{value}</span>;
 }
-function Countdown({deadline,now}:{deadline:string;now:number}) {
+function Countdown({deadline,now,directory=false}:{deadline:string;now:number;directory?:boolean}) {
   const remaining=(Date.parse(deadline)-now)/60_000;
   const hours=Math.floor(remaining/60), days=Math.floor(hours/24);
   const label=remaining<=0?'Deadline passed':days>=1?days+'d '+hours%24+'h left':hours>=1?hours+'h '+Math.floor(remaining%60)+'m left':Math.ceil(remaining)+'m left';
-  return <span className="lead-badge" data-tone={remaining<=0?'hold':remaining<1440?'warm':'active'}>{label}</span>;
+  return <span className="lead-badge" data-tone={remaining<=0?(directory?'lost':'hold'):remaining<1440?'warm':'active'}>{label}</span>;
+}
+function TenderOpen({onClick}:{onClick:()=>void}) {
+  return <button type="button" className="secondary tender-open" aria-label="Open tender" onClick={onClick}>Open <span aria-hidden="true">›</span></button>;
+}
+function TenderBoard({records,finance,now,onOpen,hasFilters}:{records:TenderRecord[];finance:boolean;now:number;onOpen:(id:string)=>void;hasFilters:boolean}) {
+  const groups=new Map<string,TenderRecord[]>();
+  for(const record of records) {
+    const group=groups.get(record.stage)??[];
+    group.push(record);
+    groups.set(record.stage,group);
+  }
+  if(!records.length)return <p className="tender-empty">{hasFilters?'No tenders match these filters.':'No tenders have been added.'}</p>;
+  return <div className="tender-board" tabIndex={0} role="region" aria-label="Tender board grouped by status">
+    {[...groups].map(([stage,rows])=><section className="tender-board-column" key={stage} aria-label={stage}>
+      <h3><Stage value={stage}/><span>{rows.length}</span></h3>
+      {rows.map(record=><article key={record.id} className="tender-board-card">
+        <button type="button" className="link tender-id" onClick={()=>onOpen(record.id)}>{record.internal_id}</button>
+        <small>{record.reference}</small>
+        <strong>{record.title}</strong><small>{record.authority} · {record.portal}</small><Participation record={record}/>
+        <dl><dt>State</dt><dd>{record.geography??'—'}</dd><dt>Products &amp; Qty</dt><dd>{record.products?.map(line=>line.model+' × '+line.quantity).join(', ')||'—'}</dd>
+          <dt>Est. value</dt><dd className="tender-money">{finance?rupees(record.estimate):mask}</dd><dt>Deadline</dt><dd title={record.source_timezone}>{formatTime(record.deadline,record.source_timezone)}<br/><Countdown deadline={record.deadline} now={now} directory/></dd>
+          <dt>Priority</dt><dd>{record.priority}</dd><dt>Executive / Rep</dt><dd>{record.owner_name}<small>{record.salesperson_name}</small></dd></dl>
+        <TenderOpen onClick={()=>onOpen(record.id)}/>
+      </article>)}
+    </section>)}
+  </div>;
 }
 function TenderTable({headers,rows,empty}:{headers:string[];rows:React.ReactNode[][];empty:string}) {
   return <div className="table-scroll"><table className="lead-table"><thead><tr>
@@ -350,13 +415,13 @@ function TenderTable({headers,rows,empty}:{headers:string[];rows:React.ReactNode
 function TenderKpis({index}:{index:TenderIndex}) {
   const m=index.metrics;
   const winRate=m.decided?Math.round(100*m.awarded/m.decided)+'% win rate':'No decisions';
-  return <div className="avi-kpis" aria-label="Tender summary">
+  return <div className="tender-kpis" aria-label="Tender summary">
     {([
-      ['Active tenders',m.active,'Participation, documentation and submission'],
-      ['Total pipeline bid value',index.can_view_tender_financials?rupees(m.pipeline):mask,'Open tender estimates'],
-      ['L1 / Awarded tenders',m.l1+' / '+m.awarded,winRate],
-      ['Upcoming deadlines',m.deadlines,'Next 7 days · EMD / PBG '+(index.can_view_tender_financials?rupees(m.exposure):mask)],
-    ] as const).map(([label,value,note])=><div key={label} className="panel avi-kpi"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>)}
+      ['Active tenders',m.active,'Participation, documentation and submission','gavel','purple'],
+      ['Total pipeline bid value',index.can_view_tender_financials?rupees(m.pipeline):mask,'Open tender estimates','chart','teal'],
+      ['L1 / Awarded tenders',m.l1+' / '+m.awarded,winRate,'check-circle','green'],
+      ['Upcoming deadlines',m.deadlines,'Next 7 days · EMD / PBG '+(index.can_view_tender_financials?rupees(m.exposure):mask),'calendar','amber'],
+    ] as const).map(([label,value,note,icon,tone])=><div key={label} className="tender-kpi"><div className="tender-kpi-label"><span>{label}</span><span className="tender-kpi-icon" data-tone={tone}><AviIcon name={icon} size={19}/></span></div><strong>{value}</strong><small>{note}</small></div>)}
   </div>;
 }
 const picker=(name:string,label:string,choices:Named[],placeholder='Choose one',required=false):Field=>field(name,label,
